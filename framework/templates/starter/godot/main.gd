@@ -36,7 +36,7 @@ func on_point(value):
     if int(value)>best:
         best=int(value)
         if not app.testing: app.state.write("record",{"best":best})
-    queue_redraw()
+    redraw()
 
 func on_release(version:int):
     app.data.set_language("en")
@@ -54,6 +54,8 @@ func on_release(version:int):
 
 func redraw():
     radius=app.host.snapshot()[2]
+    $Target/Hit.position=Vector2(-radius,-radius)
+    $Target/Hit.size=Vector2(radius*2,radius*2)
     $Target.queue_redraw()
     queue_redraw()
 

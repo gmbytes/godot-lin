@@ -162,7 +162,7 @@ fun WebExport(g: Game, project: String, dest: String, bare: Bool) {
 		Require(!page.Contains("lin.wasm") && !page.Contains("loadLin"), "Unexpected bare host")
 	} else {
 		Copy(Binary(g), dest + "/lin.wasm")
-		Copy(PLATFORMS + "/web/lin_host.js", dest + "/lin_host.js")
+		Write(dest + "/lin_host.js", WebHost())
 	}
 	Write(dest + "/index.html", page)
 	Copy(PLATFORMS + "/web/export_presets.cfg", project + "/export_presets.cfg")

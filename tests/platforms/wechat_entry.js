@@ -131,6 +131,7 @@ async function run(readOnly) {
     touch.end({changedTouches, touches: []});
     assert.deepEqual(received, ["touchstart", "touchend"]);
     assert.deepEqual(errors, []);
+    require("./wechat_scene")(host.LinGame);
     const response = JSON.parse(host.LinGame.dispatch(0));
     assert(response.value >= 0);
     console.log("PASS exported game.js with " + modules.size + " local modules, Lin WASM before engine subpackage, single touch pair on " +

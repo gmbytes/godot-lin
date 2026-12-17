@@ -43,7 +43,7 @@ godot-lin/
 | 改一个游戏的界面 | 游戏目录下的 `godot/` 负责场景和输入，`fixed/game_rules_base/game_ui.lin` 负责初始行为 | `just run <id>` |
 | 改所有游戏的 UI、日志、事件、网络、下载或调试 | [game_services/](../framework/fixed/game_services/) 与 [Lin 服务接口](../framework/fixed/lin_services/services.lin) | `just services <id>` |
 | 改启动、版本、资源或存档 | [game_bootstrap/](../framework/fixed/game_bootstrap/) · [game_resources/](../framework/fixed/game_resources/) · [game_state/](../framework/fixed/game_state/) | `just live <id>` 和 `just updates <id>` |
-| 添加 Godot API | [生成器](../plugins/godot-lin-binding/tools/bindgen/scene.lin)、[原生节点](../plugins/godot-lin-binding/src/nodes.lin) 与 [WASM 导入](../plugins/godot-lin-binding/src/web.lin) | `just generate`、`just check --api`、`just binding-all` |
+| 添加 Godot API | [生成配置](../plugins/godot-lin-binding/tools/bindgen/profile.lin)、[原生调用](../plugins/godot-lin-binding/src/nodes.lin)、[WASM 导入](../plugins/godot-lin-binding/src/web.lin)与[浏览器宿主](../plugins/godot-lin-binding/web/) | `just generate`、`just check --api`、`just binding-all`、`just binding-scenes` |
 | 处理微信宿主差异 | [平台脚本](https://github.com/gmbytes/godot-lin-for-mini-game)、[导出适配](../tools/exporters/wechat/) | `just test <id> -p wechat`，再用[开发者工具](wechat.md)验证 |
 | 修改新游戏默认内容 | [starter/](../framework/templates/starter/) | `just check --starter`，只影响之后新建的游戏 |
 

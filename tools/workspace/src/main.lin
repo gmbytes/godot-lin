@@ -79,7 +79,7 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			Require(i < args.Len(), "Unknown or incomplete option: " + arg)
 			let value = args[i]
 			i += 1
-			if (arg == "-p" || arg == "--platform") && Has(["paths", "test", "export", "bench", "preview", "probe", "patch", "bundle", "packages"], cmd) {
+			if (arg == "-p" || arg == "--platform") && Has(["paths", "test", "export", "bench", "preview", "probe", "patch", "bundle", "packages", "check"], cmd) {
 				opt.platform = value
 				continue
 			}
@@ -117,10 +117,14 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		Require(!opt.core || opt.id == "", "just setup [--core | game]")
 	}
 	if cmd == "check" {
-		Require(opt.id == "", "just check [--api] [--starter]")
+		Require(opt.id == "", "just check [--api] [--starter [-p windows|web|wechat]]")
 	}
 	if opt.platform != "" {
-		Require(opt.id != "", "Specify a game before -p")
+		if cmd == "check" {
+			Require(opt.starter && Has(["windows","web","wechat"], opt.platform), "Use just check --starter -p windows|web|wechat")
+		} else {
+			Require(opt.id != "", "Specify a game before -p")
+		}
 	}
 	if cmd == "preview" {
 		Require(Target(opt.platform) == WEB && (opt.port == 0 || opt.platform != "wechat"), "Use -p web, web-2d or wechat")
@@ -141,6 +145,12 @@ pub fun Main() -> I64 {
 	let args = os.Args()
 	Require(args.Len() >= 2 && os.Env("LIN_ROOT") != "", "Use just --list")
 	let cmd = args[1]
+	if cmd == "binding-browser" {
+		Require(fs.Exists(PLUGIN + "/lin.toml"), "Run just plugin")
+		Run(Compiler(), ["build", PLUGIN, "-o", "bin/tools/mini.exe"], "", "")
+		Run("node", ["tests/platforms/bindings.mjs", ExportTemplate("web_nothreads_release.zip")], "", "")
+		return 0
+	}
 	if cmd == "binding-all" {
 		CheckBindingTargets()
 		return 0
@@ -195,7 +205,7 @@ pub fun Main() -> I64 {
 			Generate("check")
 		}
 		if opt.starter {
-			CheckStarter()
+			CheckStarter(opt.platform)
 		}
 		return 0
 	}

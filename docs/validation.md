@@ -7,7 +7,11 @@
 ```powershell
 just lin version
 just binding
+just binding-nogc
 just check --api --starter
+just check --starter -p web
+just check --starter -p wechat
+just binding-scenes
 just unit
 just test tower --repeat 2
 just test tower --packaged
@@ -17,9 +21,10 @@ just services tower
 just verify-tower
 ```
 
-- `just binding` 运行子模块的生成器单测，使用 `--bare` 检查并编译 Windows 和 WASM 验证程序。`just unit` 还会用 Node.js 执行 WASM 测试。
-- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。加 `--api` 会核对 58 个字段偏移、6 个类方法哈希、2 个内置数组方法、23 个 C 接口与 3 个节点类型。加 `--starter` 会在独立临时路径建项、编译并运行。
-- Tower 本地实现的 Windows 测试共 78 项。演示在第 7726 帧完成八波，生命 11、金币 247、击败 119、漏怪 1。每波守恒条件由示例自行断言。
+- `just binding` 运行生成器单测，检查无 GC 包并编译 Windows 与 WASM 独立验证工程。`just unit` 还会运行 WASM 测试，并从独立副本移除 `hosted.lin`，强制引用全部生成的场景入口和数学构造器进行 `--bare` 链接。
+- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。`--api` 对照 Godot 4.8 核对 69 个 ABI 字段偏移、32 个 C 接口、296 个 MethodBind 哈希、2 个内置数组方法、39 个类、86 组属性和 26 个信号。`--starter` 在独立临时路径建项并运行 18 项检查，覆盖点击、读回、计分与重开。默认 Windows，也支持 `-p web` 和 `-p wechat`。
+- `just binding-scenes` 要求已执行 `just setup`，并需要 Node.js 24、Chrome 与微信导出插件。覆盖 Windows Godot、WebGL 2 和微信入口浏览器模拟，检查 UI、节点与资源释放、信号、物理、动画、3D、输入、音频及一万次移动。还会以 11 份故意破坏的引擎接口描述和托管分配反例验证检查能拦截错误。浏览器日志保存在 `bin/reports/bindings/`。
+- Tower 本地实现的 Windows 测试共 86 项，包含敌人实例化、移动、离场和重开清理。演示在第 7726 帧完成八波，生命 11、金币 247、击败 119、漏怪 1。每波守恒条件由示例自行断言。
 - `just live tower` 检查不兼容接口、累计代码更新、资源更新、损坏拒绝和回滚。`just updates tower` 检查下载验签、重启恢复和缓存复用。`just services tower` 在本机回环地址测试 HTTP 和 WebSocket。
 - 本机验证日志位于 `bin/games/<id>/<目标>/`。使用 `just paths tower -p windows` 定位。测试的用户数据写入独立目录。
 
@@ -29,7 +34,7 @@ just verify-tower
 
 ## 可选平台
 
-`just binding-all` 为 7 个目标编译独立的无 GC 验证工程。Windows 和 WASM 产物在 `plugins/godot-lin-binding/bin/`，额外的 ELF、Apple 产物在 `bin/reports/bindings/`。首次交叉编译需要 Git 和 Lin 编译器源码。该命令不安装应用、不签名，也不代表设备通过。原生节点、WASM 导入和独立验证环境见[绑定说明](../plugins/godot-lin-binding/README.md)。
+`just binding-all` 为 Windows x64、Linux x64、Android x86_64 与 ARM64、macOS ARM64、iOS ARM64 和 WASM 编译独立无 GC 验证工程，并逐个目标检查移除 `hosted.lin` 的生成代码。iOS 为静态库，其他原生平台为动态库。Windows 和 WASM 产物在 `plugins/godot-lin-binding/bin/`，额外的 ELF、Apple 产物在 `bin/reports/bindings/`。首次交叉编译需要 Git 和 Lin 编译器源码。该命令不安装应用、不签名，也不代表设备通过。原生节点、WASM 导入和独立验证环境见[绑定说明](../plugins/godot-lin-binding/README.md)。
 
 微信、浏览器、集成测试、归档和体积测量使用 Node.js 24 内置模块。无需安装额外软件包。Chrome 可通过 `CHROME` 指定路径。导出模板按范围下载并校验 SHA-256。
 

@@ -116,12 +116,17 @@ just run forest_run
 
 ## Godot API 绑定
 
-游戏通过 `import godot` 调用节点 API，通过 `import services` 访问日志、音效和更新等宿主服务。绑定包使用 `@file:NoGC`，并独立通过 `--bare` 编译。游戏状态、Godot 引擎和 JS 宿主仍有自己的内存管理。具体边界和平台验证见[绑定计划](docs/plans/godot_lin_hot_update.md)。
+游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。绑定当前选取 39 个类、296 个 Godot 方法签名、86 组读写属性和 26 个信号。六份生成的 Lin 源码全部使用 `@file:NoGC`。`just unit` 会移除测试副本中的手写字符串适配，强制用 `--bare` 链接每个生成的场景入口和数学类型构造器。离线生成器、游戏状态、Godot 和 JS 宿主有各自的内存管理。详见[绑定使用说明](plugins/godot-lin-binding/README.md)。
+
+[起步模板](framework/templates/starter/fixed/game_bootstrap/main.lin)通过 `Pressed().Connect(...)` 接收点击，用 `GetPosition()` 读取移动目标的位置。[Tower](examples/tower/fixed/game_bootstrap/enemies.lin)加载 `PackedScene`、生成敌人、逐帧移动，并移除和释放离场的节点。[独立 3D 场景](plugins/godot-lin-binding/tests/project/stage_3d.tscn)验证角色、网格、相机和变换。
 
 ```powershell
 just binding                 # 检查绑定包，编译 Windows 和 WASM 验证程序
 just check --api             # 对照 Godot 4.8 检查生成物，不修改绑定源码
-just binding-all             # 额外交叉编译 Linux、Android 两种架构、macOS 和 iOS
+just binding-nogc            # 移除测试副本中的字符串适配，裸链接全部生成入口
+just binding-all             # 七个目标的独立场景和全部生成入口裸构建
+just binding-scenes          # Windows、Chrome WebGL 2、微信小游戏浏览器模拟
+just check --starter -p web  # 隔离验证起步模板，另支持 windows、wechat
 ```
 
 修改绑定时在 `plugins/godot-lin-binding/` 开发，回主目录运行 `just generate` 和 `just unit`。先提交并推送子模块，再在主仓库提交新的子模块指针。更改固定绑定后需要重新构建游戏和热更新基线。

@@ -52,9 +52,17 @@ func run(scene: Node):
     scene.speed.pressed.emit()
     scene.command(11)
     check(scene.frame[1]==2 and scene.frame[15]==1,"speed and spawn")
+    var enemies = scene.get_node("Units/Enemies")
+    check(enemies.get_child_count()==scene.frame[15],"real enemy count")
+    var first = enemies.get_child(0)
+    var start: Vector2 = first.position
+    check(first.scene_file_path=="res://view/enemy.tscn" and start==Vector2(scene.frame[77],scene.frame[78]),"enemy scene and spawn position")
+    scene.command(11)
+    check(enemies.get_child(0)==first and first.position!=start and first.position==Vector2(scene.frame[77],scene.frame[78]),"Lin moves the same enemy")
     scene.play.pressed.emit()
     check(scene.frame[7]>0 and scene.command(44)==-8,"skill and cooldown")
     scene.restart()
+    check(not is_instance_valid(first) and enemies.get_child_count()==0,"reset releases enemy nodes")
     scene.play.pressed.emit()
     for i in 250:
         scene.command(11)
@@ -91,7 +99,9 @@ func run(scene: Node):
                 releases.manifest.patches["2"].sha256 = digest
             else:
                 check(host.dispatch(Host.APPLY)==-3,"no dynamic code")
+        var victim = enemies.get_child(0) if enemies.get_child_count()>0 else null
         scene.command(50)
+        check(enemies.get_child_count()==scene.frame[15] and not is_instance_valid(victim),"kill releases enemy "+str(i))
         var f:PackedInt32Array = scene.frame
         var hit := [id,f[1],f[8],f[9],f[4]]
         print("TOWER_KILL ",id," ",f[1]," ",f[8]," ",f[9]," ",f[4])

@@ -116,7 +116,7 @@ async function bench(id,src,platform,count) {
 }
 if (import.meta.main) {
     const [cmd,id,src,platform,n] = process.argv.slice(2)
-    const base = folder(id,platform)
+    const base = cmd === 'fixture' ? inside('bin/games',n) : folder(id,platform)
     const dir = base+'/packages/fixed'
     if (cmd === 'bench') await bench(id,src,platform,Number(n))
     else if (cmd === 'preview') console.log((await serve('bin/dist/'+id+'_'+path.basename(base),Number(n))).url,'Ctrl+C 停止服务')

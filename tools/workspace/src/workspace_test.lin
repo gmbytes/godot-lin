@@ -30,6 +30,7 @@ fun TestTargetLayout(t: ^testing.Test) {
 fun TestOptions(t: ^testing.Test) {
 	let opts = Parse("test", ["demo", "--skip-build", "--repeat", "2"])
 	t.Equal(opts.platform, "windows")
+	t.Equal(Parse("check", ["--starter","-p","web"]).platform, "web")
 	t.Equal(opts.repeat, 2)
 	t.Assert(opts.skip, "Skip build")
 	t.Equal(Parse("packages", ["demo"]).platform, "all")

@@ -42,8 +42,17 @@ _binding:
 binding: install _binding
     $env:LIN = (Resolve-Path -LiteralPath '{{lin}}').Path; just --justfile plugins/godot-lin-binding/justfile test; exit $LASTEXITCODE
 
+# 在真实 Windows Godot、Chrome 和微信适配层中运行同一组无 GC 场景
+binding-scenes: _tools plugin
+    $env:LIN = (Resolve-Path -LiteralPath '{{lin}}').Path; $version = (Get-Content -LiteralPath plugins/third-party/dependencies.json -Raw -Encoding UTF8 | ConvertFrom-Json).godot.version; $env:GODOT = (Resolve-Path -LiteralPath "bin/deps/godot/Godot_v${version}_win64_console.exe" -ErrorAction Stop).Path; just --justfile plugins/godot-lin-binding/justfile smoke test-web compat nogc; exit $LASTEXITCODE
+    & '{{tool}}' binding-browser; exit $LASTEXITCODE
+
+# 不需要 Godot，单独验证所有生成的 Lin 入口可以脱离托管运行时
+binding-nogc: install _binding
+    $env:LIN = (Resolve-Path -LiteralPath '{{lin}}').Path; just --justfile plugins/godot-lin-binding/justfile nogc; exit $LASTEXITCODE
+
 # 为所有目标架构编译无 GC 绑定验证程序，不安装或启动游戏
-binding-all: _tools binding
+binding-all: _tools binding binding-nogc
     & '{{tool}}' binding-all; exit $LASTEXITCODE
 
 _tools: install _binding
@@ -150,7 +159,7 @@ web-sizes *$LIN_ARGS: _tools
     & '{{tool}}' web-sizes; exit $LASTEXITCODE
 
 # 运行工作区测试
-unit: _tools binding
+unit: _tools binding binding-nogc
     & '{{tool}}' unit; exit $LASTEXITCODE
 
 # 构建最小 Lin 工程

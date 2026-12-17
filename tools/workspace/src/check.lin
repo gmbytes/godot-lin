@@ -15,6 +15,7 @@ fun CheckBindingTargets() {
 		Run(compiler, ["build", BINDING + "/tests/probe", "--bare", "--no-cache", mode, "--target", Target(platform), "-o", output], "", "")
 		Require(fs.Exists(output) && Read(output).Contains("lin_godot_init"), "Missing GDExtension entry: " + output)
 	}
+	Run("node", [BINDING + "/tests/nogc.mjs", Absolute(PatchedCompiler("elf")), Absolute(PatchedCompiler("apple"))], "", "")
 	Println("PASS Godot.Lin bare cross-builds (compile only)")
 }
 
@@ -31,15 +32,25 @@ fun Generate(mode: String) {
 	Println(text.Trim())
 }
 
-fun CheckStarter() {
+fun CheckStarter(platform: String) {
 	let tmp = Temp("bin/games")
 	let id = "port_check"
 	let folder = tmp + "/games/" + id
 	Create(id, folder)
-	let g = LoadGame(id, folder, tmp + "/products/" + id, "keys/tests/" + id, "windows")
+	let g = LoadGame(id, folder, tmp + "/products/" + id, "keys/tests/" + id, platform)
 	Require(Field(Json(folder + "/game.json"), "android_id") == "org.godotengine.lin." + id, "Unexpected starter")
-	WindowsBuild(g)
-	Smoke(g, 1)
+	if g.target == WEB {
+		ExportGame(g, true)
+		if g.platform == "wechat" {
+			Write(g.root + "/page.html", WebPage(g))
+			Run("node", ["tools/exporters/wechat/exporter.mjs", "test", g.id, g.root, g.path], "", "")
+		} else {
+			Run("node", ["tests/platforms/web.mjs", "fixture", g.id, g.path, "web", g.root], "", "")
+		}
+	} else {
+		WindowsBuild(g)
+		Smoke(g, 1)
+	}
 	RemoveTree(tmp)
 	Println("PASS isolated starter")
 }
@@ -114,7 +125,7 @@ fun SourceFiles() -> List[String] {
 }
 
 fun CheckWorkspace() {
-	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/web.lin", "tools/bindgen/lin.toml"] {
+	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/web.lin", "src/codes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "web/bridge.js", "web/scene.gd", "tools/bindgen/lin.toml"] {
 		Require(IsExact(BINDING + "/" + part), "Missing Godot.Lin binding: " + part)
 	}
 	let ids = Games()

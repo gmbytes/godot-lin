@@ -33,10 +33,10 @@ export function* sources() {
     const binding = 'plugins/godot-lin-binding'
     for (const name of ['.gitignore','.gitattributes','LICENSE','README.md','justfile','lin.toml'])
         yield [binding+'/'+name,binding+'/'+name]
-    for (const folder of ['src','tools/bindgen','tests']) {
+    for (const folder of ['src','web','tools/bindgen','tests']) {
         const dir = binding+'/'+folder
         for (const [name,file] of files(dir,ignored)) {
-            if (/\.(?:lin|toml|mjs|gd|gdextension|godot|tscn)$/.test(name)) yield [dir+'/'+name,file]
+            if ((folder === 'src' && name === 'schema.json') || /\.(?:lin|toml|mjs|js|gd|gdextension|godot|tscn|tres)$/.test(name)) yield [dir+'/'+name,file]
         }
     }
     const plugin = 'plugins/godot-lin-for-mini-game'

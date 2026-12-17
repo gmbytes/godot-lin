@@ -41,6 +41,7 @@ fun Run(instance: ^Instance, args: *USize, n: I64) -> I64 {
     defer { _ = services.SwapServices(previous) }
     if op == -6 && n == 1 { return ffi.GcHandle.ActiveCount() }
     if op == 0 && n == 1 {
+        godot.ResetConnections(godot.Node{ id: instance.nodeId })
         _ = services.DrainRequests()
         services.ClearReply()
         instance.game = .Some(NewGame(godot.Node{ id: instance.nodeId }))

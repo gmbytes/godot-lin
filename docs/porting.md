@@ -36,7 +36,10 @@ fun ReadView(g: ^Game, kind: I64) -> List[I32]
 - `NewGame` 接收挂在场景根节点下的 `LinHost`。例如 `root.GetLabel("../Score")` 获取同级 Label。`root.GetNode2D("../Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已经释放的对象需要重新绑定。实际接口见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
 - `app.host.dispatch(0)` 重建实例状态并传入 `op=0` 刷新画面。首次启动要求返回非负数。`dispatch(1, x, y)`、`dispatch(2)` 在模板中分别表示点击和推进一帧。自定义操作和服务回复使用不同的正数区间，负数留给宿主。避免每个精灵每帧跨语言调用，优先批量传入操作和取回快照。
 - `app.host.snapshot()` 返回默认 `PackedInt32Array`。可用非负 `kind` 区分界面、战斗和调试数据。模板中默认数组是横坐标、纵坐标、命中半径、得分、连击、逻辑帧号。负数通道供服务队列使用。
-- 原生后端由 Lin 直接调用 GDExtension C 接口。WASM 侧使用同名接口，返回 `true` 表示命令已经入队，宿主执行时仍会检查节点有效性。Web 当前每个页面一个游戏实例。添加新的 Godot 方法时先改[生成器](../plugins/godot-lin-binding/tools/bindgen/scene.lin)，再补原生、WASM 的具体调用与失效测试。运行 `just generate`、`just check --api` 和 `just binding-all`。当前覆盖 Label、Button、Node2D 的部分方法。
+- 模板在 [NewGame](../framework/templates/starter/fixed/game_bootstrap/main.lin) 中将 `../Target/Hit` 的 `Pressed()` 连接到 `godot.Callable.New(root, 3)`。`op=3` 用 `GetPosition()` 读取实际坐标并复用计分逻辑。宿主重开会清理旧连接。用 `Disconnect` 可提前解除。信号有节点参数时，首个参数是本次会话的节点句柄。
+- [Tower 敌人管理](../examples/tower/fixed/game_bootstrap/enemies.lin)展示了 `ResourceLoader.LoadPackedScene`、`Instantiate`、`Release` 和 `AddChild`。一次成功加载对应一次引用释放。树上的节点可调用 `QueueFree()`，立即回收时先 `RemoveChild` 再 `FreeDetached`。
+- 原生端使用 GDExtension C API。Web 与微信每个页面一个 Lin 主实例。整数移动、可见性、禁用和 Label 文本写入可以批处理，返回成功表示已入队。同步读取会先执行先前写入。读取失败返回 `.None` 或零句柄，文本读取失败返回 `-1`。
+- [生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)自身无 GC，裸构建使用 `*Utf8` 和字节数。字符串便利方法放在单独的 [hosted.lin](../plugins/godot-lin-binding/src/hosted.lin)。添加方法先改[配置](../plugins/godot-lin-binding/tools/bindgen/profile.lin)，补齐原生、WASM 调用和失效测试。运行 `just generate`、`just check --api`、`just binding-all` 和 `just binding-scenes`。
 
 **旧项目迁移**　保留节点操作的 `import godot`，在使用服务的 Lin 文件中添加 `import services`。把 `godot.Log`、`godot.Emit`、`godot.PlaySound`、`godot.ReplyBytes` 等[服务方法](../framework/fixed/lin_services/services.lin)的前缀改为 `services.`。绑定层独立使用无 GC 包，服务和热更新继续由宿主管理。运行 `just build <id>` 重建固定包，再生成匹配的新补丁。
 

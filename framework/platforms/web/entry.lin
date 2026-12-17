@@ -7,6 +7,7 @@ unsafe var current: ?^Game = .None
 
 @Export("lin_command")
 pub fun WebStep(op: I32, first: I32, second: I32) -> I32 {
+    if op == 0 && !godot.CheckProtocol() { return -2 as I32 }
     if op == 0 { _ = services.DrainRequests(); services.ClearReply() }
     if op == 0 { current = .Some(NewGame(godot.Node{ id: 1 })) }
     if let .Some(s) = current {

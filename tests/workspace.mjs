@@ -15,7 +15,7 @@ function sandbox(t) {
 test('source package excludes credentials, generated files and SDKs',()=>{
     const entries = new Map(sources())
     const binding = 'plugins/godot-lin-binding/'
-    for (const file of ['lin.toml','src/scene.lin','src/abi.lin','src/interface.lin','src/native.lin','src/nodes.lin','src/web.lin','tools/bindgen/main.lin','tests/probe/src/common.lin','tests/web.mjs'])
+    for (const file of ['lin.toml','src/scene.lin','src/abi.lin','src/interface.lin','src/native.lin','src/nodes.lin','src/web.lin','src/values.lin','src/tables.lin','src/codes.lin','src/hosted.lin','src/objects.lin','src/resources.lin','src/signals.lin','src/schema.json','tests/nogc.mjs','tests/compat.mjs','web/bridge.js','web/scene.gd','tests/project/cube.tres','tools/bindgen/main.lin','tests/probe/src/common.lin','tests/web.mjs'])
         assert(entries.has(binding+file),file)
     for (const name of entries.keys()) assert(!name.startsWith(binding+'bin/') && !name.startsWith(binding+'.git/'),name)
     for (const name of ['justfile','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/bundle/main.mjs','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)

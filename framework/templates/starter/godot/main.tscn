@@ -1,6 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Script" path="res://hit.gd" id="2"]
 
 [node name="Game" type="Node2D"]
 script=ExtResource("1")
@@ -16,3 +17,10 @@ horizontal_alignment=2
 [node name="Target" type="Node2D" parent="."]
 
 [node name="Core" type="Sprite2D" parent="Target"]
+
+[node name="Hit" type="Button" parent="Target"]
+focus_mode=0
+action_mode=0
+flat=true
+self_modulate=Color(1,1,1,0)
+script=ExtResource("2")

@@ -1,4 +1,4 @@
-//! The local simulation owns the battle. Godot only receives integer snapshots.
+//! 战斗状态独立于引擎。表现层同步场景节点并提供整型快照。
 import godot
 import src.game
 import rules
@@ -8,6 +8,8 @@ fun NewGame(root: godot.Node) -> ^Game {
     let data: List[I32] = []
     box Game{
         b: game.NewBattle()
+        layer: PrepareEnemies(root)
+        actors: []
         coins: root.GetLabel("../Coins")
         life: root.GetLabel("../Life")
         wave: root.GetLabel("../Wave")
@@ -116,7 +118,7 @@ fun OnCommand(t: ^Game, op: I64, param1: I64, param2: I64) -> I64 {
     } else if op >= 101 && op <= 700 {
         for _ in 0..(op - 100) { Tick(t) }
     } else if op != 0 { return -1 }
-    if !Present(t) { return -2 }
+    if !Present(t) || !PresentEnemies(t) { return -2 }
     b.coins
 }
 

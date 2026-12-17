@@ -27,7 +27,7 @@ fun MiniExport(g: Game, project: String, dest: String, bare: Bool, probe: Bool) 
 	Clean(input)
 	if !bare {
 		Copy(Binary(g), input + "/lin.wasm")
-		Copy(PLATFORMS + "/web/lin_host.js", input + "/lin_host.js")
+		Write(input + "/lin_host.js", WebHost())
 	}
 	if probe {
 		Run(exe, ["probe", input, dest], "", "")

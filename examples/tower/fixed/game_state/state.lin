@@ -1,8 +1,16 @@
 import godot
 import src.game
 
+struct EnemyView {
+    serial: I64
+    node: godot.Node2D
+}
+
 struct Game {
     b: ^game.Battle
+    layer: godot.Node
+    actors: List[EnemyView]
+    actorCount: I64 = 0
     coins: godot.Label
     life: godot.Label
     wave: godot.Label

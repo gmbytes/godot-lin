@@ -7,6 +7,7 @@ struct Game {
     offset: I64 = 0
     x: I64 = 144
     y: I64 = 196
+    connected: Bool
     target: godot.Node2D
     display: godot.Label
 }

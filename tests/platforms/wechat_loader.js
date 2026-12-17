@@ -12,7 +12,7 @@ const digest = crypto.createHash("sha256").update(bytes).digest("hex");
 const moduleBytes = new WebAssembly.Module(bytes);
 for (const item of WebAssembly.Module.imports(moduleBytes)) {
   assert.equal(item.module,"env");
-  assert.match(item.name,/^gd_(receive|frame|lookup|label|move|flag)$/);
+  assert.match(item.name,/^gd_(receive|frame|lookup|label|move|flag|scene|call|protocol)$/);
 }
 const steps = process.argv[3] ? JSON.parse(fs.readFileSync(process.argv[3],"utf8")) : [];
 async function check(legacy) {
@@ -38,6 +38,7 @@ async function check(legacy) {
   assert.equal(calls,1);
   assert.equal(game.test,false);
   const run=(...op)=>JSON.parse(game.dispatch(...op));
+  require("./wechat_scene")(game);
   const init=run(0);
   assert(init.value>=0);
   assert.equal(run(-2,1).value,-3);

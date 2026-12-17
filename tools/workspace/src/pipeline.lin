@@ -56,9 +56,17 @@ fun EditorSkip(folder: String) -> List[String] {
 	[".godot", ".lin", folder + "/framework", folder + "/packages", folder + "/addons/godot_lin", "export_credentials.cfg", "export_presets.cfg"]
 }
 
+fun WebHost() -> String {
+	Read(BINDING + "/web/bridge.js") + "\n" + Read(PLATFORMS + "/web/lin_host.js")
+}
+
 fun FixedDigest(g: Game, work: String) -> String {
 	let state = StringBuilder.New()
 	state.Append("lin-" + Version() + "\0")
+	for name in ["src/schema.json","web/scene.gd","web/bridge.js"] {
+		state.Append(name + "\0" + Digest(BINDING + "/" + name))
+	}
+	if g.target == WEB { state.Append(Digest(PLATFORMS + "/web/lin_host.js")) }
 	for folder in [work, FIXED, g.editor] {
 		let prefix = if folder == work {
 			"lin"
@@ -136,6 +144,8 @@ fun Materialize(g: Game, editor: Bool) -> String {
 			}
 		}
 	}
+	Copy(BINDING + "/src/schema.json", framework + "/godot_binding/schema.json")
+	Copy(BINDING + "/web/scene.gd", framework + "/godot_binding/scene.gd")
 	let addon = Generated(project, "addons/godot_lin")
 	let packages = Generated(project, "packages")
 	for file in ["public.txt", "identity.json"] {
