@@ -119,6 +119,6 @@ if (import.meta.main) {
     const base = folder(id,platform)
     const dir = base+'/packages/fixed'
     if (cmd === 'bench') await bench(id,src,platform,Number(n))
-    else if (cmd === 'preview') console.log((await serve(dir,Number(n))).url,'Ctrl+C 停止服务')
+    else if (cmd === 'preview') console.log((await serve('bin/dist/'+id+'_'+path.basename(base),Number(n))).url,'Ctrl+C 停止服务')
     else await browser(id,src,base,dir,false)
 }

@@ -14,7 +14,7 @@
       "bin/godot-api": true,
       "keys": true,
       "bin/templates": true,
-      "bin/devtools/wechat/.state": true,
+      "bin/dist/.state": true,
       "games/*/godot/framework": true,
       "games/*/godot/packages": true,
       "games/*/godot/addons/godot_lin": true,

@@ -56,11 +56,21 @@ just run tower
 | 运行修改后的游戏 | `just run tower` | 重新构建并打开游戏窗口 |
 | 直接启动上次构建 | `just run tower --skip-build` | 跳过编译，适合源码未变更时使用 |
 | 运行自动测试 | `just test tower` | 检查战斗、规则切换和结算，成功时输出 `TOWER_RESULT PASS` |
-| 导出 Windows 版 | `just export tower` | 生成 `bin/games/tower/windows_x86_64/packages/fixed/` |
+| 导出 Windows 版 | `just export tower` | 直接运行 `bin/dist/tower_windows_x86_64/tower.exe` |
 | 打包已导出的 Windows 版 | `just bundle tower` | 生成 `bin/dist/tower_windows_x86_64.zip`，需要 Node.js 24 |
 | 查看当前项目的路径 | `just paths tower` | 列出源码、密钥目录和构建产物位置 |
 
 编辑场景时，先执行 `just build tower`，用 `bin/deps/godot/` 下的 Godot 编辑器导入 [project.godot](examples/tower/godot/project.godot)。修改玩法从 [Lin 入口](examples/tower/fixed/game_bootstrap/main.lin) 开始。重新编译前先关闭占用 `game.dll` 的游戏和编辑器。分发 Windows 版时保留整个导出目录，解压后运行 `tower.exe`。
+
+各平台的成品统一放在 **`bin/dist/`**。执行 `just export tower -p <平台>` 生成下表中的目录。桌面、Web 和微信还可执行 `just bundle tower -p <平台>` 生成同名 ZIP 和 SHA-256。Android 直接使用 APK。测试、日志和构建中间文件留在 `bin/games/`。
+
+| 平台参数 | 成品路径（相对于 `bin/dist/`） |
+|---|---|
+| `windows`、`linux` | `tower_windows_x86_64/`、`tower_linux_x86_64/` |
+| `web`、`web-2d` | `tower_web_wasm32/`、`tower_web_2d_wasm32/`，后者需额外的精简模板 |
+| `wechat` | `tower_wechat_wasm32/`，可直接导入微信开发者工具 |
+| `android` | `tower_android_x86_64/tower_x86_64.apk` |
+| `android-arm64` | `tower_android_aarch64/tower_arm64_v8a.apk` |
 
 ### 3. 在微信开发者工具里运行
 
@@ -72,7 +82,7 @@ just preview tower -p wechat
 ```
 
 1. `just plugin` 首次获取并测试[微信导出插件](https://github.com/gmbytes/godot-lin-for-mini-game)。只在使用微信平台时需要。
-2. 在微信开发者工具选择 **小游戏 → 导入**，打开 `bin/devtools/wechat/tower/`。确认目录中有 `game.js`、`game.json` 和 `project.config.json`。首次可选择测试号和「不使用云服务」。
+2. 在微信开发者工具选择 **小游戏 → 导入**，打开 **`bin/dist/tower_wechat_wasm32/`**。确认目录中有 `game.js`、`game.json` 和 `project.config.json`。首次可选择小游戏测试号和「不使用云服务」。提示找不到 `app.json` 时，请回到项目列表按小游戏重新导入这个目录。
 3. 点击「编译」。看到战场后点击「演示」，检查八波结算。修改源码后重新执行 `just preview tower -p wechat`，再在同一工程中编译。本机 AppID 和开发者工具设置会保留。
 
 如需本地自动检查，安装 Chrome 后运行 `just test tower -p wechat`。该命令在 Node.js 和 Chrome 中模拟微信环境。开发者工具、手机验收和打包步骤见[微信小游戏指南](docs/wechat.md)。

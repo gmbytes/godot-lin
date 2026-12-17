@@ -1,0 +1,92 @@
+//! 将完整的可运行产物发布到 bin/dist，测试和交叉链接探测只写构建目录。
+import std.fs
+import std.hash
+import std.strings
+
+fun AndroidPackage(g: Game) -> String {
+	g.id + if g.platform == "android-arm64" { "_arm64_v8a.apk" } else { "_x86_64.apk" }
+}
+
+fun DistFiles(g: Game) -> List[String] {
+	if g.target.EndsWith("-android") {
+		return [AndroidPackage(g)]
+	}
+	if g.target == WEB {
+		let names = ["index.html", "game.pck", "lin.wasm", "lin_host.js", "godot.js", "godot.wasm"]
+		for name in Entries(g.packages + "/fixed") {
+			if name.StartsWith("godot.") && name.EndsWith(".js") && !Has(names, name) {
+				names.Push(name)
+			}
+		}
+		return names
+	}
+	if g.target == WINDOWS {
+		return [g.id + ".exe", g.id + ".pck", "game.dll"]
+	}
+	Require(g.platform == "linux", "No standalone export for " + g.platform)
+	[g.id + ".x86_64", g.id + ".pck", "libgame.so"]
+}
+
+fun DistDigest(dir: String) -> String {
+	let items: List[String] = []
+	for file in Files(dir, []) {
+		items.Push(file.Slice(dir.Len(), file.Len()) + "\0" + Digest(file))
+	}
+	hash.Sha256Hex(String.Join(items, "\0"))
+}
+
+fun Publish(g: Game) {
+	Require(!Has(["ios", "macos"], g.platform), "Apple link probes are not standalone exports")
+	if g.platform == "wechat" {
+		// 微信导入工程保留本机 AppID 和开发者工具设置。
+		Run("node", ["tools/exporters/wechat/exporter.mjs", "preview", g.id, g.root, g.path], "", "")
+		return
+	}
+	let source = g.packages + "/fixed"
+	let dest = DistPath(g.id, g.platform)
+	let state = DIST + "/.state/" + Base(dest)
+	let previous = state + ".previous"
+	let stamp = state + ".sha256"
+	for p in [source, dest, previous, stamp] { SafePath(p) }
+	Require(!fs.Exists(previous), "Recover previous export first: " + previous)
+	let identity = Json(g.root + "/identity.json")
+	Require(Field(identity, "game") == g.id && Field(identity, "target") == g.target && Field(identity, "lin") == Version(), "Stale export: " + source)
+	let android = g.target.EndsWith("-android")
+	if !android {
+		Require(Digest(source + "/" + Base(Binary(g))) == Field(identity, "build"), "Re-export " + g.id + " for " + g.platform)
+	}
+	let replace = fs.Exists(dest)
+	if replace {
+		Require(fs.IsDirectory(dest) && fs.Exists(stamp) && Read(stamp) == DistDigest(dest), "Refusing to replace unmanaged or edited files: " + dest)
+	}
+	let tmp = Temp(DIST + "/.state")
+	let staged = tmp + "/project"
+	for name in DistFiles(g) {
+		Copy(source + "/" + name, staged + "/" + name)
+	}
+	if !android {
+		Copy(Parent(Parent(Compiler())) + "/LICENSE", staged + "/notices/lin.txt")
+		Copy("docs/third_party.md", staged + "/notices/third_party.md")
+		let font = g.editor + "/fonts/ofl.txt"
+		if fs.Exists(font) { Copy(font, staged + "/notices/ofl.txt") }
+		let notice = DEPS + "/templates/compact_2d/godot_copyright.txt"
+		if fs.Exists(notice) { Copy(notice, staged + "/notices/godot.txt") }
+	}
+	let digest = DistDigest(staged)
+	if !replace || digest != Read(stamp) {
+		Write(tmp + "/sha256", digest)
+		if replace { Rename(dest, previous, false) }
+		if !TryRename(staged, dest, false) {
+			if replace { Rename(previous, dest, false) }
+			Require(false, "Cannot publish " + dest)
+		}
+		if !TryRename(tmp + "/sha256", stamp, true) {
+			Rename(dest, staged, false)
+			if replace { Rename(previous, dest, false) }
+			Require(false, "Cannot save export state: " + stamp)
+		}
+		if replace { RemoveTree(previous) }
+	}
+	RemoveTree(tmp)
+	Println(Absolute(if android { dest + "/" + AndroidPackage(g) } else { dest }))
+}

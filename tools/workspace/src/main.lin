@@ -163,7 +163,7 @@ pub fun Main() -> I64 {
 	let opt = Parse(cmd, os.Env("LIN_ARGS").Split(" "))
 	if cmd == "wechat-targets" {
 		let project = Project(opt.id, "wechat")
-		Run("node", ["tests/platforms/wechat_targets.js", "bin/devtools/wechat/" + project.id], "", "")
+		Run("node", ["tests/platforms/wechat_targets.js", DistPath(project.id, "wechat")], "", "")
 		return 0
 	}
 	if cmd == "list" {
@@ -205,7 +205,9 @@ pub fun Main() -> I64 {
 	}
 	if cmd == "bundle" {
 		if opt.id != "" {
-			_ = GamePath(opt.id)
+			let game = Project(opt.id, opt.platform)
+			Publish(game)
+			if game.target.EndsWith("-android") { return 0 }
 		}
 		Run("node", ["tools/bundle/main.mjs", opt.id, opt.platform], "", "")
 		return 0
@@ -264,12 +266,13 @@ pub fun Main() -> I64 {
 		if !opt.skip {
 			ExportGame(g, cmd == "test")
 		}
-		if cmd == "export" { return 0 }
+		if cmd != "test" {
+			Publish(g)
+			if cmd == "export" || g.platform == "wechat" { return 0 }
+		}
 		if g.platform == "wechat" {
-			if cmd == "test" {
-				Write(g.root + "/page.html", WebPage(g))
-			}
-			Run("node", ["tools/exporters/wechat/exporter.mjs", cmd, g.id, g.root, g.path], "", "")
+			Write(g.root + "/page.html", WebPage(g))
+			Run("node", ["tools/exporters/wechat/exporter.mjs", "test", g.id, g.root, g.path], "", "")
 		} else if g.target == WEB {
 			Run("node", ["tests/platforms/web.mjs", cmd, g.id, g.path, g.platform, opt.port.ToString()], "", "")
 		} else if g.target.EndsWith("-android") {

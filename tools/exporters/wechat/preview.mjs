@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import path from 'node:path'
 import assert from 'node:assert/strict'
 import {isDeepStrictEqual as equal} from 'node:util'
 import {json, save, files, digest, exists, inside, temporary, root, run, read} from '../../shared/host.mjs'
@@ -32,31 +33,75 @@ export function verified(id,folder,verify = verifyGlue) {
     return current
 }
 
-export function sync(id,folder,base = 'bin/devtools/wechat',verify = verifyGlue,commit = fs.renameSync) {
+// Windows 开发者工具会锁定已打开的工程目录。目录结构不变时逐个替换
+// 受管文件，保持目录和两份个人配置原位，最后更新入口和同步摘要。
+function updateOpenProject(dest,staged,before,hashes,previous,commit) {
+    const changed = Object.keys(generated(hashes)).filter(k=>before[k]!==hashes[k])
+    changed.sort((a,b)=>Number(a==='game.js')-Number(b==='game.js'))
+    const installed = []
+    fs.mkdirSync(previous)
+    try {
+        for (const name of changed) {
+            const file = inside(dest,dest+'/'+name)
+            const backup = inside(previous,previous+'/'+name)
+            fs.mkdirSync(path.dirname(backup),{recursive:true})
+            fs.copyFileSync(file,backup,fs.constants.COPYFILE_EXCL)
+            assert.equal(digest(backup),before[name],'Modified while syncing: '+name)
+            fs.renameSync(inside(staged,staged+'/'+name),file)
+            installed.push(name)
+        }
+        assert.deepEqual(generated(fingerprints(dest)),generated(hashes))
+        commit()
+    } catch (error) {
+        for (const name of installed.reverse()) {
+            const file = inside(dest,dest+'/'+name)
+            assert.equal(digest(file),hashes[name],'Recover local changes from '+previous)
+            fs.renameSync(inside(previous,previous+'/'+name),file)
+        }
+        fs.renameSync(previous,path.join(path.dirname(staged),'old'))
+        throw error
+    }
+    fs.renameSync(previous,path.join(path.dirname(staged),'old'))
+}
+
+export function sync(id,folder,base = 'bin/dist',verify = verifyGlue,commit = fs.renameSync,legacy = 'bin/devtools/wechat') {
     const hashes = verified(id,folder,verify)
     inside(root + '/bin',base)
-    const dest = inside(base,base+'/'+id)
-    const state = inside(base,base+'/.state/'+id+'.json')
-    const previous = inside(base,base+'/.state/'+id+'.previous')
+    const name = id+'_wechat_wasm32'
+    const dest = inside(base,base+'/'+name)
+    const state = inside(base,base+'/.state/'+name+'.json')
+    const previous = inside(base,base+'/.state/'+name+'.previous')
     fs.mkdirSync(base+'/.state',{recursive:true})
     assert(!exists(previous),'Recover previous project first: '+previous)
-    let before
+    let before, settingsDir
     if (exists(dest)) {
         assert(exists(state),'Unmanaged project: '+dest)
         before = fingerprints(dest)
         const old = json(state)
         assert(old.game === id && equal(old.files,generated(before)),'Local files changed outside IDE settings: '+dest)
         if (equal(generated(before),generated(hashes)) && settings.every(k=>Object.hasOwn(before,k))) return dest
+        settingsDir = dest
+    } else if (!exists(state) && exists(legacy+'/.state/'+id+'.json') && exists(legacy+'/'+id)) {
+        // 只在首次迁移时读取旧工程设置。旧目录保留给仍在使用它的开发者。
+        const old = inside(root+'/bin',legacy+'/.state/'+id+'.json')
+        if (json(old).game === id) settingsDir = inside(root+'/bin',legacy+'/'+id)
     }
     const tmp = temporary(base,'.sync_')
     const staged = tmp.dir+'/project'
     try {
         fs.cpSync(folder+'/packages/fixed',staged,{recursive:true})
         assert.deepEqual(fingerprints(staged),hashes,'Export changed during copy')
-        for (const s of settings) if (before?.[s]) fs.copyFileSync(dest+'/'+s,staged+'/'+s)
+        if (settingsDir) for (const s of settings) {
+            const file = inside(settingsDir,settingsDir+'/'+s)
+            if (exists(file)) fs.copyFileSync(file,staged+'/'+s)
+        }
         save(tmp.dir+'/state.json',{game:id,files:generated(hashes)})
         if (before) {
             assert.deepEqual(fingerprints(dest),before,'IDE changed during copy')
+            if (equal(Object.keys(before).sort(),Object.keys(hashes).sort())) {
+                updateOpenProject(dest,staged,before,hashes,previous,()=>commit(tmp.dir+'/state.json',state))
+                return dest
+            }
             fs.renameSync(dest,previous)
         }
         try {

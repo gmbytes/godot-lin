@@ -38,31 +38,18 @@ export function* sources() {
 }
 async function playable(id,folder) {
     const base = 'bin/games/'+id+'/'+folder
-    const dest = base+'/packages/fixed'
     const identity = json(base+'/identity.json')
     assert(identity.game===id && identity.lin===spec.lin.version, 'Stale package '+base)
-    const list = []
-    if (folder==='wechat_wasm32') {
+    // 微信导入目录允许本机 AppID 和个人设置，归档只能读取干净的固定包。
+    const wechat = folder==='wechat_wasm32'
+    const dest = wechat?base+'/packages/fixed':'bin/dist/'+id+'_'+folder
+    if (wechat) {
         const {verified} = await import('../exporters/wechat/preview.mjs')
         verified(id,base)
     }
-    if (folder.endsWith('_x86_64')) {
-        const win = folder==='windows_x86_64'
-        for (const name of [id+(win?'.exe':'.x86_64'),id+'.pck',win?'game.dll':'libgame.so']) list.push([name,dest+'/'+name])
-        assert.equal(digest(dest+'/'+(win?'game.dll':'libgame.so')),identity.build)
-    } else {
-        assert.equal(digest(dest+'/lin.wasm'),identity.build)
-        list.push(...files(dest))
-    }
-    if (folder!=='wechat_wasm32') {
-        list.push(['notices/lin.txt','bin/deps/toolchains/lin-'+spec.lin.version+'-windows-x86_64/LICENSE'])
-        list.push(['notices/third_party.md','docs/third_party.md'])
-        const font = (exists('examples/'+id)?'examples/':'games/')+id+'/godot/fonts/ofl.txt'
-        if (exists(font)) list.push(['notices/ofl.txt',font])
-        const notice = 'bin/deps/templates/compact_2d/godot_copyright.txt'
-        if (exists(notice)) list.push(['notices/godot.txt',notice])
-    }
-    return list
+    const binary = folder==='windows_x86_64'?'game.dll':folder==='linux_x86_64'?'libgame.so':'lin.wasm'
+    assert.equal(digest(dest+'/'+binary),identity.build)
+    return files(dest)
 }
 if (import.meta.main) {
     const [id,platform] = process.argv.slice(2)

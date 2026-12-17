@@ -80,11 +80,11 @@ test *$LIN_ARGS: _tools
 patch *$LIN_ARGS: _tools
     & '{{tool}}' patch; exit $LASTEXITCODE
 
-# 导出固定包，默认 Windows
+# 导出到 bin/dist/<游戏>_<目标>/，默认 Windows
 export *$LIN_ARGS: _tools
     $env:APPDATA = Join-Path $env:LIN_ROOT 'bin/test_appdata'; & '{{tool}}' export; exit $LASTEXITCODE
 
-# 启动 Web 预览或生成微信开发者工具目录
+# 启动 Web 预览或同步 bin/dist 下可直接导入的微信小游戏工程
 preview *$LIN_ARGS: _tools
     $env:APPDATA = Join-Path $env:LIN_ROOT 'bin/test_appdata'; & '{{tool}}' preview; exit $LASTEXITCODE
 
@@ -120,7 +120,7 @@ generate: _tools
 packages *$LIN_ARGS: _tools
     & '{{tool}}' packages; exit $LASTEXITCODE
 
-# 打包源码或单个平台的可玩包
+# 打包源码或单个平台的成品，Android 输出可安装 APK
 bundle *$LIN_ARGS: _tools
     & '{{tool}}' bundle; exit $LASTEXITCODE
 

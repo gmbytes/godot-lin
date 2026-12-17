@@ -71,4 +71,4 @@ just bundle tower
 just bundle tower -p wechat
 ```
 
-`just packages tower` 核对全部九种目标，使用 `-p` 可只查已导出的一个平台。`just bundle` 生成源码包。带游戏名时生成可玩 ZIP，写入 `bin/dist/` 并附带 SHA-256。Windows 整包解压后运行 `tower.exe`，保留同目录的 PCK 与 DLL。Linux 包保留可执行位。安卓安装不带 `_smoke` 的 APK。空包体积测试见[测量说明](../tests/empty_sizes/readme.md)。
+`just packages tower` 核对全部九种目标，使用 `-p` 可只查已导出的一个平台。`just export tower -p <平台>` 生成 `bin/dist/tower_<目标>/`。测试和 Apple 链接探测只写入构建目录。`just bundle` 生成源码包。带游戏名时从已构建的固定包同步成品目录，桌面、Web 和微信另生成同名 ZIP 和 SHA-256。Windows 整包运行 `tower.exe`，保留同目录的 PCK 与 DLL。Linux ZIP 保留可执行位。Android 目录只含可安装 APK，`_smoke.apk` 留在测试目录。空包体积测试见[测量说明](../tests/empty_sizes/readme.md)。

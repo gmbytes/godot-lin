@@ -111,7 +111,7 @@ fun SafePath(p: String) {
 	}
 }
 
-fun Rename(src: String, dst: String, replace: Bool) {
+fun TryRename(src: String, dst: String, replace: Bool) -> Bool {
 	SafePath(src)
 	SafePath(dst)
 	unsafe {
@@ -120,8 +120,12 @@ fun Rename(src: String, dst: String, replace: Bool) {
 		let ok = MoveFile(a, b, if replace { 1 as U32 } else { 0 as U32 })
 		ffi.Free(a as *ffi.CVoid)
 		ffi.Free(b as *ffi.CVoid)
-		Require(ok != 0, "Cannot move " + src + " to " + dst)
+		return ok != 0
 	}
+}
+
+fun Rename(src: String, dst: String, replace: Bool) {
+	Require(TryRename(src, dst, replace), "Cannot move " + src + " to " + dst)
 }
 
 fun Dir(p: String) {

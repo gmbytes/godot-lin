@@ -39,6 +39,13 @@ async function run(readOnly) {
     Object.defineProperty(host, "canvas", {get: () => nativeCanvas, configurable: false});
   }
   const touch = {};
+  let randomRequests = 0;
+  const randomApi = { getRandomValues({length, success}) {
+    ++randomRequests;
+    // 固定序列只用于测试偏移量、重复消费和异步补充。
+    const randomValues = Uint8Array.from({length}, (_, i) => (i + randomRequests) & 255).buffer;
+    setTimeout(() => success({randomValues}), 0);
+  }};
   const sandbox = {
     GameGlobal: host, TextDecoder, TextEncoder, setTimeout, clearTimeout, setInterval, clearInterval,
     performance, requestAnimationFrame: noOp, cancelAnimationFrame: noOp,
@@ -54,6 +61,7 @@ async function run(readOnly) {
       return loaded;
     }},
     wx: {createCanvas, createImage: () => ({complete: true, width: 960, height: 540}),
+      ...(readOnly ? {getUserCryptoManager: () => randomApi} : randomApi),
       getSystemInfoSync: metrics, getWindowInfo: metrics,
       onTouchStart: fn => {touch.start = fn;}, onTouchEnd: fn => {touch.end = fn;},
       onTouchMove: noOp, onTouchCancel: noOp,
@@ -92,6 +100,18 @@ async function run(readOnly) {
     assert.deepEqual(errors, []);
     assert.deepEqual(events, ["lin.wasm","lin initialized","engine"]);
     assert.equal(typeof host.Engine, "function");
+    assert.equal(randomRequests, 1);
+    assert.equal(sandbox.crypto, undefined);
+    const engineCrypto = host.__adapter.window.crypto;
+    const view = new Uint8Array(7);
+    engineCrypto.getRandomValues(view.subarray(1, 3));
+    engineCrypto.getRandomValues(view.subarray(4, 6));
+    assert.deepEqual([...view], [0, 1, 2, 0, 3, 4, 0]);
+    engineCrypto.getRandomValues(new Uint8Array(65536 - 4));
+    assert.throws(() => engineCrypto.getRandomValues(new Uint8Array(1)), /exhausted/);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(randomRequests, 2);
+    assert.equal(engineCrypto.getRandomValues(new Uint8Array(1))[0], 2);
     const canvas = host.__adapter.canvas;
     assert.equal(canvas !== nativeCanvas, readOnly);
     // Godot 4.8 在初始化输入法时会向画布的父节点添加元素。

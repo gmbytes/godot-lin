@@ -72,7 +72,12 @@ inside(root+'/bin/games',folder)
 switch (action) {
     case 'export': check(fixed); break
     case 'test': await test(); break
-    case 'preview': console.log('微信开发者工具 → 小游戏 → 导入',sync(id,folder)); break
+    case 'preview': {
+        const project = sync(id,folder)
+        verifyGlue(project)
+        console.log('微信开发者工具 → 小游戏 → 导入',project)
+        break
+    }
     case 'probe': loader(folder+'/probe'); break
     default: throw Error(action)
 }

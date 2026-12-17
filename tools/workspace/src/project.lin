@@ -77,6 +77,12 @@ fun OutputName(platform: String) -> String {
 	parts[1] + "_" + parts[0]
 }
 
+const DIST = "bin/dist"
+
+fun DistPath(id: String, platform: String) -> String {
+	DIST + "/" + id + "_" + OutputName(platform)
+}
+
 struct Game {
 	id: String
 	path: String
@@ -145,19 +151,28 @@ fun Create(id: String, path: String) {
 fun ShowPaths(id: String, platform: String) {
 	let paths: List[String] = []
 	if id == "" {
-		for p in ["examples", "games", "plugins/third-party", PLUGIN, FIXED, PLATFORMS, STARTER, "tools", "tests", "docs", "keys", "bin/deps", "bin/games", "bin/devtools/wechat", "bin/dist"] {
+		for p in ["examples", "games", "plugins/third-party", PLUGIN, FIXED, PLATFORMS, STARTER, "tools", "tests", "docs", "keys", "bin/deps", "bin/games", DIST] {
 			paths.Push(p)
 		}
 	} else {
 		let g = Project(id, platform)
+		if platform == "wechat" {
+			Println("微信开发者工具 → 小游戏 → 导入 " + Absolute(DistPath(id, platform)))
+		}
 		for part in ["game.json", "fixed", "hot", "resources", "godot/project.godot"] {
 			paths.Push(g.path + "/" + part)
 		}
-		for p in [g.keys, g.root, g.packages + "/fixed", g.root + "/feed", "bin/dist"] {
+		for p in [g.keys, g.root, g.packages + "/fixed", g.root + "/feed", DIST] {
 			paths.Push(p)
 		}
-		if platform == "wechat" {
-			paths.Push("bin/devtools/wechat/" + id)
+		if !Has(["ios", "macos"], platform) {
+			let output = DistPath(id, platform)
+			paths.Push(output)
+			if g.target.EndsWith("-android") {
+				paths.Push(output + "/" + AndroidPackage(g))
+			} else {
+				paths.Push(output + ".zip")
+			}
 		}
 	}
 	for p in paths {

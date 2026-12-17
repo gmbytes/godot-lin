@@ -47,27 +47,53 @@ test('ZIP round trip with UTF-8 names and empty markers, invalid names and CRC',
 })
 
 function preview(t) {
-    const dir = sandbox(t), fixed = dir+'/packages/fixed', base = dir+'/ide', dest = base+'/demo'
-    function update(body) {
+    const dir = sandbox(t), fixed = dir+'/packages/fixed', base = dir+'/dist', dest = base+'/demo_wechat_wasm32'
+    const legacy = dir+'/devtools/wechat'
+    function update(body,extra=false) {
         for (const f of ['project.config.json','project.private.config.json']) save(fixed+'/'+f,{name:'default'})
         write(fixed+'/lin.wasm',body)
+        write(fixed+'/js/libs/godot.js','engine '+body)
+        write(fixed+'/game.js','entry '+body)
+        if (extra) write(fixed+'/new.js','new file')
         const files = fingerprints(fixed)
         save(dir+'/wechat_report.json',{plugin:pluginVersion,files})
         save(dir+'/identity.json',{game:'demo',build:files['lin.wasm']})
     }
     update('version1')
-    return {update,dest,fixed,refresh:commit=>sync('demo',dir,base,()=>{},commit)}
+    return {update,dest,fixed,legacy,refresh:commit=>sync('demo',dir,base,()=>{},commit,legacy)}
 }
+
+test('dist imports settings from the previous IDE folder only once',t=>{
+    const {update,dest,legacy,refresh} = preview(t)
+    save(legacy+'/.state/demo.json',{game:'demo'})
+    write(legacy+'/demo/project.config.json','old AppID')
+    write(legacy+'/demo/project.private.config.json','local settings')
+    write(legacy+'/demo/game.js','local edits')
+    assert.equal(refresh().replaceAll('\\','/'),dest)
+    assert.equal(read(dest+'/project.config.json'),'old AppID')
+    assert.equal(read(dest+'/project.private.config.json'),'local settings')
+    assert.equal(read(dest+'/game.js'),'entry version1')
+    write(dest+'/project.config.json','new AppID')
+    update('version2')
+    refresh()
+    assert.equal(read(dest+'/project.config.json'),'new AppID')
+    assert.equal(read(legacy+'/demo/project.config.json'),'old AppID')
+})
 
 test('IDE settings survive sync, generated edits require intervention',t=>{
     const {update,dest,refresh} = preview(t)
     refresh()
     assert.equal(read(dest+'/project.config.json'),JSON.stringify({name:'default'},null,2)+'\n')
     write(dest+'/project.config.json','local')
+    const project = fs.statSync(dest,{bigint:true}).ino
+    const config = fs.statSync(dest+'/project.config.json',{bigint:true}).ino
     update('version2')
     refresh()
+    assert.equal(fs.statSync(dest,{bigint:true}).ino,project)
+    assert.equal(fs.statSync(dest+'/project.config.json',{bigint:true}).ino,config)
     assert.equal(read(dest+'/project.config.json'),'local')
     assert.equal(read(dest+'/lin.wasm'),'version2')
+    assert.equal(read(dest+'/js/libs/godot.js'),'engine version2')
     write(dest+'/lin.wasm','user edit')
     assert.throws(()=>refresh(),/Local files changed/)
     assert.equal(read(dest+'/lin.wasm'),'user edit')
@@ -82,11 +108,11 @@ test('unmanaged or modified input is never replaced',t=>{
     assert.equal(read(dest+'/notes'),'local')
 })
 
-test('failed state update rolls back the complete project',t=>{
+for (const extra of [false,true]) test('failed state update rolls back '+(extra?'directory replacement':'in-place changes'),t=>{
     const {update,dest,refresh} = preview(t)
     refresh()
     const before = fingerprints(dest)
-    update('version2')
+    update('version2',extra)
     assert.throws(()=>refresh(()=>{throw Error('commit failed')}),/commit failed/)
     assert.deepEqual(fingerprints(dest),before)
     refresh()

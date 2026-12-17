@@ -9,12 +9,12 @@ just plugin
 just preview tower -p wechat
 ```
 
-`just plugin` 仅首次或子模块更新后需要。它初始化 [godot-lin-for-mini-game](https://github.com/gmbytes/godot-lin-for-mini-game)，用本机 Lin 测试导出器。预览命令会重新导出、检查文件摘要与画布适配，再同步到 **`bin/devtools/wechat/tower/`**。首次在微信开发者工具中选择「小游戏 → 导入」，打开这个同时包含 `project.config.json`、`game.json` 和 `game.js` 的目录。以后继续使用同一个目录，执行命令后点「编译」即可。
+`just plugin` 仅首次或子模块更新后需要。它初始化 [godot-lin-for-mini-game](https://github.com/gmbytes/godot-lin-for-mini-game)，用本机 Lin 测试导出器。预览命令会重新导出、检查文件摘要与画布适配，再同步到 **`bin/dist/tower_wechat_wasm32/`**。首次在微信开发者工具中选择「小游戏 → 导入」，打开这个同时包含 `project.config.json`、`game.json` 和 `game.js` 的目录。以后继续使用同一个目录，执行命令后点「编译」即可。
 
 - 首次导出默认用 `touristappid` 占位。在开发者工具里选择测试号和「不使用云服务」。也可在首次导出前通过 `LIN_GAME_WECHAT_APPID` 指定小游戏 AppID。
 - 重新同步时保留本机 `project.config.json` 和 `project.private.config.json`，包括 AppID、基础库和开发者工具设置。要更换本地 AppID，请在开发者工具内调整。
-- 若开发者工具锁定文件，先关闭这个工程再同步。工具拒绝接管已有的陌生目录，也会检查两份配置以外的本地改动。先备份改动，将有用的业务代码或适配改回源码，再重新同步。
-- 从 ZIP 解压的目录不会跟随同步。已经使用旧路径的机器需要重新导入一次新目录。若开发者工具出现信任提示，由使用者确认来源后操作。
+- 目录结构相同时只替换有改动的生成文件，可保持工程打开。如果工具锁定了文件，先关闭工程再同步。工具拒绝接管已有的陌生目录，也会检查两份配置以外的本地改动。先备份改动，将有用的业务代码或适配改回源码，再重新同步。
+- 首次迁移会从旧的 `bin/devtools/wechat/tower/` 受管工程读取两份配置，旧目录原样保留。请在开发者工具里重新导入一次新目录。另行解压的 ZIP 不会跟随同步。
 
 ## 为什么有两个 WASM 文件
 
@@ -41,8 +41,8 @@ Chrome 先运行游戏自动测试，再执行导出的 `game.js`，用模拟微
 
 | 相对于 `bin/` 的目录 | 用途 |
 |---|---|
-| `devtools/wechat/tower/` | 本机验证，只导入这里。 |
-| `games/tower/wechat_wasm32/packages/fixed/` | 每次导出都会重建。 |
+| `dist/tower_wechat_wasm32/` | 开发者工具直接导入这个目录。 |
+| `games/tower/wechat_wasm32/packages/fixed/` | 每次导出重建的原始文件，用来归档，隔离开发者工具的个人配置。 |
 | `games/tower/wechat_wasm32/wechat_report.json` | 每个文件的 SHA-256、主包和分包大小。 |
 | `games/tower/wechat_wasm32/web_test.log` | 自动战斗和结算断言。 |
 | `games/tower/wechat_wasm32/wechat_game.log` | 小游戏入口、首帧、触控和规则切换日志，成功结束时输出 `WX_GAME_DONE`。 |
@@ -55,13 +55,23 @@ Chrome 先运行游戏自动测试，再执行导出的 `game.js`，用模拟微
 
 开发者工具从编辑区或工具栏切回模拟器时，首次点击有时没有传到游戏画布。先点一下模拟器空白区域使其获得焦点，再操作游戏。测试号、模拟器和桌面 Chrome 的结果都不能代替手机验收。
 
+## 启动报错
+
+| 报错 | 排查方法 |
+|---|---|
+| 找不到 `app.json`，环境显示 `mp` | 回到项目列表，选择「小游戏 → 导入」，使用小游戏测试号或小游戏 AppID，导入 `bin/dist/tower_wechat_wasm32/`。确认 `project.config.json` 的 `compileType` 为 `game`。不要导入 `bin/games/` 下的构建目录或补建 `app.json`。 |
+| `crypto is not defined` | 更新导出插件，重新导出并编译。插件在启动前通过微信随机数接口准备 Godot 需要的随机字节。 |
+| `Blob is not defined`，堆栈有 `_godot_js_display_window_icon_set` | 更新导出插件，重新导出并编译。小游戏适配会跳过浏览器标签图标和自定义鼠标图标。 |
+
+使用 Git 获取更新后，在主仓库运行 `git submodule update --init -- plugins/godot-lin-for-mini-game`，再执行 `just preview tower -p wechat`。重新导出时请省略 `--skip-build`。
+
 ## 定位启动时的 querySelector 异常
 
 Emscripten 6.0.12 的 `findEventTarget` 直接调用 `globalThis.document?.querySelector`。微信宿主可能已经提供了一个没有该方法的对象。可选链只会跳过空的 `document`，此时创建 WebGL 上下文仍会抛出异常。
 
 [Lin 入口](../tools/workspace/src/mini.lin) 生成单独的 Godot 资源 ZIP，再将引擎、资源、Lin WASM 交给独立插件。插件内嵌的运行时把事件目标转到 `GameGlobal.__adapter.canvas`。标准模板保持原样。没有定制模板时会使用官方 Web 模板做本地验证。发布前要检查手机的 WASM 支持、Brotli 加载和实际分包大小。
 
-如怀疑导入了旧包，可把下方路径换成开发者工具中显示的工程目录。命令只读取文件。
+如怀疑导入了旧包，用以下命令检查当前导出目录、项目类型和画布适配，再与开发者工具显示的路径对照。命令只读取文件。
 
 ```powershell
 just wechat-targets tower

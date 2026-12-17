@@ -5,13 +5,20 @@ const metrics = () => ({windowWidth,windowHeight,pixelRatio:1,platform:'devtools
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms))
 const handlers = {}
 const messages = []
+// 模拟微信宿主。不能由 Chrome 暗中提供浏览器特有的随机数、图标或网络接口。
+const secureRandom = window.crypto.getRandomValues.bind(window.crypto)
+const request = window.fetch.bind(window)
+for (const key of ['crypto','Blob','URL','FileReader','XMLHttpRequest','Request','Response','fetch',
+    'TextEncoder','TextDecoder','HTMLCanvasElement','AudioContext','MutationObserver','ResizeObserver']) {
+    Object.defineProperty(window,key,{value:undefined,configurable:true})
+}
 let pending = Promise.resolve()
 function report(...args) {
     const line = args.map(arg=>arg?.stack || String(arg)).join(' ')
     messages.push(line)
-    pending = pending.then(()=>fetch('/__test',{method:'POST',body:line}))
+    pending = pending.then(()=>request('/__test',{method:'POST',body:line}))
 }
-function fail(error) { report('WEB_FAILURE',error) }
+function fail(...errors) { report('WEB_FAILURE',...errors) }
 addEventListener('error',e=>fail(e.error || e.message))
 addEventListener('unhandledrejection',e=>fail(e.reason))
 Object.assign(console,{log:report,info:report,warn:report,error:fail})
@@ -26,7 +33,7 @@ window.WXWebAssembly = Object.create(WebAssembly)
 WXWebAssembly.instantiate = async (name,imports) => {
     if (name !== 'lin.wasm' && name !== 'engine/godot.wasm.br') throw Error(name)
     const file = name === 'lin.wasm' ? name : 'godot.wasm'
-    return WebAssembly.instantiate(await (await fetch(file)).arrayBuffer(),imports)
+    return WebAssembly.instantiate(await (await request(file)).arrayBuffer(),imports)
 }
 
 async function waitFor(text) {
@@ -38,9 +45,13 @@ async function waitFor(text) {
 }
 
 async function play() {
-    const pack = await (await fetch('godot.zip')).arrayBuffer()
+    const pack = await (await request('godot.zip')).arrayBuffer()
     window.wx = {
         getSystemInfoSync:metrics, getWindowInfo:metrics,
+        getUserCryptoManager:()=>({getRandomValues({length,success}) {
+            const bytes = secureRandom(new Uint8Array(length))
+            setTimeout(()=>success({randomValues:bytes.buffer}),0)
+        }}),
         createCanvas:()=>document.createElement('canvas'), createImage:()=>new Image(),
         onShow(){}, onHide(){}, onError(){},
         onTouchStart:fn=>handlers.start=fn, onTouchEnd:fn=>handlers.end=fn,
@@ -56,7 +67,7 @@ async function play() {
     }
     await import('./game.js')
     await waitFor('LIN_GAME_DRAWN')
-    const steps = await (await fetch('touch.json')).json()
+    const steps = await (await request('touch.json')).json()
     for (const step of steps) {
         if (typeof step === 'string') continue // 设备截图标记
         if (Number.isInteger(step)) { await delay(step); continue }

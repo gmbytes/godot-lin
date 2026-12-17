@@ -65,7 +65,18 @@ module.exports = checkTargets;
 if (require.main === module) {
   const gl = {};
   const input = process.argv[2];
-  const file = fs.statSync(input).isDirectory() ? path.join(input, "js/libs/godot.js") : input;
+  const directory = fs.statSync(input).isDirectory();
+  if (directory) {
+    for (const name of ["game.js", "game.json", "project.config.json"]) {
+      assert(fs.existsSync(path.join(input, name)), "微信小游戏根目录缺少 " + name + "，请重新导入 bin/dist 下对应的小游戏目录");
+    }
+    const config = name => JSON.parse(fs.readFileSync(path.join(input, name), "utf8").replace(/^\uFEFF/, ""));
+    const shared = config("project.config.json");
+    const local = fs.existsSync(path.join(input, "project.private.config.json")) ? config("project.private.config.json") : {};
+    assert.equal(local.compileType ?? shared.compileType, "game", "请在微信开发者工具选择「小游戏 → 导入」，使用小游戏 AppID 或测试号。普通小程序会查找 app.json");
+    console.log("PASS 微信小游戏根目录 (compileType=game)", path.resolve(input));
+  }
+  const file = directory ? path.join(input, "js/libs/godot.js") : input;
   checkTargets(file, {
     canvas: {id: "surface", width: 960, height: 540, getContext: () => gl},
     document: {body: {}, querySelector(key) {return key === "body" ? this.body : null;}},

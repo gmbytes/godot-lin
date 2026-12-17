@@ -13,10 +13,10 @@
 
 ## 导出和打包有什么区别
 
-以 Tower 微信版为例，`just export tower -p wechat` 由 `workspace/` 组织编译和签名，`exporters/wechat/` 配合独立插件生成小游戏工程。接着运行 `just bundle tower -p wechat`，`bundle/` 会把已校验的导出目录压成 ZIP。`shared/` 提供两者都会用到的文件操作和 ZIP 读写。`release/` 只负责签名和验签，私钥保存在根目录 `keys/`。
+以 Tower 微信版为例，`just export tower -p wechat` 由 `workspace/` 组织编译和签名，`exporters/wechat/` 配合独立插件生成 `bin/dist/tower_wechat_wasm32/`。接着运行 `just bundle tower -p wechat`，`bundle/` 会从原始固定包生成同名 ZIP，排除导入工程中的个人配置。`shared/` 提供两者都会用到的文件操作和 ZIP 读写。`release/` 只负责签名和验签，私钥保存在根目录 `keys/`。
 
 ## Lin 构建程序
 
-[workspace/src/](workspace/src/) 下的文件共同编译为 `bin/tools/workspace.exe`。命令行解析在 `main.lin`，项目和路径在 `project.lin`、`files.lin`，SDK 安装在 `dependencies.lin`。`pipeline.lin` 组装编译工程，`rules.lin` 处理规则版本，`catalog.lin` 生成更新清单。`platforms.lin` 和 `mini.lin` 负责导出。`check.lin` 与 `empty.lin` 负责工程校验和空包对照构建。
+[workspace/src/](workspace/src/) 下的文件共同编译为 `bin/tools/workspace.exe`。命令行解析在 `main.lin`，项目和路径在 `project.lin`、`files.lin`，SDK 安装在 `dependencies.lin`。`pipeline.lin` 组装编译工程，`rules.lin` 处理规则版本，`catalog.lin` 生成更新清单。`platforms.lin` 和 `mini.lin` 负责导出，`dist.lin` 将各平台成品整理到 `bin/dist/`。`check.lin` 与 `empty.lin` 负责工程校验和空包对照构建。
 
 新增独立工具时在 `tools/` 下建同名目录，补充根目录命令和测试。通用工具用游戏 ID 定位项目。每个游戏的玩法、素材和用例放在自己的目录中。工具链和额外环境见[验证手册](../docs/validation.md)。
