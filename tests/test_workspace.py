@@ -1,13 +1,17 @@
 """Workspace contracts. All write tests use disposable directories."""
 
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
 from tools import bundle, project
+from tools.build.compiler import apply_patch
 from tools.exporters.wechat import exporter, preview
 from tools.naming import editor_root, ignored
 
@@ -26,6 +30,7 @@ class WorkspaceTests(TestCase):
             {"thirdpart/README.md", "thirdpart/dependencies.json", "thirdpart/requirements.txt"},
         )
         self.assertIn("LICENSE", files)
+        self.assertIn("setup.cmd", files)
         self.assertIn("docs/images/tower_windows.png", files)
         self.assertIn("docs/images/tower_android.png", files)
         self.assertIn("framework/templates/starter/game.json", files)
@@ -36,6 +41,41 @@ class WorkspaceTests(TestCase):
             self.assertFalse(ignored(Path(name)))
             self.assertNotIn(Path(name).suffix.lower(), bundle.BANNED)
             self.assertNotIn(Path(name).name, ("project.private.config.json", "export_credentials.cfg"))
+
+    @skipUnless(os.name == "nt", "Windows setup script")
+    def test_setup_checks_arguments_before_installing(self):
+        with TemporaryDirectory() as temp:
+            folder = Path(temp) / "project with spaces"
+            folder.mkdir()
+            shutil.copyfile(project.ROOT / "setup.cmd", folder / "setup.cmd")
+            for option, status in (("--help", 0), ("--unknown", 2), ("--core extra", 2)):
+                result = subprocess.run(
+                    ["cmd.exe", "/d", "/c", "setup.cmd", *option.split()],
+                    cwd=folder,
+                    capture_output=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, status)
+                self.assertIn(b"--core", result.stdout + result.stderr)
+            self.assertFalse((folder / "thirdpart").exists())
+
+    def test_compiler_patch_inside_a_git_checkout(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            subprocess.run(["git", "init", "-q", root], check=True)
+            snapshot = root / "cache" / "snapshot"
+            (snapshot / "compiler").mkdir(parents=True)
+            source = snapshot / "compiler/main.lin"
+            source.write_bytes(b"original\n")
+            diff = root / "compiler.patch"
+            diff.write_bytes(
+                b"diff --git a/compiler/main.lin b/compiler/main.lin\n"
+                b"--- a/compiler/main.lin\n+++ b/compiler/main.lin\n"
+                b"@@ -1 +1 @@\n-original\n+patched\n"
+            )
+            apply_patch(snapshot, diff)
+            self.assertEqual(source.read_text(), "patched\n")
+            self.assertFalse((root / "compiler").exists())
 
     def test_editor_copies_are_excluded_at_exact_paths(self):
         for group, name in (("games", "demo"), ("games", "godot"), ("examples", "tower")):

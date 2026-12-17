@@ -17,18 +17,19 @@
 
 ## 快速运行 Tower
 
-当前构建脚本以 Windows x64 为主机。准备 Python 3.12、Git 和 `curl.exe`，在 PowerShell 中运行。
+在 Windows x64 上安装 **Python 3.12（64 位）、Git 和 curl.exe**，然后打开 PowerShell。首次初始化需要联网。
 
 ```powershell
 git clone https://github.com/gmbytes/godot-lin.git
 cd godot-lin
-python -m pip install -r requirements.txt
-python game.py setup tower
-python game.py test tower
-python game.py run tower
+.\setup.cmd
+.\thirdpart\.venv\Scripts\python.exe game.py test tower
+.\thirdpart\.venv\Scripts\python.exe game.py run tower
 ```
 
-`setup tower` 把 Godot 4.8 Standard、Lin 0.11.0 和指定提交的 Tower 依赖放到 [thirdpart/](thirdpart/README.md)。首次运行需要联网，之后可以复用已校验的本地文件。
+[setup.cmd](setup.cmd) 在 [thirdpart/](thirdpart/README.md) 下建立独立 Python 环境，安装依赖，准备 Godot 4.8 Standard、Lin 0.11.0 和指定版本的 Tower，最后检查工程结构与 API 绑定。重复运行会复用已校验的文件。只开发自己的游戏时用 `.\setup.cmd --core` 跳过 Tower。
+
+后文的 `python` 指项目环境里的解释器。在当前 PowerShell 中运行 `.\thirdpart\.venv\Scripts\Activate.ps1` 即可简写。也可像上面一样直接使用解释器路径，无需激活环境。
 
 | 操作 | 按键 |
 |---|---|

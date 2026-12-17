@@ -1,6 +1,6 @@
 # 用同一框架接入自己的游戏
 
-在工作区根目录操作。先按[快速运行](../README.md)安装 Python 依赖，执行 `python game.py setup`，再用 `python game.py check --api --starter` 做一次临时建项、编译、启动和重复命名检查。临时目录在测试后清理。以下用 `forest_run` 表示新项目，按[命名约定](naming.md)换成自己的 ID。
+在工作区根目录操作。先执行 `.\setup.cmd --core`，按[快速运行](../README.md)激活项目的 Python 环境，再用 `python game.py check --api --starter` 做一次临时建项、编译、启动和重复命名检查。临时目录在测试后清理。以下用 `forest_run` 表示新项目，按[命名约定](naming.md)换成自己的 ID。
 
 ```powershell
 python game.py new forest_run

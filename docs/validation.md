@@ -6,7 +6,7 @@
 
 先运行 `python game.py paths` 查看工作区，或用 `python game.py paths tower -p android` 查看单个目标。各目录用途见[工程手册](layout.md)。
 
-先参考[根目录说明](../README.md)准备 Python 3.12、Git、`curl.exe`、`requirements.txt`。执行 `python game.py setup tower` 会校验并安装以下两个 Godot 文件。不需要 .NET SDK、GodotSharp 或 C# 运行时。
+参考[根目录说明](../README.md)准备 64 位 Python 3.12、Git、`curl.exe`。运行 `.\setup.cmd` 安装依赖并校验下列 Godot 文件。后文的 `python` 使用 `thirdpart\.venv\Scripts\python.exe`。不需要 .NET SDK、GodotSharp 或 C# 运行时。
 
 ```text
 thirdpart/godot/Godot_v4.8-stable_win64.exe

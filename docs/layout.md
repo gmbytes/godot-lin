@@ -4,6 +4,7 @@
 
 ```text
 godot-lin/
+├── setup.cmd                Windows 首次初始化与依赖检查
 ├── game.py                  命令入口
 ├── examples/tower/          仓库内唯一的游戏示例
 ├── games/                   自建游戏，首次执行 new 时创建
@@ -16,10 +17,10 @@ godot-lin/
 ├── docs/                    工程手册与架构计划
 ├── thirdpart/               依赖清单和本机 SDK、模板及上游仓库
 ├── data/                    只供参考的外部工程
-└── artifacts/               本机依赖、产物、密钥和验证工程
+└── artifacts/               本机产物、密钥和验证工程
 ```
 
-[游戏源码指南](porting.md)说明每个游戏的内部结构。示例和自建游戏共享同一套命令，ID 不能重名。根目录的 `requirements.txt` 列出 Python 依赖，`godot_lin.code-workspace` 提供可选的精简视图。本机依赖、构建输出和参考资料都不进源码包。Git 仅跟踪 [thirdpart](../thirdpart/README.md) 中的清单、依赖版本与说明。引用的第三方仓库保留自己的目录与命名。
+[游戏源码指南](porting.md)说明每个游戏的内部结构。示例和自建游戏共享同一套命令，ID 不能重名。根目录的 [setup.cmd](../setup.cmd) 使用 `requirements.txt` 准备 Python 环境，`godot_lin.code-workspace` 提供可选的精简视图。本机依赖、构建输出和参考资料都不进源码包。Git 仅跟踪 [thirdpart](../thirdpart/README.md) 中的清单、依赖版本与说明。引用的第三方仓库保留自己的目录与命名。
 
 ## 文件应该改在哪里
 

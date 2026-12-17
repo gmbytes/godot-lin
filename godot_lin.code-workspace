@@ -6,11 +6,11 @@
     }
   ],
   "settings": {
+    "python.defaultInterpreterPath": "${workspaceFolder}/thirdpart/.venv/Scripts/python.exe",
     "files.exclude": {
       "data": true,
       "artifacts/archive": true,
       "artifacts/cache": true,
-      "artifacts/deps": true,
       "artifacts/games": true,
       "artifacts/godot-api": true,
       "artifacts/keys": true,
@@ -28,6 +28,7 @@
       "examples/*/godot/framework": true,
       "examples/*/godot/packages": true,
       "examples/*/godot/addons/godot_lin": true,
+      "thirdpart/.venv": true,
       "thirdpart/downloads": true,
       "thirdpart/godot": true,
       "thirdpart/sources": true,
@@ -43,6 +44,7 @@
       "examples/*/godot/framework": true,
       "examples/*/godot/packages": true,
       "examples/*/godot/addons/godot_lin": true,
+      "thirdpart/.venv": true,
       "thirdpart/downloads": true,
       "thirdpart/godot": true,
       "thirdpart/sources": true,

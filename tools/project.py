@@ -21,6 +21,7 @@ SOURCE_FILES = (
     "LICENSE",
     "README.md",
     "game.py",
+    "setup.cmd",
     "requirements.txt",
     WORKSPACE_FILE,
     "thirdpart/README.md",
