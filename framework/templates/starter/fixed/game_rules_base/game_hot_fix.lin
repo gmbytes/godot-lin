@@ -1,0 +1,5 @@
+pub fun ClampScore(value: I64) -> I64 {
+    if value < 0 { return 0 }
+    if value > 9999 { return 9999 }
+    value
+}

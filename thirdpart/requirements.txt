@@ -1,0 +1,2 @@
+cryptography==50.0.0
+brotli==1.2.1

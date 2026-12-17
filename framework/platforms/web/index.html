@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>@TITLE@</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<style>
+* { box-sizing: border-box; }
+body { margin:0; background:#103d35; color:#d8f4ff; font:18px system-ui; display:grid; place-items:center; height:100dvh; }
+canvas { width:min(100vw,@RATIO_W@dvh); height:min(@RATIO_H@vw,100dvh); outline:0; touch-action:none; }
+#status { position:fixed; inset:auto; }
+</style>
+</head>
+<body>
+<canvas id="canvas" width="@WIDTH@" height="@HEIGHT@" tabindex="0"></canvas>
+<div id="status">@TITLE@ · 正在载入…</div>
+<script src="godot.js"></script>
+<script src="lin_host.js"></script>
+<script>
+(async () => {
+    const test = new URLSearchParams(location.search).has('smoke');
+    const status = document.getElementById('status');
+    // Test logs stay on the local test server, disabled during normal gameplay.
+    const log = text => {
+        console.log(text);
+        if (test && location.hostname === '127.0.0.1')
+            fetch('/__test', {method:'POST',body:String(text)}).catch(()=>{});
+    };
+    try {
+        const canvas = document.getElementById('canvas');
+        const engine = new Engine({executable:"godot",canvas,canvasResizePolicy:0,
+            onPrint:log,onPrintError:log});
+        const decoder = new TextDecoder();
+        const loadLin = async () => {
+            const bytes = await (await fetch('lin.wasm')).arrayBuffer();
+            const host = await createLinHost(imports=>WebAssembly.instantiate(bytes,imports), data=>decoder.decode(data));
+            host.build = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
+                b=>b.toString(16).padStart(2,"0")).join('');
+            host.test = test;
+            window.LinGame = host;
+        };
+        await Promise.all([engine.init("godot"),engine.preloadFile("game.pck","game.pck"),loadLin()]);
+        await engine.start({args:["--main-pack","game.pck"]});
+        status.remove();
+        canvas.focus();
+    } catch(error) {
+        log("WEB_FAILURE " + error);
+        status.textContent = String(error);
+    }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+{
+  "folders": [
+    {
+      "name": "Godot + Lin",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "files.exclude": {
+      "data": true,
+      "artifacts/archive": true,
+      "artifacts/cache": true,
+      "artifacts/deps": true,
+      "artifacts/games": true,
+      "artifacts/godot-api": true,
+      "artifacts/keys": true,
+      "artifacts/templates": true,
+      "artifacts/wechat_repair": true,
+      "artifacts/devtools/wechat/.state": true,
+      "games/*/godot/framework": true,
+      "games/*/godot/packages": true,
+      "games/*/godot/addons/godot_lin": true,
+      "**/.godot": true,
+      "**/.lin": true,
+      "**/__pycache__": true,
+      "**/*.uid": true,
+      "**/*.import": true,
+      "examples/*/godot/framework": true,
+      "examples/*/godot/packages": true,
+      "examples/*/godot/addons/godot_lin": true,
+      "thirdpart/downloads": true,
+      "thirdpart/godot": true,
+      "thirdpart/sources": true,
+      "thirdpart/templates": true,
+      "thirdpart/toolchains": true
+    },
+    "search.exclude": {
+      "artifacts": true,
+      "data": true,
+      "games/*/godot/framework": true,
+      "games/*/godot/packages": true,
+      "games/*/godot/addons/godot_lin": true,
+      "examples/*/godot/framework": true,
+      "examples/*/godot/packages": true,
+      "examples/*/godot/addons/godot_lin": true,
+      "thirdpart/downloads": true,
+      "thirdpart/godot": true,
+      "thirdpart/sources": true,
+      "thirdpart/templates": true,
+      "thirdpart/toolchains": true
+    },
+    "files.watcherExclude": {
+      "**/artifacts/**": true,
+      "**/data/**": true,
+      "**/.godot/**": true,
+      "**/thirdpart/**": true
+    }
+  }
+}

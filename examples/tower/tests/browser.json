@@ -1,0 +1,23 @@
+[
+  {
+    "ms": 250,
+    "code": "Space",
+    "key": " ",
+    "keyCode": 32,
+    "expect": "TOWER_INPUT op=44"
+  },
+  {
+    "ms": 800,
+    "code": "KeyX",
+    "key": "x",
+    "keyCode": 88,
+    "expect": "TOWER_INPUT op=45"
+  },
+  {
+    "ms": 3100,
+    "code": "KeyP",
+    "key": "p",
+    "keyCode": 80,
+    "expect": "TOWER_INPUT op=46"
+  }
+]

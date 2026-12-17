@@ -1,0 +1,5 @@
+[package]
+name = "rules"
+version = "0.1.0"
+entry = "."
+hot_update = true

@@ -1,0 +1,12 @@
+import godot
+
+struct Game {
+    score: I64 = 0
+    streak: I64 = 0
+    tick: I64 = 0
+    offset: I64 = 0
+    x: I64 = 144
+    y: I64 = 196
+    target: godot.Node2D
+    display: godot.Label
+}

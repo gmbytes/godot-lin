@@ -1,0 +1,50 @@
+{
+  "steps": [
+    [
+      130,
+      822
+    ],
+    [
+      195,
+      320
+    ],
+    [
+      119,
+      680
+    ],
+    [
+      864,
+      820
+    ],
+    "upgrade",
+    [
+      1240,
+      824
+    ],
+    2000,
+    [
+      986,
+      820
+    ],
+    "battle",
+    [
+      741,
+      820
+    ],
+    [
+      1255,
+      50
+    ],
+    "rollback"
+  ],
+  "expect": [
+    "TOWER_INPUT op=30 result=120",
+    "TOWER_INPUT op=40 result=60",
+    "TOWER_PROFILE id=1 damage=18 reward=9",
+    "TOWER_INPUT op=44",
+    "TOWER_PROFILE id=2 damage=25 reward=12",
+    "TOWER_PROFILE id=0 damage=12 reward=6",
+    "paused=1"
+  ],
+  "timeline": "TOWER_PROFILE id=\\d+ .*?tick=(\\d+)"
+}

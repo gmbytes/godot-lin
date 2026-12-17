@@ -1,0 +1,19 @@
+{
+  "title": "Lin Tower",
+  "product": "tower",
+  "android_id": "org.godotengine.lintower",
+  "profiles": [
+    {
+      "data": "ice",
+      "version": 0
+    },
+    {
+      "data": "bloom",
+      "version": 1
+    },
+    {
+      "data": "solar",
+      "version": 2
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+//! The host supplies one game at build time, with no native patch runtime.
+@file:Unsafe
+import godot
+
+unsafe var current: ?^Game = .None
+
+@Export("lin_command")
+pub fun WebStep(op: I32, first: I32, second: I32) -> I32 {
+    if op == 0 { _ = godot.DrainRequests(); godot.ClearReply() }
+    if op == 0 { current = .Some(NewGame(godot.Node{ id: 1 })) }
+    if let .Some(s) = current {
+        if op == -3 { return 0 }
+        if op == -2 { return -3 as I32 }
+        if op == -4 || op == -1 {
+            let profile = if op == -1 { 0 } else { first as I64 }
+            if !SelectPreset(profile) { return -3 as I32 }
+            return OnCommand(s, 0, 0, 0) as I32
+        }
+        if op < 0 { return -1 as I32 }
+        let value = OnCommand(s, op as I64, first as I64, second as I64)
+        godot.ClearReply()
+        return value as I32
+    }
+    -1 as I32
+}
+
+@Extern("gd_frame", lib: "env")
+fun FrameReady(p: I32, n: I32)
+
+@Export("lin_frame")
+pub fun ReadFrame(kind: I32) {
+    if let .Some(s) = current {
+        let words = if kind == -1 { godot.DrainRequests() } else { ReadView(s, kind as I64) }
+        var buffer: Array[I32, 4096] = Array.Zero()
+        if words.Len() > 4096 { return }
+        for i in 0..words.Len() { buffer[i] = words[i] }
+        FrameReady(buffer.AsPtr() as I32, words.Len() as I32)
+    }
+}
+
+@Extern("gd_receive", lib: "env")
+fun Receive(p: I32, n: I32) -> I32
+
+@Export("lin_receive")
+pub fun WebReceive() -> I32 {
+    var buffer: Array[U8,8192] = Array.Zero()
+    let n = Receive(buffer.AsPtr() as I32, 8192)
+    if n < 0 || n > 8192 { return -1 as I32 }
+    let bytes: List[U8] = []
+    for i in 0..(n as I64) { bytes.Push(buffer[i]) }
+    godot.SetReply(bytes)
+    n
+}

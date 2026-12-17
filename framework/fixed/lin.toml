@@ -1,0 +1,9 @@
+[package]
+name = "lin_game"
+version = "0.1.0"
+entry = "src"
+shared = true
+
+[dependencies]
+rules = { path = "./rules" }
+godot = { path = "./godot" }

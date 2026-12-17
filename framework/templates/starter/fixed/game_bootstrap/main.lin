@@ -1,0 +1,53 @@
+//! Minimal independent game. Replace these commands and the matching Godot view to port your game.
+import godot
+import rules
+
+fun NewGame(root: godot.Node) -> ^Game {
+    _ = godot.Log("Round","Ready")
+    box Game{ target: root.GetNode2D("../Target"); display: root.GetLabel("../Score") }
+}
+
+fun MoveTarget(g: ^Game) {
+    let n = g.offset % 1440
+    g.x = 120 + if n <= 720 { n } else { 1440 - n }
+    let m = (g.tick * 2 + g.streak * 137) % 408
+    g.y = 156 + if m <= 204 { m } else { 408 - m }
+}
+
+fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64 {
+    if op == 1 {
+        if a < 0 || a > 960 || b < 0 || b > 540 { return -4 }
+        let dx = a - g.x
+        let dy = b - g.y
+        let radius = rules.Radius(g.streak)
+        if dx * dx + dy * dy <= radius * radius {
+            g.streak += 1
+            g.score = rules.ClampScore(g.score + rules.Reward(g.streak) + rules.Combo(g.streak))
+            g.offset += 239
+            _ = godot.Emit("point",I64ToString(g.score))
+            _ = godot.PlaySound("point","effects")
+        } else {
+            g.streak = 0
+            g.score = rules.ClampScore(g.score - rules.Penalty(g.score))
+        }
+    } else if op == 2 {
+        g.tick += 1
+        g.offset += rules.Stride(g.streak)
+    } else if op != 0 { return -1 }
+    MoveTarget(g)
+    if !g.target.SetPosition(g.x as I32,g.y as I32) { return -2 }
+    if op != 2 && !g.display.SetText(I64ToString(g.score)) { return -2 }
+    g.score
+}
+
+fun ReadView(g: ^Game, kind: I64) -> List[I32] {
+    let values: List[I32] = []
+    if kind == 1 {
+        for v in [rules.Reward(0),rules.Penalty(10),rules.Radius(0),rules.Combo(3),rules.Stride(0),rules.ClampScore(10000)] {
+            values.Push(v as I32)
+        }
+    } else {
+        for v in [g.x,g.y,rules.Radius(g.streak),g.score,g.streak,g.tick] { values.Push(v as I32) }
+    }
+    values
+}

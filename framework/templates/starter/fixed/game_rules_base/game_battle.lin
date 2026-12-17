@@ -1,0 +1,4 @@
+pub fun Penalty(score: I64) -> I64 {
+    if score > 0 { return 1 }
+    0
+}

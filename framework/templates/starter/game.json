@@ -1,0 +1,11 @@
+{
+  "title": "@ID@",
+  "product": "@ID@",
+  "android_id": "org.godotengine.lin.@ID@",
+  "internet": false,
+  "profiles": [
+    {"version":0,"data":"plain"},
+    {"version":1,"data":"aurora"},
+    {"version":2,"data":"solar"}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "rules/ui.lin": [
+    "pub fun TouchRadius(radius: I64)",
+    "pub fun TouchRadius(radius: I64, extra: I64)"
+  ],
+  "src/main.lin": [
+    "rules.TouchRadius(61)",
+    "rules.TouchRadius(61, 0)"
+  ]
+}

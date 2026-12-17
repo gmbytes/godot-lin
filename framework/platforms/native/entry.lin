@@ -1,0 +1,101 @@
+//! Native plugin boundary. No C++ shim and no DLL reload for rule changes.
+@file:Unsafe
+import std.ffi
+import godot
+
+
+// A Godot node owns one strongly rooted state and one service queue.
+struct Instance {
+    nodeId: I64
+    services: ^godot.ServiceContext
+    game: ?^Game = .None
+}
+
+fun Allocate(nodeId: I64) -> USize {
+    let instance = box Instance{ nodeId: nodeId; services: godot.NewServiceContext() }
+    ffi.GcHandle.New(instance).raw as USize
+}
+
+fun Run(instance: ^Instance, args: *USize, n: I64) -> I64 {
+    if n < 1 || godot.Kind(args[0]) != 2 { return -1 }
+    let op = godot.IntValue(args[0])
+    let previous = godot.SwapServices(.Some(instance.services))
+    defer { _ = godot.SwapServices(previous) }
+    if op == -6 && n == 1 { return ffi.GcHandle.ActiveCount() }
+    if op == 0 && n == 1 {
+        _ = godot.DrainRequests()
+        godot.ClearReply()
+        instance.game = .Some(NewGame(godot.Node{ id: instance.nodeId }))
+        if let .Some(s) = instance.game { return OnCommand(s, 0, 0, 0) }
+    }
+    if let .Some(s) = instance.game {
+        if op == -5 && n == 2 && godot.Kind(args[1]) == 29 {
+            let data = godot.CopyPayload(args[1])
+            if data.Len() > 8192 { return -3 }
+            godot.SetReply(data)
+            return data.Len()
+        }
+        if op < 0 { return RuleCommand(s, op, args, n) }
+        if op > 0 && n == 3 && godot.Kind(args[1]) == 2 && godot.Kind(args[2]) == 2 {
+            let value = OnCommand(s, op, godot.IntValue(args[1]), godot.IntValue(args[2]))
+            godot.ClearReply()
+            return value
+        }
+        if n != 1 || op <= 0 { return -1 }
+        return OnCommand(s, op, 0, 0)
+    }
+    -1
+}
+
+fun Dispatch(data: USize, obj: USize, args: *USize, argc: I64, result: USize, err: *godot.CallError) {
+    err.error = 0
+    if let .Some(instance) = ffi.GcHandle.FromRaw(obj as U64).Get[Instance]() {
+        godot.ReturnInt(result, Run(instance, args, argc))
+    } else { godot.ReturnInt(result, -1) }
+}
+
+fun ReadFrame(data: USize, obj: USize, args: *USize, argc: I64, result: USize, err: *godot.CallError) {
+    err.error = 0
+    if argc == 1 && godot.Kind(args[0]) == 2 {
+        if let .Some(instance) = ffi.GcHandle.FromRaw(obj as U64).Get[Instance]() {
+            if let .Some(s) = instance.game {
+                let previous = godot.SwapServices(.Some(instance.services))
+                defer { _ = godot.SwapServices(previous) }
+                let channel = godot.IntValue(args[0])
+                let words = if channel == -1 { godot.DrainRequests() } else { ReadView(s, channel) }
+                if words.Len() <= 4096 {
+                    godot.ReturnWords(result, words)
+                    return
+                }
+            }
+        }
+    }
+    let empty: List[I32] = []
+    godot.ReturnWords(result, empty)
+}
+
+fun OnInit(data: USize, level: I32) {
+    if level != 2 { return }
+    InitRules()
+    if godot.Register(ffi.CFunc.Of(Dispatch).Addr() as USize, ffi.CFunc.Of(ReadFrame).Addr() as USize, ffi.CFunc.Of(Allocate).Addr() as USize) {
+        Println("LIN_INIT #" + I64ToString(CurrentPatch()))
+    }
+}
+
+fun OnExit(data: USize, level: I32) {
+    if level == 2 {
+        Println("LIN_HANDLES " + I64ToString(ffi.GcHandle.ActiveCount()))
+        godot.Stop()
+        Println("LIN_EXIT")
+    }
+}
+
+@Export("lin_godot_init")
+pub fun InitExtension(proc: USize, lib: USize, init: *godot.InitInfo) -> U8 {
+    if !godot.Start(proc, lib) { return 0 }
+    init.minimum_initialization_level = 2
+    init.userdata = 0
+    init.initialize = ffi.CFunc.Of(OnInit).Addr() as USize
+    init.deinitialize = ffi.CFunc.Of(OnExit).Addr() as USize
+    1
+}

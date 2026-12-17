@@ -1,0 +1,23 @@
+import godot
+import src.game
+
+struct Game {
+    b: ^game.Battle
+    coins: godot.Label
+    life: godot.Label
+    wave: godot.Label
+    kills: godot.Label
+    frame: List[I32]
+    card: I64 = -1
+    slot: I64 = -1
+    speed: I64 = 1
+    paused: Bool = false
+    autoPlay: Bool = false
+    wins: I64 = 0
+    bestKills: I64 = 0
+    recorded: Bool = false
+    shownCoins: I64 = -1
+    shownLife: I64 = -1
+    shownWave: I64 = -1
+    shownKills: I64 = -1
+}

@@ -1,0 +1,4 @@
+//! This change must survive installation of version 2, which has no UI source file.
+pub fun TouchRadius(radius: I64) -> I64 {
+    radius + 4
+}

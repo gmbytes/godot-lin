@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.sh text eol=lf
+# Diff context and the bundled OFL text contain intentional upstream whitespace.
+*.patch text eol=lf -whitespace
+examples/tower/godot/fonts/ofl.txt text eol=lf -whitespace
+*.png binary
+*.jpg binary
+*.wav binary
+*.ttf binary
+*.webp binary

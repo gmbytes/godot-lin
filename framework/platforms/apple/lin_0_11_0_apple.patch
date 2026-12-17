@@ -1,0 +1,56 @@
+--- a/compiler/main.lin
++++ b/compiler/main.lin
+@@ -2739,7 +2739,7 @@
+ 		for bt in buildTargets {
+ 			if bt.arch != .RiscV32 && bt.arch != .Thumbv7em && !(bt.arch == .RiscV64 && bt.os == .Freestanding) { allBareMetal = false }
+ 		}
+-		let rtFiles: List[syntax.FileNode] = if isBareBuild || allBareMetal || isStatic { [] } else { LoadPureRuntimeFiles(rtDirArg) }
++		let rtFiles: List[syntax.FileNode] = if isBareBuild || allBareMetal || (isStatic && os.Env("LIN_GAME_APPLE_HOST") != "1") { [] } else { LoadPureRuntimeFiles(rtDirArg) }
+ 		let isolateDir = explicitTargets || buildTargets.Len() > 1
+ 		for spec in buildTargets {
+ 			let canRunInNode = spec.arch == .Js || (spec.arch == .Wasm32 && spec.os == .Wasi)
+--- a/compiler/backend/native_arm64.lin
++++ b/compiler/backend/native_arm64.lin
+@@ -1576,6 +1576,32 @@
+ 			self.asm.PopPair(ARM64_X19, ARM64_X20)
+ 			self.asm.PopPair(ARM64_FP, ARM64_LR)
+ 			self.asm.Ret()
++		} else if isMacOS && os.Env("LIN_GAME_APPLE_HOST") == "1" && self.allFuncs.Has("lin_game_entry") {
++			// Godot owns main. Preserve the three GDExtension arguments across TLS/global initialization.
++			self.fnAddrs.Set("lin_godot_init", self.asm.Pos())
++			self.definedSyms.Add("lin_godot_init")
++			self.exportSyms.Push("lin_godot_init")
++			self.asm.PushPair(ARM64_FP, ARM64_LR)
++			self.asm.PushPair(ARM64_X0, ARM64_X1)
++			self.asm.PushPair(ARM64_X2, ARM64_X3)
++			self.asm.AdrpAddSym(ARM64_X0, "__lin_tls_slot_var", 0)
++			self.asm.MovImm64(ARM64_X1, 0)
++			self.EmitCallIat("pthread_key_create")
++			self.asm.CmpImm(ARM64_X0, 0)
++			let failed = self.asm.BCondPlaceholder(ARM64_COND_NE)
++			if self.allFuncs.Has("__lin_rt_init_globals") { self.asm.BlSym("__lin_rt_init_globals") }
++			if self.allFuncs.Has("__lin_user_init_globals") { self.asm.BlSym("__lin_user_init_globals") }
++			self.asm.PopPair(ARM64_X2, ARM64_X3)
++			self.asm.PopPair(ARM64_X0, ARM64_X1)
++			self.asm.BlSym("lin_game_entry")
++			self.asm.PopPair(ARM64_FP, ARM64_LR)
++			self.asm.Ret()
++			self.asm.PatchBCond(failed, ARM64_COND_NE, self.asm.Pos())
++			self.asm.PopPair(ARM64_X2, ARM64_X3)
++			self.asm.PopPair(ARM64_X0, ARM64_X1)
++			self.asm.MovImm64(ARM64_X0, 0)
++			self.asm.PopPair(ARM64_FP, ARM64_LR)
++			self.asm.Ret()
+ 		} else if isMacOS {
+ 			self.fnAddrs.Set("_start", self.asm.Pos())
+ 			self.definedSyms.Add("_start")
+--- a/compiler/backend/linker_static.lin
++++ b/compiler/backend/linker_static.lin
+@@ -903,6 +903,7 @@
+ 
+ /// Builds an AArch64 Mach-O 64 MH_OBJECT (.o) and packages it into a BSD/Apple `.a` archive (with `__.SYMDEF`).
+ pub fun LinkMachO64Arm64StaticLib(var lk: Arm64Linker) -> List[U8] {
++	if lk.fullRuntime { lk.EmitStackMapTables() }
+ 	lk.data.AlignTo(8, 0)
+ 	let extGotOffs: List[I64] = []
+ 	for sym in lk.usedExterns {

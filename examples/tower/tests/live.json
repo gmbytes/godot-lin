@@ -1,0 +1,8 @@
+{
+  "file": "hot/game_ui/v0001.lin",
+  "old": "radius + 4",
+  "new": "radius + 9",
+  "view": 2,
+  "index": 0,
+  "expected": 70
+}

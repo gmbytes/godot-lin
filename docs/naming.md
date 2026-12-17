@@ -1,0 +1,57 @@
+# 目录与文件命名规范
+
+目录职责见[工作区目录规划](layout.md)。
+
+## 规则
+
+1. 自建目录和文件主名统一使用英文小写下划线 `lower_snake_case`。首字符为字母，其余为字母、数字和分词用的单个下划线。避免空格、连字符、连续下划线、尾部下划线和 Windows 保留名。
+2. 游戏 ID 长度为 1 到 48 个字符，等于 `examples/` 或 `games/` 下的目录名和 `game.json` 中的 `product`。标题放在 `title`，可以独立本地化。Android 包名必须唯一。已经发布的 ID、包名和存档目录涉及兼容性，改名要同时准备迁移。
+3. 逻辑模块使用 `Game.Battle`、`Godot.Lin` 等设计名。磁盘使用 `game_battle`、`godot_lin`。Lin 类型和公开方法为 PascalCase，局部变量沿用 Lin 惯例。Godot 节点名沿用 PascalCase，GDScript 函数、变量和文件名使用 snake_case。跨平台资源引用严格匹配实际大小写。
+4. 文件扩展名小写，允许复合后缀，如 `main.gd.uid`、`project.config.json`。规则版本号十进制，至少补至四位，`v0001.lin` 对应版本 1。基线版本为 0，放在 `fixed/game_rules_base`。补丁产物为 `hot/v0001/game.lbc`。
+5. 资源使用相对逻辑 ID，例如 `textures/star`。文件名、目录名跟随同一规范。同组不能以不同扩展名重用同一个 ID。
+6. 引擎、SDK、外部仓库和插件保留上游名称。根目录的 `thirdpart/`、`data/` 和构建输出 `artifacts/` 不参加自有源码检查。版本控制元数据、`.keep`、`.godot/`、编译缓存和标记过的同步目录按各自工具约定处理。
+7. 工具约定的文件名保留原样，包括开源仓库的 `LICENSE`、`README.md`、Python 包的 `__init__.py` 和 VS Code 工作区后缀 `.code-workspace`。自有模块名仍遵守小写下划线规则。
+
+## 标准项目结构
+
+```text
+framework/fixed/
+  godot_lin/               绑定生成器、生成结果和服务接口
+  game_bootstrap/          启动、后端适配、版本、更新与消息桥
+  game_rules_base/         默认规则包的编译配置
+  game_state/              存档读写与备份
+  game_resources/          统一资源清单
+  game_services/           通用管理模块
+framework/platforms/
+  native/  web/  wechat/  android/  apple/  desktop/  policies/
+framework/templates/starter/  创建游戏时复制的最小工程
+examples/tower/            仓库示例
+games/<game_id>/           自建游戏，结构与示例相同
+  game.json                标题、包名、版本和配置映射
+  fixed/
+    game_bootstrap/main.lin
+    game_state/state.lin
+    game_rules_base/game_battle.lin
+  hot/game_battle/v0001.lin
+  resources/
+    config/  textures/  audio/  localization/
+  godot/
+    project.godot  main.tscn  main.gd
+    tests/smoke.gd
+  tests/                   该游戏专用的输入和验证数据
+tools/                     构建、导出、发布脚本
+tests/                     通用测试运行器
+```
+
+六个规则目录一律保留。没有实现的模块可以用 `.keep` 保留空目录。Tower 的 `upstream.json` 声明构建时从固定提交导入的模块，未导入的游戏无需创建此文件。
+
+## 日常检查
+
+```powershell
+python game.py check
+python game.py check --api
+```
+
+第一条检查自有路径、大小写冲突、必需目录、入口文件、热更版本文件名、常见 Godot 资源引用、Python 语法、包名冲突、文档本地链接，以及编辑器同步目录的生成标记。第二条还会用本机引擎核对生成的 ABI 和场景接口。修改生成器后执行 `python framework/fixed/godot_lin/generator/generate.py` 重新生成。
+
+不要在 游戏目录下的 `godot/framework/`、`godot/packages/`、`godot/addons/godot_lin/` 编辑源码。构建时会按 `.lin_generated` 标记重新同步。未标记且同名的目录会触发保护性报错。
