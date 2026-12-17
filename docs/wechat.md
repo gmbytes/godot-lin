@@ -5,10 +5,11 @@
 在项目根目录运行以下命令。把 `tower` 换成其他游戏的目录名即可。
 
 ```powershell
-python game.py preview tower -p wechat
+just plugin
+just preview tower -p wechat
 ```
 
-命令会重新导出、检查文件摘要与画布适配，再同步到 **`artifacts/devtools/wechat/tower/`**。首次在微信开发者工具中选择「小游戏 → 导入」，打开这个同时包含 `project.config.json`、`game.json` 和 `game.js` 的目录。以后继续使用同一个目录，执行命令后点「编译」即可。
+`just plugin` 仅首次或子模块更新后需要。它初始化 [godot-lin-for-mini-game](https://github.com/gmbytes/godot-lin-for-mini-game)，用本机 Lin 测试导出器。预览命令会重新导出、检查文件摘要与画布适配，再同步到 **`bin/devtools/wechat/tower/`**。首次在微信开发者工具中选择「小游戏 → 导入」，打开这个同时包含 `project.config.json`、`game.json` 和 `game.js` 的目录。以后继续使用同一个目录，执行命令后点「编译」即可。
 
 - 首次导出默认用 `touristappid` 占位。在开发者工具里选择测试号和「不使用云服务」。也可在首次导出前通过 `LIN_GAME_WECHAT_APPID` 指定小游戏 AppID。
 - 重新同步时保留本机 `project.config.json` 和 `project.private.config.json`，包括 AppID、基础库和开发者工具设置。要更换本地 AppID，请在开发者工具内调整。
@@ -18,14 +19,14 @@ python game.py preview tower -p wechat
 ## 自动检查与打包
 
 ```powershell
-python game.py test tower -p wechat
-python game.py preview tower -p wechat --skip-build
-python tools/bundle.py tower -p wechat_wasm32
+just test tower -p wechat
+just preview tower -p wechat --skip-build
+just bundle tower -p wechat
 ```
 
-第一条重新导出并在 Node、Chrome 检查。第二条直接同步已验证的导出物。第三条从原始构建产物打包，不带入开发者工具里的个人修改。仅需构建时用 `python game.py export tower -p wechat`。依赖见[验证记录](validation.md)。
+第一条重新导出并在 Node、Chrome 检查。第二条直接同步已验证的导出物。第三条从原始构建产物打包，不带入开发者工具里的个人修改。仅需构建时用 `just export tower -p wechat`。依赖见[验证记录](validation.md)。
 
-| 相对于 `artifacts/` 的目录 | 用途 |
+| 相对于 `bin/` 的目录 | 用途 |
 |---|---|
 | `devtools/wechat/tower/` | 本机验证，只导入这里。 |
 | `games/tower/wechat_wasm32/packages/fixed/` | 每次导出都会重建。 |
@@ -43,12 +44,12 @@ python tools/bundle.py tower -p wechat_wasm32
 
 Emscripten 6.0.12 的 `findEventTarget` 直接调用 `globalThis.document?.querySelector`。微信宿主可能已经提供了一个没有该方法的对象。可选链只会跳过空的 `document`，此时创建 WebGL 上下文仍会抛出异常。
 
-微信导出入口 [tools/exporters/wechat/exporter.py](../tools/exporters/wechat/exporter.py) 在独立的构建副本中调用 [tools/exporters/wechat/adapter.py](../tools/exporters/wechat/adapter.py)。后者在插件写入文件摘要前装入 [framework/platforms/wechat/event_targets.js](../framework/platforms/wechat/event_targets.js)，使 Godot 与加载器使用同一个 `GameGlobal.__adapter.canvas`。特殊事件目标走适配器的 document 和 window，其他选择器仅在查询方法可调用时转交。标准 Web 模板和上游插件检出目录保持原样。
+[Lin 入口](../tools/workspace/src/mini.lin) 生成单独的 Godot 资源 ZIP，再将引擎、资源、Lin WASM 交给独立插件。插件内嵌的运行时把事件目标转到 `GameGlobal.__adapter.canvas`。标准模板保持原样。没有定制模板时会使用官方 Web 模板做本地验证。发布前要检查手机的 WASM 支持、Brotli 加载和实际分包大小。
 
 如怀疑导入了旧包，可把下方路径换成开发者工具中显示的工程目录。命令只读取文件。
 
 ```powershell
-node tests/platforms/wechat_targets.js artifacts/devtools/wechat/tower
+just wechat-targets tower
 ```
 
-导出和打包都会检查同一份引擎 JS。若升级引擎或插件后出现 `Unexpected Emscripten event target resolver`，检查新版引擎代码、导出脚本和对应测试，再更新版本匹配条件。不要在解压目录中手改 `js/libs/godot.js`。
+导出和打包都会检查同一份引擎 JS。若升级引擎或插件后出现 `Unexpected Godot loader`，检查新版引擎代码、导出脚本和对应测试，再更新版本匹配条件。不要在解压目录中手改 `js/libs/godot.js`。

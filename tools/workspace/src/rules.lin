@@ -1,0 +1,213 @@
+//! Effective module sources are cumulative. Every native patch still uses the fixed baseline.
+import std.fs
+import std.strings
+
+struct RuleSet {
+	version: I64
+	sources: Map[String, String]
+	changed: List[String]
+}
+
+fun ModuleNames() -> List[String] {
+	["game_logic", "game_battle", "game_ui", "game_skill", "game_ai", "game_hot_fix"]
+}
+
+fun VersionDir(n: I64) -> String {
+	var digits = n.ToString()
+	for digits.Len() < 4 {
+		digits = "0" + digits
+	}
+	"v" + digits
+}
+
+fun Collect(g: Game, modules: String) -> List[RuleSet] {
+	let base = modules + "/fixed/game_rules_base"
+	let current: Map[String, String] = Map.New()
+	for file in fs.ListWithExt(base, ".lin") {
+		let name = file.Slice(0, file.Len() - 4)
+		Require(Has(ModuleNames(), name), "Unknown base module " + file)
+		current.Set(name, base + "/" + file)
+	}
+	Require(current.Len() > 0, "Missing baseline Lin modules")
+	let deltas: Map[String, String] = Map.New()
+	for file in Files(modules + "/hot", []) {
+		if !file.EndsWith(".lin") { continue }
+		let name = Base(Parent(file))
+		let v = Base(file).Split(".")[0]
+		Require(current.Has(name) && !deltas.Has(v + name), "Invalid hot module: " + file)
+		Require(file == modules + "/hot/" + name + "/" + v + ".lin", file)
+		deltas.Set(v + name, file)
+	}
+	let names = current.Keys()
+	names.Sort()
+	let versions: List[RuleSet] = []
+	for profile in g.profiles {
+		let v = Number(profile, "version")
+		let sources: Map[String, String] = Map.New()
+		let changed: List[String] = []
+		for name in names {
+			let key = VersionDir(v) + name
+			if v > 0 && deltas.Has(key) {
+				current.Set(name, deltas.GetOr(key, ""))
+				_ = deltas.Delete(key)
+			}
+			let file = current.GetOr(name, "")
+			sources.Set(name, file)
+			if v > 0 && Read(file) != Read(versions[0].sources.GetOr(name, "")) {
+				changed.Push(name)
+			}
+		}
+		versions.Push(RuleSet{ version: v; sources: sources; changed: changed })
+	}
+	Require(deltas.Len() == 0, "Undeclared patch source: " + String.Join(deltas.Values(), ", "))
+	versions
+}
+
+fun InstallRules(rules: RuleSet, dest: String) {
+	for module in rules.sources.Keys() {
+		Copy(rules.sources.GetOr(module, ""), dest + "/" + module.Slice(5, module.Len()) + ".lin")
+	}
+}
+
+fun SameRules(a: RuleSet, b: RuleSet) -> Bool {
+	for key in a.sources.Keys() {
+		if Read(a.sources.GetOr(key, "")) != Read(b.sources.GetOr(key, "")) {
+			return false
+		}
+	}
+	true
+}
+
+struct Record {
+	patch: I64 = 0
+	functions: I64 = 0
+	modules: List[String]
+}
+
+fun PatchFile(id: I64) -> String {
+	"hot/" + VersionDir(id) + "/game.lbc"
+}
+
+fun CompilePatches(g: Game, work: String, compiler: String, versions: List[RuleSet], packages: String) -> List[Record] {
+	Clean(packages + "/hot")
+	let candidate = Parent(work) + "/candidate"
+	let out: List[Record] = []
+	var previous = 0
+	var i = 0
+	for rules in versions {
+		let v = rules.version
+		if rules.changed.Len() == 0 {
+			out.Push(Record{ modules: [] })
+		} else if previous > 0 && SameRules(rules, versions[previous]) {
+			out.Push(out[previous])
+		} else {
+			Clean(candidate)
+			Tree(work, candidate, [".lin"])
+			InstallRules(rules, candidate + "/rules")
+			let file = packages + "/" + PatchFile(v)
+			Dir(Parent(file))
+			let log = Parent(work) + "/patch_" + v.ToString() + ".log"
+			Run(Absolute(compiler), ["patch", "--baseline", Absolute(g.root + "/game.linmeta"), "--patch-id", v.ToString(), "-o", Absolute(file)], candidate, log)
+			let text = Read(log).Trim()
+			Println(text)
+			var count = 0
+			for s in text.Split("(") {
+				if s.Contains(" func,") || s.Contains(" funcs,") {
+					count = Integer(s.Split(" ")[0])
+				}
+			}
+			Require(count > 0 && fs.Exists(file), "Lin patch generation failed")
+			out.Push(Record{ patch: v; functions: count; modules: rules.changed })
+			previous = i
+		}
+		i += 1
+	}
+	out
+}
+
+// Only numeric, pure functions are exposed to the Web profile dispatcher.
+fun Signatures(rules: RuleSet) -> Map[String, String] {
+	let api: Map[String, String] = Map.New()
+	let scalar = ["I32", "I64", "U32", "U64", "Bool", "F32", "F64"]
+	for file in rules.sources.Values() {
+		let source = Read(file).Replace("\r", "").Replace("\t", " ").Replace("\n", " ")
+		for part in source.Split("pub fun ") {
+			if part == source.Split("pub fun ")[0] { continue }
+			let decl = part.Split("{")[0].Trim()
+			let open = decl.IndexOf("(")
+			let close = decl.IndexOf(")")
+			Require(open > 0 && close > open, "Invalid public function in " + file)
+			let name = decl.Slice(0, open).Trim()
+			let ret = decl.Slice(close + 1, decl.Len()).Trim()
+			Require(ret.StartsWith("->") && Has(scalar, ret.Slice(2, ret.Len()).Trim()) && !api.Has(name) && name != "SelectProfile", "Incompatible public function: " + name)
+			let params: List[String] = []
+			for param in decl.Slice(open + 1, close).Split(",") {
+				if param.Trim() == "" { continue }
+				let pair = param.Split(":")
+				Require(pair.Len() == 2 && Has(scalar, pair[1].Trim()), "Unsupported parameter: " + param)
+				params.Push(pair[0].Trim() + ": " + pair[1].Trim())
+			}
+			api.Set(name, "(" + String.Join(params, ", ") + ") -> " + ret.Slice(2, ret.Len()).Trim())
+		}
+	}
+	api
+}
+
+fun BundleRules(work: String, versions: List[RuleSet]) -> List[Record] {
+	let api = Signatures(versions[0])
+	let records: List[Record] = []
+	let imports: List[String] = ["@file:Unsafe"]
+	let deps: List[String] = []
+	let valid: List[String] = []
+	for rules in versions {
+		let id = rules.version.ToString()
+		let other = Signatures(rules)
+		Require(other.Len() == api.Len(), "Profile API changed: " + id)
+		for name in api.Keys() {
+			Require(other.GetOr(name, "") == api.GetOr(name, ""), "Changed signature: " + name)
+		}
+		let alias = "profile" + id
+		let folder = work + "/profiles/" + alias
+		InstallRules(rules, folder)
+		Write(folder + "/lin.toml", "[package]\nname = \"" + alias + "\"\nversion = \"0.1.0\"\nentry = \".\"\n")
+		imports.Push("import " + alias)
+		deps.Push(alias + " = { path = \"../profiles/" + alias + "\" }")
+		valid.Push("id == " + id)
+		records.Push(Record{ modules: rules.changed })
+	}
+	let paths = String.Join(deps, "\n") + "\n"
+	Write(work + "/lin.toml", Read(work + "/lin.toml") + "\n" + paths.Replace("../profiles/", "./profiles/"))
+	Write(work + "/rules/lin.toml", "[package]\nname = \"rules\"\nversion = \"0.1.0\"\nentry = \".\"\n\n[dependencies]\n" + paths)
+	let lines = imports
+	lines.Push("unsafe var activeProfile: I64 = 0")
+	lines.Push("pub fun SelectProfile(id: I64) -> Bool {")
+	lines.Push("    if !(" + String.Join(valid, " || ") + ") { return false }")
+	lines.Push("""
+		    activeProfile = id
+		    true
+		}
+		""")
+	let names = api.Keys()
+	names.Sort()
+	for name in names {
+		let sig = api.GetOr(name, "")
+		let args: List[String] = []
+		for p in sig.Slice(1, sig.IndexOf(")")).Split(",") {
+			if p.Trim() != "" {
+				args.Push(p.Split(":")[0].Trim())
+			}
+		}
+		let call = "." + name + "(" + String.Join(args, ", ") + ")"
+		lines.Push("pub fun " + name + sig + " {")
+		for rule in versions {
+			let id = rule.version.ToString()
+			if id != "0" {
+				lines.Push("    if activeProfile == " + id + " { return profile" + id + call + " }")
+			}
+		}
+		lines.Push("    profile0" + call + "\n}")
+	}
+	Write(work + "/rules/profiles.lin", String.Join(lines, "\n") + "\n")
+	Write(work + "/src/_profiles.lin", "import rules\nfun SelectPreset(id: I64) -> Bool { rules.SelectProfile(id) }\n")
+	records
+}

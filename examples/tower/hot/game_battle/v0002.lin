@@ -1,0 +1,2 @@
+pub fun Power(value: I64) -> I64 { value * 2 + 1 }
+pub fun Bounty(value: I64) -> I64 { value * 2 }

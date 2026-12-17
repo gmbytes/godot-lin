@@ -6,37 +6,30 @@
     }
   ],
   "settings": {
-    "python.defaultInterpreterPath": "${workspaceFolder}/thirdpart/.venv/Scripts/python.exe",
     "files.exclude": {
       "data": true,
-      "artifacts/archive": true,
-      "artifacts/cache": true,
-      "artifacts/games": true,
-      "artifacts/godot-api": true,
-      "artifacts/keys": true,
-      "artifacts/templates": true,
-      "artifacts/wechat_repair": true,
-      "artifacts/devtools/wechat/.state": true,
+      "bin/tools": true,
+      "bin/cache": true,
+      "bin/games": true,
+      "bin/godot-api": true,
+      "keys": true,
+      "bin/templates": true,
+      "bin/devtools/wechat/.state": true,
       "games/*/godot/framework": true,
       "games/*/godot/packages": true,
       "games/*/godot/addons/godot_lin": true,
       "**/.godot": true,
       "**/.lin": true,
-      "**/__pycache__": true,
       "**/*.uid": true,
       "**/*.import": true,
       "examples/*/godot/framework": true,
       "examples/*/godot/packages": true,
       "examples/*/godot/addons/godot_lin": true,
-      "thirdpart/.venv": true,
-      "thirdpart/downloads": true,
-      "thirdpart/godot": true,
-      "thirdpart/sources": true,
-      "thirdpart/templates": true,
-      "thirdpart/toolchains": true
+      "bin/deps": true
     },
     "search.exclude": {
-      "artifacts": true,
+      "bin": true,
+      "keys": true,
       "data": true,
       "games/*/godot/framework": true,
       "games/*/godot/packages": true,
@@ -44,18 +37,13 @@
       "examples/*/godot/framework": true,
       "examples/*/godot/packages": true,
       "examples/*/godot/addons/godot_lin": true,
-      "thirdpart/.venv": true,
-      "thirdpart/downloads": true,
-      "thirdpart/godot": true,
-      "thirdpart/sources": true,
-      "thirdpart/templates": true,
-      "thirdpart/toolchains": true
+      "bin/deps": true
     },
     "files.watcherExclude": {
-      "**/artifacts/**": true,
+      "bin/**": true,
+      "keys/**": true,
       "**/data/**": true,
-      "**/.godot/**": true,
-      "**/thirdpart/**": true
+      "**/.godot/**": true
     }
   }
 }

@@ -1,0 +1,166 @@
+import std.fs
+import std.json
+import std.strings
+
+const WINDOWS = "x86_64-windows"
+const WEB = "wasm32-none"
+const STARTER = "framework/templates/starter"
+const FIXED = "framework/fixed"
+const PLATFORMS = "framework/platforms"
+
+fun ValidID(id: String) -> Bool {
+	if id.Len() == 0 || id.Len() > 48 || id.Contains("__") || id.EndsWith("_") {
+		return false
+	}
+	if Has(["nul", "aux", "prn", "con"], id) { return false }
+	if id.Len() == 4 && (id.StartsWith("com") || id.StartsWith("lpt")) && id.ByteAt(3).IsAsciiDigit() {
+		return false
+	}
+	var i = 0
+	for i < id.Len() {
+		let c = id.ByteAt(i)
+		if !(c >= b'a' && c <= b'z') && (i == 0 || !(c == b'_' || c.IsAsciiDigit())) {
+			return false
+		}
+		i += 1
+	}
+	true
+}
+
+fun GamePath(id: String) -> String {
+	Require(ValidID(id), "Invalid game ID: " + id)
+	let game = "games/" + id
+	let example = "examples/" + id
+	SafePath(game)
+	SafePath(example)
+	if fs.Exists(example) {
+		Require(!fs.Exists(game), "Duplicate game ID: " + id)
+		return example
+	}
+	game
+}
+
+fun Games() -> List[String] {
+	let out: List[String] = []
+	for root in ["examples", "games"] {
+		for name in Entries(root) {
+			if fs.Exists(root + "/" + name + "/game.json") {
+				_ = GamePath(name)
+				out.Push(name)
+			}
+		}
+	}
+	out.Sort()
+	out
+}
+
+fun Target(platform: String) -> String {
+	match platform {
+		"windows" => WINDOWS
+		"linux" => "x86_64-linux"
+		"android" => "x86_64-android"
+		"android-arm64" => "aarch64-android"
+		"web" => WEB
+		"web-2d" => WEB
+		"wechat" => WEB
+		"macos" => "aarch64-macos"
+		"ios" => "aarch64-ios"
+		_ => ""
+	}
+}
+
+fun OutputName(platform: String) -> String {
+	let target = Target(platform)
+	Require(target != "", "Unknown platform " + platform)
+	if target == WEB { return platform.Replace("-", "_") + "_wasm32" }
+	let parts = target.Split("-")
+	parts[1] + "_" + parts[0]
+}
+
+struct Game {
+	id: String
+	path: String
+	editor: String
+	output: String
+	keys: String
+	platform: String
+	target: String
+	root: String
+	packages: String
+	profiles: List[^json.JsonValue]
+}
+
+fun LoadGame(id: String, path: String, output: String, keys: String, platform: String) -> Game {
+	SafePath(path)
+	SafePath(output)
+	SafePath(keys)
+	let cfg = Json(path + "/game.json")
+	let title = Field(cfg, "title")
+	Require(ValidID(id) && title != "" && !title.Contains("\"") && !title.Contains("\\") && !title.Contains("\n") && !title.Contains("\r"), "Invalid game title or ID")
+	Require(Field(cfg, "product") == id || cfg.Get("product").Stringify() == "null", "Product must match " + id)
+	let pkg = Field(cfg, "android_id").Split(".")
+	Require(pkg.Len() > 1, "Invalid android_id")
+	for part in pkg {
+		Require(ValidID(part), "Invalid android_id: " + part)
+	}
+	let profiles = Items(cfg.Get("profiles"))
+	Require(profiles.Len() > 0 && Number(profiles[0], "version") == 0, "Profile 0 must be the baseline")
+	var prev = -1
+	for item in profiles {
+		let v = Number(item, "version")
+		Require(v > prev && v <= 2147483647 && ValidID(Field(item, "data")), "Invalid or unordered profile")
+		prev = v
+	}
+	let root = output + "/" + OutputName(platform)
+	SafePath(root)
+	Require(keys.StartsWith("keys/"), "Signing material must stay under keys/")
+	Game{
+		id: id
+		path: path
+		editor: path + "/godot"
+		output: output
+		keys: keys
+		target: Target(platform)
+		platform: platform
+		root: root
+		packages: root + "/packages"
+		profiles: profiles
+	}
+}
+
+fun Project(id: String, platform: String) -> Game {
+	LoadGame(id, GamePath(id), "bin/games/" + id, "keys/games/" + id, platform)
+}
+
+fun Create(id: String, path: String) {
+	Require(ValidID(id) && !fs.Exists(path), "Game already exists or invalid name: " + id)
+	Tree(STARTER, path, [".godot", ".lin"])
+	for part in ["game.json", "godot/project.godot"] {
+		let file = path + "/" + part
+		Write(file, Read(file).Replace("@ID@", id))
+	}
+	Println(Absolute(path))
+}
+
+fun ShowPaths(id: String, platform: String) {
+	let paths: List[String] = []
+	if id == "" {
+		for p in ["examples", "games", "plugins/third-party", PLUGIN, FIXED, PLATFORMS, STARTER, "tools", "tests", "docs", "keys", "bin/deps", "bin/games", "bin/devtools/wechat", "bin/dist"] {
+			paths.Push(p)
+		}
+	} else {
+		let g = Project(id, platform)
+		for part in ["game.json", "fixed", "hot", "resources", "godot/project.godot"] {
+			paths.Push(g.path + "/" + part)
+		}
+		for p in [g.keys, g.root, g.packages + "/fixed", g.root + "/feed", "bin/dist"] {
+			paths.Push(p)
+		}
+		if platform == "wechat" {
+			paths.Push("bin/devtools/wechat/" + id)
+		}
+	}
+	for p in paths {
+		Println(Absolute(p) + if fs.Exists(p) { "" } else { "  [未生成]" })
+	}
+}

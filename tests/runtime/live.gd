@@ -31,7 +31,7 @@ func run():
     var before:=r.host.snapshot()
     var spec:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(path.path_join("probe.json")))
     check(r.releases.active==0 and r.host.dispatch(-3)==0,"starts on baseline")
-    check(r.releases.identity.lin=="0.11.0","pinned Lin version")
+    check(r.releases.identity.lin=="0.11.1","pinned Lin version")
     for key in ["build","game","channel","target","abi","lin","mode"]:
         var wrong:=r.releases.manifest.duplicate(true)
         wrong[key]="invalid"

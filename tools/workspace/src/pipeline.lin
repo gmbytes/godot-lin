@@ -1,0 +1,217 @@
+import std.fs
+import std.hash
+import std.strings
+
+fun Preset(g: Game) -> Bool {
+	g.target == WEB || g.platform == "ios" || g.platform == "macos" || g.output.EndsWith("/preset_probe")
+}
+
+fun Stage(g: Game, root: String) -> List[RuleSet] {
+	let work = root + "/source"
+	let modules = root + "/modules"
+	Clean(work)
+	Clean(modules)
+	for part in ["fixed/game_rules_base", "hot"] {
+		Tree(g.path + "/" + part, modules + "/" + part, [])
+	}
+	let versions = Collect(g, modules)
+	Copy(FIXED + "/lin.toml", work + "/lin.toml")
+	for part in ["game_bootstrap", "game_state"] {
+		let src = g.path + "/fixed/" + part
+		for file in Files(src, []) {
+			if !file.EndsWith(".lin") { continue }
+			let dest = work + "/src" + file.Slice(src.Len(), file.Len())
+			Require(!fs.Exists(dest) && !Has(["_host.lin", "_profiles.lin", "_policy.lin"], Base(file)), "Module conflict: " + file)
+			Copy(file, dest)
+		}
+	}
+	let bindings = FIXED + "/godot_lin"
+	Copy(bindings + "/lin.toml", work + "/godot/lin.toml")
+	Copy(bindings + "/generated/scene.lin", work + "/godot/scene.lin")
+	let backend = if g.target == WEB { "web" } else { "native" }
+	for src in [bindings + "/runtime", PLATFORMS + "/" + backend] {
+		for name in fs.ListWithExt(src, ".lin") {
+			let dest = if name == "entry.lin" { "/src/_host.lin" } else { "/godot/" + name }
+			Copy(src + "/" + name, work + dest)
+		}
+	}
+	if g.target != WEB {
+		Copy(bindings + "/generated/abi.lin", work + "/godot/abi.lin")
+		Copy(FIXED + "/game_rules_base/lin.toml", work + "/rules/lin.toml")
+		let policy = if Preset(g) { "preset" } else { "bytecode" }
+		Copy(PLATFORMS + "/policies/" + policy + ".lin", work + "/src/_policy.lin")
+		if g.platform == "ios" || g.platform == "macos" {
+			let entry = work + "/src/_host.lin"
+			let symbol = "@Export(\"lin_godot_init\")"
+			Require(Read(entry).Split(symbol).Len() == 2, "Expected one Godot entry")
+			Write(entry, Read(entry).Replace(symbol, "@Export(\"lin_game_entry\")"))
+		}
+		if !Preset(g) {
+			InstallRules(versions[0], work + "/rules")
+		}
+	}
+	versions
+}
+
+fun EditorSkip(folder: String) -> List[String] {
+	[".godot", ".lin", folder + "/framework", folder + "/packages", folder + "/addons/godot_lin", "export_credentials.cfg", "export_presets.cfg"]
+}
+
+fun FixedDigest(g: Game, work: String) -> String {
+	let state = StringBuilder.New()
+	state.Append("lin-" + Version() + "\0")
+	for folder in [work, FIXED, g.editor] {
+		let prefix = if folder == work {
+			"lin"
+		} else if folder == FIXED {
+			"framework"
+		} else {
+			"godot"
+		}
+		let skip = if folder == g.editor { EditorSkip(folder) } else { [".godot", ".lin", FIXED + "/godot_lin/generator"] }
+		for file in Files(folder, skip) {
+			if file.EndsWith(".uid") || file.EndsWith(".import") { continue }
+			state.Append(prefix + file.Slice(folder.Len(), file.Len()) + "\0" + Digest(file))
+		}
+	}
+	hash.Sha256Hex(state.Build())
+}
+
+fun BuildCompiler(g: Game) -> String {
+	if g.platform == "ios" || g.platform == "macos" {
+		return PatchedCompiler("apple")
+	}
+	if g.target == WINDOWS || g.target == WEB { return Compiler() }
+	PatchedCompiler("elf")
+}
+
+fun Binary(g: Game) -> String {
+	if g.target == WEB { return g.root + "/lin.wasm" }
+	if g.target == WINDOWS { return g.root + "/game.dll" }
+	if g.platform == "macos" { return g.packages + "/fixed/libgame.dylib" }
+	if g.platform == "ios" { return g.packages + "/fixed/libgame.a" }
+	g.root + "/libgame.so"
+}
+
+fun Compile(g: Game) {
+	let compiler = BuildCompiler(g)
+	let versions = Stage(g, g.root)
+	let work = g.root + "/source"
+	let binary = Binary(g)
+	let args = ["build", "--no-cache", "--shared", "--target", g.target]
+	var records: List[Record] = []
+	if Preset(g) {
+		records = BundleRules(work, versions)
+		Clean(g.packages + "/hot")
+	} else {
+		args.Push("--hot-update")
+		args.Push("--emit-meta")
+		args.Push("../game.linmeta")
+	}
+	if g.platform == "ios" || g.platform == "macos" {
+		Run("node", ["tools/exporters/apple/probe.mjs", g.id, g.platform, compiler, g.root], "", "")
+	} else {
+		args.Push("-o")
+		args.Push("../" + Base(binary))
+		Run(Absolute(compiler), args, work, "")
+	}
+	if !Preset(g) {
+		records = CompilePatches(g, work, compiler, versions, g.packages)
+	}
+	Sign(g, g.packages, records, -1)
+	Write(g.root + "/fixed.sha256", FixedDigest(g, work))
+}
+
+fun Materialize(g: Game, editor: Bool) -> String {
+	let project = if editor { g.editor } else { g.root + "/project" }
+	if !editor {
+		Clean(project)
+		Tree(g.editor, project, EditorSkip(g.editor))
+	}
+	let framework = Generated(project, "framework")
+	for layer in ["game_bootstrap", "game_resources", "game_state", "game_services"] {
+		let src = FIXED + "/" + layer
+		for file in Files(src, []) {
+			if !file.EndsWith(".lin") {
+				Copy(file, framework + "/" + layer + file.Slice(src.Len(), file.Len()))
+			}
+		}
+	}
+	let addon = Generated(project, "addons/godot_lin")
+	let packages = Generated(project, "packages")
+	for file in ["public.txt", "identity.json"] {
+		Copy(g.root + "/" + file, addon + "/" + file)
+	}
+	for file in ["manifest.json", "manifest.sig"] {
+		Copy(g.packages + "/" + file, packages + "/" + file)
+	}
+	Tree(g.packages + "/hot", packages + "/hot", [])
+	for file in Files(g.packages + "/resources", []) {
+		Copy(file, packages + file.Slice(g.packages.Len(), file.Len()) + ".bin")
+	}
+	if g.target == WEB { return project }
+	let binary = Binary(g)
+	Copy(binary, addon + "/bin/" + Base(binary))
+	var ext = Read(PLATFORMS + "/native/game.gdextension")
+	if g.target != WINDOWS {
+		let parts = g.target.Split("-")
+		let arch = if parts[0] == "aarch64" { "arm64" } else { parts[0] }
+		ext = ext.Replace("windows.x86_64", parts[1] + "." + arch).Replace("game.dll", Base(binary))
+		if !Preset(g) {
+			let host = LoadGame(g.id, g.path, g.output, g.keys, "windows")
+			if !fs.Exists(Binary(host)) {
+				Compile(host)
+			}
+			Copy(Binary(host), addon + "/bin/game.dll")
+			ext += "\nwindows.x86_64 = \"res://addons/godot_lin/bin/game.dll\"\n"
+		}
+	}
+	Write(addon + "/game.gdextension", ext)
+	let registry = project + "/.godot/extension_list.cfg"
+	let entry = "res://addons/godot_lin/game.gdextension"
+	let registered = fs.ReadText(registry).Replace("\r", "")
+	if !Has(registered.Split("\n"), entry) {
+		let prefix = if registered.Trim() == "" { "" } else { registered.Trim() + "\n" }
+		Write(registry, prefix + entry + "\n")
+	}
+	project
+}
+
+fun ImportProject(project: String, log: String) {
+	Run(Engine(), ["--headless", "--path", project, "--import"], "", log)
+	Require(!Read(log).Contains("ERROR:"), "Godot import error: " + log)
+}
+
+fun WindowsBuild(g: Game) {
+	Compile(g)
+	let project = Materialize(g, true)
+	ImportProject(project, g.root + "/import.log")
+	Println(Absolute(project + "/project.godot"))
+}
+
+fun Smoke(g: Game, repeat: I64) {
+	let dll = g.editor + "/addons/godot_lin/bin/game.dll"
+	let original = Digest(dll)
+	let logs = StringBuilder.New()
+	var i = 0
+	for i < repeat {
+		let log = g.root + "/native_test.log"
+		Run(Engine(), ["--headless", "--path", g.editor, "--quit-after", "120", "--", "--smoke"], "", log)
+		let text = Read(log)
+		logs.Append(text + "\n")
+		for marker in ["LIN_INIT #0", "LIN_ABI 4.8", "LIN_HANDLES 0", "LIN_EXIT", "LIN_GAME_READY game=" + g.id + " target=" + WINDOWS + " mode=lbc", "_RESULT PASS", "code=true"] {
+			Require(text.Split(marker).Len() == 2, "Expected one " + marker + "\n" + text)
+		}
+		for bad in ["ERROR:", "CHECK_FAILED", "WARNING:", "_RESULT FAIL"] {
+			Require(!text.Contains(bad), text)
+		}
+		for line in text.Split("\n") {
+			if line.Contains("_RESULT PASS") {
+				Println(line.Trim())
+			}
+		}
+		i += 1
+	}
+	Require(Digest(dll) == original, "Fixed binary changed")
+	Write(g.root + "/native_test.log", logs.Build())
+}

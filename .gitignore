@@ -1,14 +1,11 @@
-# External references and local builds (includes keys, feeds and IDE exports).
-/data/
+# Root-only local products, verification projects and private signing material.
+/bin/
+/keys/
+# Keep old local output ignored on existing checkouts.
 /artifacts/
+/data/
 /engine/
 /screenshots/
-
-# Only keep the third-party manifest, setup notes and dependency pins.
-/thirdpart/*
-!/thirdpart/README.md
-!/thirdpart/dependencies.json
-!/thirdpart/requirements.txt
 
 # Synchronized Godot projects and local imports.
 /examples/*/godot/framework/
@@ -28,13 +25,8 @@
 **/project.private.config.json
 
 # Tool caches and generated binaries.
-**/__pycache__/
-**/.pytest_cache/
-**/.ruff_cache/
-**/.venv/
 **/.vscode/
 **/.idea/
-*.py[cod]
 *.log
 *.tmp
 *.linmeta

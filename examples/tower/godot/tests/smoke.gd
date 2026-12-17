@@ -1,12 +1,12 @@
 extends RefCounted
-## End-to-end Tower fixture. Expected waves come from the upstream --simulate binary.
+## Fixed-step checkpoints for the local eight-wave example, shared by every backend.
 const Host = preload("res://framework/game_bootstrap/backend.gd")
 const Manager = preload("res://framework/game_bootstrap/manager.gd")
 const WAVES := [
-    [538,12,117,8,0], [1352,12,109,18,0], [2395,12,165,30,0], [4036,12,188,44,0],
-    [5257,12,177,60,0], [6493,12,241,78,0], [7993,12,223,98,0], [10207,7,234,119,1]
+    [419,12,117,8,0], [1030,12,119,18,0], [1738,12,142,30,0], [2948,12,162,44,0],
+    [3945,12,190,60,0], [4885,12,190,78,0], [6071,12,207,98,0], [7726,11,247,119,1]
 ]
-const KILLS := [[0,191,12,6,186],[1,249,18,9,195],[2,307,25,12,207],[0,394,12,6,213]]
+const KILLS := [[0,135,12,6,186],[1,183,18,9,195],[2,231,25,12,207],[0,303,12,6,213]]
 var checks := 0
 var failures := 0
 
@@ -105,7 +105,7 @@ func run(scene: Node):
         var f:PackedInt32Array = scene.frame
         var wave := [f[1],f[3],f[4],f[5],f[6]]
         print("TOWER_WAVE ",f[2]," ",f[1]," ",f[3]," ",f[4]," ",f[5]," ",f[6])
-        check(f[2]==i+1 and wave==WAVES[i],"upstream wave "+str(i+1))
+        check(f[2]==i+1 and wave==WAVES[i] and f[5]+f[6]==(i+1)*(i+8),"local wave "+str(i+1))
         check(scene.get_node("Wave").text==str(i+1)+" / 8" and scene.get_node("Life").text==str(f[3]),"HUD tracks waves")
     check(scene.frame[0]==2,"victory")
     var record:=host.snapshot(3)

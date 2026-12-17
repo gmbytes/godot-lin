@@ -1,0 +1,95 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import {readZip,writeZip} from '../tools/shared/archive.mjs'
+import {sources,ignored,safeBytes} from '../tools/bundle/main.mjs'
+import {save,write,read,inside,temporary,exists} from '../tools/shared/host.mjs'
+import {sync,fingerprints,pluginVersion} from '../tools/exporters/wechat/preview.mjs'
+
+function sandbox(t) {
+    const work = temporary('bin/cache','case_')
+    t.after(()=>work.close())
+    return work.dir
+}
+
+test('source package excludes credentials, generated files and SDKs',()=>{
+    const entries = new Map(sources())
+    for (const name of ['justfile','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/bundle/main.mjs','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)
+    for (const name of entries.keys()) assert(!/^(keys|bin)\/|\/\.git\/|\.pem$|\.keystore$/i.test(name),name)
+    assert(!ignored('plugins/third-party/math/src/vector.lin'))
+    assert(ignored('plugins/third-party/downloads/unused.zip'))
+    assert(ignored('plugins/third-party/toolchains/bin/tool.exe'))
+    assert(ignored('games/new_game/godot/framework/game_bootstrap/runtime.gd'))
+    assert(ignored('examples/demo/godot/addons/godot_lin/bin/game.dll'))
+    assert.throws(()=>safeBytes('readme.txt','keys/renamed.txt'),/private path/)
+})
+
+test('private keys cannot be smuggled into a file with another extension',t=>{
+    const file = sandbox(t)+'/fake.txt'
+    write(file,'-----BEGIN PRIVATE KEY-----\n'+'A'.repeat(80)+'\n-----END PRIVATE KEY-----\n')
+    assert.throws(()=>safeBytes('fake.txt',file),/Private key/)
+    assert.throws(()=>safeBytes('secret.keystore',file))
+    assert.throws(()=>inside('bin','bin/../keys/file'))
+    assert.throws(()=>temporary('keys'))
+})
+
+test('ZIP round trip with UTF-8 names and empty markers, invalid names and CRC',t=>{
+    const file = sandbox(t)+'/export.zip'
+    const entries = [['文本.txt',Buffer.from('hello')],['a/.keep',Buffer.alloc(0)]]
+    const zip = writeZip(file,entries)
+    for (const [name,data] of entries) assert.deepEqual(zip.get(name).read(),data)
+    const raw = fs.readFileSync(file)
+    raw[raw.indexOf(Buffer.from('504b0102','hex'))+16] ^= 1
+    write(file,raw)
+    assert.throws(()=>readZip(file).get('文本.txt').read())
+    for (const name of ['../file','/file','C:/file','A/.KEEP'])
+        assert.throws(()=>writeZip(file,[...entries,[name,Buffer.alloc(1)]]))
+})
+
+function preview(t) {
+    const dir = sandbox(t), fixed = dir+'/packages/fixed', base = dir+'/ide', dest = base+'/demo'
+    function update(body) {
+        for (const f of ['project.config.json','project.private.config.json']) save(fixed+'/'+f,{name:'default'})
+        write(fixed+'/lin.wasm',body)
+        const files = fingerprints(fixed)
+        save(dir+'/wechat_report.json',{plugin:pluginVersion,files})
+        save(dir+'/identity.json',{game:'demo',build:files['lin.wasm']})
+    }
+    update('version1')
+    return {update,dest,fixed,refresh:commit=>sync('demo',dir,base,()=>{},commit)}
+}
+
+test('IDE settings survive sync, generated edits require intervention',t=>{
+    const {update,dest,refresh} = preview(t)
+    refresh()
+    assert.equal(read(dest+'/project.config.json'),JSON.stringify({name:'default'},null,2)+'\n')
+    write(dest+'/project.config.json','local')
+    update('version2')
+    refresh()
+    assert.equal(read(dest+'/project.config.json'),'local')
+    assert.equal(read(dest+'/lin.wasm'),'version2')
+    write(dest+'/lin.wasm','user edit')
+    assert.throws(()=>refresh(),/Local files changed/)
+    assert.equal(read(dest+'/lin.wasm'),'user edit')
+})
+
+test('unmanaged or modified input is never replaced',t=>{
+    const {dest,refresh,fixed} = preview(t)
+    write(dest+'/notes','local')
+    assert.throws(()=>refresh(),/Unmanaged/)
+    write(fixed+'/lin.wasm','tampered')
+    assert.throws(()=>refresh(),/export changed/)
+    assert.equal(read(dest+'/notes'),'local')
+})
+
+test('failed state update rolls back the complete project',t=>{
+    const {update,dest,refresh} = preview(t)
+    refresh()
+    const before = fingerprints(dest)
+    update('version2')
+    assert.throws(()=>refresh(()=>{throw Error('commit failed')}),/commit failed/)
+    assert.deepEqual(fingerprints(dest),before)
+    refresh()
+    assert(exists(dest+'/lin.wasm'))
+    assert.equal(read(dest+'/lin.wasm'),'version2')
+})

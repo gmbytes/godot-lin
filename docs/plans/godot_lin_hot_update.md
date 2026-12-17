@@ -1,6 +1,6 @@
 # Godot 4.8 × Lin 跨平台接入与热更新计划
 
-2026-12-17 · 实施版 2.1 · Godot 4.8 Standard 单精度 · Lin 0.11.0 · 无 .NET
+2026-12-17 · 实施版 2.1 · Godot 4.8 Standard 单精度 · Lin 0.11.1 · 无 .NET
 
 [工程目录规划](../layout.md)给出游戏、共用框架、平台、工具和产物的对应关系。[命名规范](../naming.md)说明磁盘名称和设计名称的转换。
 
@@ -57,7 +57,7 @@
 
 ## 2. Lin 直接调用 Godot
 
-`framework/fixed/godot_lin/generator/generate.py` 读取本机编辑器导出的 `extension_api.json` 和 `gdextension_interface.h`。现有生成器检查 6 个 C 结构体、58 个字段偏移、6 个方法签名和哈希，并生成类型化节点访问方法。覆盖的是示例已使用并具备后端实现的子集。扩展 API 时要同步补充参数转换、生命周期与两个后端的验证。
+`framework/fixed/godot_lin/generator/generate.gd` 读取本机编辑器导出的 `extension_api.json` 和 `gdextension_interface.h`。现有生成器检查 6 个 C 结构体、58 个字段偏移、6 个方法签名和哈希，并生成类型化节点访问方法。覆盖的是示例已使用并具备后端实现的子集。扩展 API 时要同步补充参数转换、生命周期与两个后端的验证。
 
 ```lin
 let label = root.GetLabel("../Coins")
@@ -69,31 +69,31 @@ _ = ship.SetVisible(true)
 _ = button.SetDisabled(false)
 ```
 
-原生端用 Lin FFI 注册 GDExtension 类 `LinHost`，通过 Godot C 接口查找和校验节点，强类型调用使用 MethodBind 和 ptrcall。节点只保留实例 ID。参考本机 `data/lin-godot` 的实例管理思路，用 Lin 0.11.0 的 `ffi.GcHandle` 为每个宿主保活独立状态和服务队列，释放节点时归还句柄。主线程内完成 Godot 调用。
+原生端用 Lin FFI 注册 GDExtension 类 `LinHost`，通过 Godot C 接口查找和校验节点，强类型调用使用 MethodBind 和 ptrcall。节点只保留实例 ID。参考本机 `data/lin-godot` 的实例管理思路，用 Lin 0.11.1 的 `ffi.GcHandle` 为每个宿主保活独立状态和服务队列，释放节点时归还句柄。主线程内完成 Godot 调用。
 
 WASM 端将同样的接口编译为导入调用，宿主按批次把命令交给 Godot。当前 Web 会话承载一个 Lin 主实例。涉及信号的交互由 Godot 控件或事件系统转为命令，异步结果通过服务队列返回 Lin。未实现任意 Godot 信号的全自动绑定。
 
 ## 3. 平台和编译约束
 
-| 运行目标 | 固定包与后端 | 已验证边界 |
+| 运行目标 | 固定包与后端 | 当前验证范围 |
 |---|---|---|
 | Windows x86_64 | 4.8 Standard + Lin DLL | 编辑器、导出包、真实字节码、服务、进程内发布和本地 HTTP 更新 |
-| Linux x86_64 | 4.8 Linux + Lin SO | WSL Ubuntu 无界面执行真实导出包与 LBC |
-| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | 雷电 14 下的 Android 14，安装、完整模拟、触控和 LBC。ARM64 由模拟器转译 |
+| Linux x86_64 | 4.8 Linux + Lin SO | 提供 WSL 运行入口，迁移到 Lin 0.11.1 后待复测 |
+| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | 提供雷电安装、触控和 LBC 测试入口，迁移后待复测 |
 | 标准 Web | Godot Web 单线程模板 + Lin WASM | 本机 Chrome WebGL 2，预置规则 |
-| 2D Web | 同一 4.8 源码，关闭 3D、线程、SIMD 与动态链接，按需编译着色器 | 本机 Chrome WebGL 2，预置规则 |
-| 微信小游戏 | 定制 2D 模板、小游戏导出插件、WXWebAssembly 启动模块 | Tower 已通过 Node、Chrome 检查。Tower 在微信开发者工具完成首帧、交互、8 波战斗和包内规则切换。待真机验收 |
-| iOS / macOS ARM64 | 含 Lin Runtime 的静态库 / 动态库，编译内置规则 | 交叉编译与 Mach-O 入口、归档链接检查。系统库待 Apple SDK 解析，未签名、未在 Apple 平台运行 |
+| 2D Web | 预制的 4.8 单线程精简模板 | 需提供模板，迁移后待复测 |
+| 微信小游戏 | 独立 Lin 导出插件、WXWebAssembly 启动模块 | 本地 Tower 已通过 Node 和 Chrome 检查。新插件需在微信开发者工具和真机验收 |
+| iOS / macOS ARM64 | 含 Lin Runtime 的静态库 / 动态库，编译内置规则 | 已检查编译器补丁适用性，交叉链接和设备运行待复测 |
 
-所有目标固定使用 [Lin 0.11.0](https://github.com/mogud/lin/releases/tag/0.11.0)。Windows 与 WASM 使用发布版编译器。ELF 与 Apple 目标在独立缓存中按同一提交构建带小范围修补的编译器，见 `framework/platforms/native/lin_0_11_0_elf.patch` 和 `framework/platforms/apple/lin_0_11_0_apple.patch`。修补分别处理共享库初始化与链接、Apple 宿主入口和静态库运行时。官方编译器文件和参考项目保留原样。更换编译器后重新生成基线、签名和补丁。
+所有目标固定使用 [Lin 0.11.1](https://github.com/mogud/lin/releases/tag/0.11.1)。Windows 与 WASM 使用发布版编译器。ELF 与 Apple 目标在独立缓存中按同一提交构建带小范围修补的编译器，见 `framework/platforms/native/lin_0_11_1_elf.patch` 和 `framework/platforms/apple/lin_0_11_1_apple.patch`。修补分别处理共享库初始化与链接、Apple 宿主入口和静态库运行时。官方编译器文件和参考项目保留原样。更换编译器后重新生成基线、签名和补丁。
 
-微信插件的[接入指引](https://anrans.github.io/godot_for_minigame/guide/)列出精确模板要求和平台差异。本项目按本地 4.8 源码提交自行构建，模板未经插件作者认证。iOS 最终导出需要 [macOS 和 Xcode](https://docs.godotengine.org/en/4.8/tutorials/export/exporting_for_ios.html)。
+微信导出使用 [godot-lin-for-mini-game](https://github.com/gmbytes/godot-lin-for-mini-game)，模板和本机验证范围见[微信指南](../wechat.md)。iOS 最终导出需要 [macOS 和 Xcode](https://docs.godotengine.org/en/4.8/tutorials/export/exporting_for_ios.html)。
 
 ## 4. 通用管理服务
 
 `framework/fixed/game_bootstrap/runtime.gd` 持有每个游戏实例的服务，统一初始化、更新和释放。参考本机 `data/GameFramework/GameFramework` 的职责划分和事件驱动设计，独立实现 Godot 版，未引入 C# 运行库。UI、事件、调试、网络、下载等服务的入口见[移植指南](../porting.md)。
 
-框架与游戏隔离。新增项目复制 `framework/templates/starter`，自行提供规则、资源、根场景和测试。只有 Tower 的 `upstream.json` 引用 [Tower 固定提交](https://github.com/mogud/tower/tree/356c547aa85b5740ad656749af01275a463214ba)。上游战斗与路径直接参与编译，画面、平台适配和启动逻辑由当前工程提供。其余游戏无需拉取 Tower。
+框架与游戏隔离。新增项目复制 `framework/templates/starter`，自行提供规则、资源、根场景和测试。Tower 的路径和战斗实现在 `examples/tower/fixed/game_bootstrap/` 内。微信导出器使用独立的 `godot-lin-for-mini-game` 子模块。
 
 ## 5. 发布、激活与回退
 
@@ -108,12 +108,12 @@ WASM 端将同样的接口编译为导入调用，宿主按批次把命令交给
 
 | 阶段 | 交付和验收 | 状态 |
 |---|---|---|
-| P0 | 确认 4.8 Standard 与 0.11.0，生成并核对 ABI，建立独立游戏目录和命名检查 | 已完成 |
+| P0 | 确认 4.8 Standard 与 0.11.1，生成并核对 ABI，建立独立游戏目录和命名检查 | 已完成 |
 | P1 | Windows 创建、释放 Lin 节点，多实例隔离，运行中替换并回退规则，校验坏包与 ABI 不兼容 | 已验证 |
-| P2 | 接入 Tower，按上游 8 波输出对照。用独立新建工程验证可替换性，覆盖六个规则模块、四组资源和通用服务 | 已验证 |
+| P2 | 在 `examples/tower/` 实现战斗与地图，按本地检查点比对各端 8 波输出。用独立新建工程验证可替换性，覆盖六个规则模块、四组资源和通用服务 | 已验证 |
 | P3 | Windows / Linux 导出、雷电两种 ABI 验证、Chrome 标准与 2D Web 实测 | 见[验证记录](../validation.md) |
-| P4 | 微信生成匹配模板和小游戏工程。Apple 生成固定包输入 | 已完成本地验证，微信导出和打包自动检查 WebGL 画布 |
-| P5 | 微信开发者工具和真机触控、后台恢复、音频、离线存档、包大小和首帧。Apple 通过 Xcode 链接、签名并验证真机。Android 补实体 ARM64 设备 | [微信模拟器已验证启动与交互](../wechat.md)，其他项目待验收 |
+| P4 | 微信生成匹配模板和小游戏工程。Apple 生成固定包输入 | 微信导出和打包已验证，Apple 待复测 |
+| P5 | 微信开发者工具和真机触控、后台恢复、音频、离线存档、包大小和首帧。Apple 通过 Xcode 链接、签名并验证真机。Android 补实体 ARM64 设备 | 按[微信验收步骤](../wechat.md)和各平台要求复测 |
 | P6 | 扩展 Godot API 覆盖面、资源依赖、管理器 API 和跨会话迁移。上线前验证真实 HTTPS 分发、异常断电与生产签名 | 后续工作 |
 
 现有测试覆盖一个游戏会话、规则函数切换和受限格式资源更新。没有把任意场景、任意脚本、动态链接库或整套 Godot API 纳入热更新。跨版本持久化由各游戏定义字段与迁移策略。

@@ -1,5 +1,4 @@
-//! The original battle, path, AI and trading code are compiled from upstream.json.
-//! This adapter owns the live battle and exposes commands and presentation data.
+//! The local simulation owns the battle. Godot only receives integer snapshots.
 import godot
 import src.game
 import rules
@@ -109,7 +108,7 @@ fun OnCommand(t: ^Game, op: I64, param1: I64, param2: I64) -> I64 {
             if b.kills != previous || b.state != game.RUNNING { break }
         }
     } else if op == 51 {
-        // Same policy as Tower's --simulate reference, stop at each wave boundary.
+        // Run the same investment policy as the automatic demonstration.
         for _ in 0..4000 {
             BotStep(b)
             if b.state != game.RUNNING { break }

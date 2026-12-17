@@ -1,0 +1,34 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Test
+fun TestGameNames(t: ^testing.Test) {
+	for name in ["city_2", "player1", "r"] {
+		t.Assert(ValidID(name), name)
+	}
+	for name in ["", "../keys", "_a", "2fa", "foo_", "a__b", "Tower", "con", "lpt3", "nul", "a/b"] {
+		t.Assert(!ValidID(name), "Invalid ID: " + name)
+	}
+}
+
+@Test
+fun TestTargetLayout(t: ^testing.Test) {
+	t.Equal(OutputName("windows"), "windows_x86_64")
+	t.Equal(OutputName("android-arm64"), "android_aarch64")
+	t.Equal(OutputName("web-2d"), "web_2d_wasm32")
+	t.Equal(OutputName("wechat"), "wechat_wasm32")
+	t.Equal(Target("unknown"), "")
+	t.Equal(PatchFile(3), "hot/v0003/game.lbc")
+	t.Equal(VersionDir(10000), "v10000")
+}
+
+@Test
+fun TestOptions(t: ^testing.Test) {
+	let opts = Parse("test", ["demo", "--skip-build", "--repeat", "2"])
+	t.Equal(opts.platform, "windows")
+	t.Equal(opts.repeat, 2)
+	t.Assert(opts.skip, "Skip build")
+	t.Equal(Parse("packages", ["demo"]).platform, "all")
+	t.Equal(Parse("patch", ["demo", "--version", "0"]).version, 0)
+}

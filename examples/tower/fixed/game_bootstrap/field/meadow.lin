@@ -1,0 +1,59 @@
+//! A curved trail through eight sites. Travel uses fixed point indices, so snapshots
+//! and hits stay deterministic on both native and Web builds.
+pub const PLOTS = 8
+
+pub struct Point {
+	pub x: I64
+	pub y: I64
+}
+
+pub struct Lane {
+	pub points: List[Point]
+	pub length: I64
+}
+
+pub fun Plot(i: I64) -> Point {
+	let x = [195, 370, 493, 566, 843, 846, 1112, 1090]
+	let y = [320, 555, 343, 531, 281, 496, 422, 620]
+	Point{ x: x[i]; y: y[i] }
+}
+
+pub fun Mix(a: Point, b: Point, progress: F64) -> Point {
+	Point{
+		x: a.x + ((b.x - a.x) as F64 * progress) as I64
+		y: a.y + ((b.y - a.y) as F64 * progress) as I64
+	}
+}
+
+// Uniform cubic interpolation. Each span contributes 60 samples.
+fun Curve(a: I64, b: I64, c: I64, d: I64, t: I64) -> I64 {
+	let linear = (c - a) * 3600
+	let quadratic = (2 * a - 5 * b + 4 * c - d) * 60
+	b + t * (linear + t * (quadratic + t * (3 * (b - c) + d - a))) / 432000
+}
+
+pub fun Trail() -> Lane {
+	let x = [72, 72, 317, 439, 681, 704, 969, 987, 1230, 1247, 1360, 1360]
+	let y = [438, 438, 438, 201, 204, 602, 597, 306, 296, 529, 537, 537]
+	let points: List[Point] = []
+	for span in 0..9 {
+		for t in 0..60 {
+			points.Push(Point{
+				x: Curve(x[span], x[span + 1], x[span + 2], x[span + 3], t)
+				y: Curve(y[span], y[span + 1], y[span + 2], y[span + 3], t)
+			})
+		}
+	}
+	Lane{ points: points; length: points.Len() * 10 }
+}
+
+pub fun At(lane: Lane, distance: I64) -> Point {
+	if distance >= lane.length { return Point{ x: 1360; y: 537 } }
+	lane.points[distance / 10]
+}
+
+pub fun Near(a: Point, b: Point, r: I64) -> Bool {
+	let dx = a.x - b.x
+	let dy = a.y - b.y
+	dx * dx + dy * dy <= r * r
+}

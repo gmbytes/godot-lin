@@ -1,0 +1,273 @@
+//! Paths used by the builder are relative to the workspace. Never traverse a junction.
+import std.fs
+import std.os
+import std.strings
+import std.ffi
+import std.hash
+import std.json
+import std.time
+
+fun Require(ok: Bool, detail: String) {
+	if !ok {
+		Println("ERROR: " + detail)
+		os.Exit(1)
+	}
+}
+
+fun Has(values: List[String], word: String) -> Bool {
+	for value in values {
+		if value == word { return true }
+	}
+	false
+}
+
+fun Text(item: ^json.JsonValue) -> String {
+	match *item {
+		.Str(s) => s
+		_ => ""
+	}
+}
+
+fun Field(item: ^json.JsonValue, key: String) -> String {
+	Text(item.Get(key))
+}
+
+fun Number(item: ^json.JsonValue, key: String) -> I64 {
+	match *item.Get(key) {
+		.Int(n) => n
+		_ => -1
+	}
+}
+
+fun Members(item: ^json.JsonValue) -> List[json.JsonEntry] {
+	match *item {
+		.Obj(items) => items
+		_ => []
+	}
+}
+
+fun Items(item: ^json.JsonValue) -> List[^json.JsonValue] {
+	match *item {
+		.Arr(items) => items
+		_ => []
+	}
+}
+
+fun Quote(value: String) -> String {
+	json.JsonValue.Str(value).Stringify()
+}
+
+fun Parent(p: String) -> String {
+	let parts = p.Split("/")
+	_ = parts.Pop()
+	String.Join(parts, "/")
+}
+
+fun Base(p: String) -> String {
+	let parts = p.Split("/")
+	parts[parts.Len() - 1]
+}
+
+fun Absolute(p: String) -> String {
+	os.Env("LIN_ROOT").Replace("\\", "/") + "/" + p
+}
+
+@Extern("MultiByteToWideChar", lib: "kernel32")
+unsafe fun ToWide(cp: U32, flags: U32, src: *U8, count: I32, dst: *U16, length: I32) -> I32
+
+@Extern("GetFileAttributesW", lib: "kernel32")
+unsafe fun Attributes(name: *U16) -> U32
+
+@Extern("MoveFileExW", lib: "kernel32")
+unsafe fun MoveFile(src: *U16, dst: *U16, flags: U32) -> I32
+
+unsafe fun Wide(p: String) -> *U16 {
+	let s = p + "\0"
+	unsafe {
+		let data = ffi.AllocBytes(2 * s.Len()) as *U16
+		pin (s) {
+			Require(ToWide(65001, 8, s.AsPtr(), s.Len() as I32, data, s.Len() as I32) > 0, p)
+		}
+		data
+	}
+}
+
+fun CheckLink(p: String) {
+	unsafe {
+		let ptr = Wide(p)
+		let attr = Attributes(ptr)
+		ffi.Free(ptr as *ffi.CVoid)
+		Require(attr == 0xFFFFFFFF as U32 || attr & 1024 == 0, "Refusing link: " + p)
+	}
+}
+
+fun SafePath(p: String) {
+	Require(!p.Contains("\\") && !p.Contains(":") && !p.Contains("\0"), "Invalid path: " + p)
+	var path = ""
+	for part in p.Split("/") {
+		Require(part != "" && part != "." && !part.EndsWith(".") && !part.EndsWith(" "), "Invalid path: " + p)
+		path = if path == "" { part } else { path + "/" + part }
+		CheckLink(path)
+	}
+}
+
+fun Rename(src: String, dst: String, replace: Bool) {
+	SafePath(src)
+	SafePath(dst)
+	unsafe {
+		let a = Wide(src)
+		let b = Wide(dst)
+		let ok = MoveFile(a, b, if replace { 1 as U32 } else { 0 as U32 })
+		ffi.Free(a as *ffi.CVoid)
+		ffi.Free(b as *ffi.CVoid)
+		Require(ok != 0, "Cannot move " + src + " to " + dst)
+	}
+}
+
+fun Dir(p: String) {
+	if p == "" { return }
+	SafePath(p)
+	Require(fs.EnsureDir(p), "Cannot create directory " + p)
+}
+
+fun Temp(base: String) -> String {
+	let dir = base + "/tmp_" + time.NowNanos().ToString()
+	Require(!fs.Exists(dir), dir)
+	Dir(dir)
+	dir
+}
+
+fun Read(p: String) -> String {
+	Require(fs.Exists(p) && !fs.IsDirectory(p), "Missing file: " + p)
+	fs.ReadText(p)
+}
+
+fun Json(p: String) -> ^json.JsonValue {
+	json.JsonValue.Parse(Read(p))
+}
+
+fun Digest(p: String) -> String {
+	hash.Sha256Hex(Read(p))
+}
+
+fun Write(p: String, content: String) {
+	Dir(Parent(p))
+	CheckLink(p)
+	Require(fs.WriteText(p, content), "Cannot write " + p)
+}
+
+fun Copy(src: String, dest: String) {
+	CheckLink(src)
+	Write(dest, Read(src))
+}
+
+fun Entries(dir: String) -> List[String] {
+	let list = fs.ListEntries(dir)
+	list.Sort()
+	list
+}
+
+fun Walk(dir: String, skip: List[String], files: List[String]) {
+	CheckLink(dir)
+	for name in Entries(dir) {
+		let p = dir + "/" + name
+		if Has(skip, name) || Has(skip, p) { continue }
+		CheckLink(p)
+		if fs.IsDirectory(p) {
+			Walk(p, skip, files)
+		} else {
+			files.Push(p)
+		}
+	}
+}
+
+fun Files(dir: String, skip: List[String]) -> List[String] {
+	let out: List[String] = []
+	Walk(dir, skip, out)
+	out
+}
+
+fun Tree(src: String, dst: String, skip: List[String]) {
+	SafePath(src)
+	Require(fs.IsDirectory(src), "Missing directory " + src)
+	Dir(dst)
+	for name in Entries(src) {
+		let p = src + "/" + name
+		if Has(skip, name) || Has(skip, p) { continue }
+		CheckLink(p)
+		if fs.IsDirectory(p) {
+			Tree(p, dst + "/" + name, skip)
+		} else {
+			Copy(p, dst + "/" + name)
+		}
+	}
+}
+
+// Only called after checking the build boundary or the editor ownership marker.
+fun RemoveTree(p: String) {
+	CheckLink(p)
+	if fs.IsDirectory(p) {
+		for name in Entries(p) {
+			RemoveTree(p + "/" + name)
+		}
+	}
+	Require(fs.Remove(p), "Cannot remove " + p + ". Close the editor or game if it has the file open.")
+}
+
+fun Clean(p: String) {
+	SafePath(p)
+	Require(p.StartsWith("bin/games/") && p.Split("/").Len() >= 5, "Unsafe build directory " + p)
+	if fs.Exists(p) {
+		RemoveTree(p)
+	}
+	Dir(p)
+}
+
+fun Generated(root: String, name: String) -> String {
+	Require(Has(["framework", "packages", "addons/godot_lin"], name), name)
+	let p = root + "/" + name
+	SafePath(p)
+	let mark = p + "/.lin_generated"
+	if fs.Exists(p) {
+		Require(fs.Exists(mark) && !fs.IsDirectory(mark), "Refusing to replace unmarked project files: " + p)
+		RemoveTree(p)
+	}
+	Write(mark, "Auto-generated. Edit the framework or game sources instead.\n")
+	p
+}
+
+// RunCmd uses the Windows command interpreter. Never interpolate arbitrary shell fragments.
+fun Arg(s: String) -> String {
+	for c in ["\"", "\r", "\n", "%", "!", "\0"] {
+		Require(!s.Contains(c), "Invalid command argument")
+	}
+	"\"" + s + "\""
+}
+
+fun Exec(program: String, args: List[String], cwd: String, log: String) -> I64 {
+	var cmd = "setlocal DisableDelayedExpansion && "
+	if cwd != "" {
+		cmd += "cd /d " + Arg(cwd) + " && "
+	}
+	cmd += Arg(program)
+	for arg in args {
+		cmd += " " + Arg(arg)
+	}
+	if log != "" {
+		Dir(Parent(log))
+		CheckLink(log)
+		cmd += " > " + Arg(Absolute(log)) + " 2>&1"
+	}
+	os.RunCmd(cmd)
+}
+
+fun Run(program: String, args: List[String], cwd: String, log: String) {
+	let status = Exec(program, args, cwd, log)
+	if status != 0 {
+		if log != "" && fs.Exists(log) {
+			Println(Read(log))
+		}
+		Println("Failed: " + program + " " + String.Join(args, " "))
+		os.Exit(status)
+	}
+}

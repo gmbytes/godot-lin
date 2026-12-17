@@ -1,0 +1,148 @@
+import std.fs
+import std.path
+import std.strings
+
+fun Generate(mode: String) {
+	let api = "bin/godot-api"
+	Dir(api)
+	Dir(FIXED + "/godot_lin/generated")
+	Run(Absolute(Engine()), ["--headless", "--dump-extension-api", "--dump-gdextension-interface"], api, api + "/dump.log")
+	let log = api + "/generator.log"
+	Run(Engine(), ["--headless", "--path", FIXED + "/godot_lin/generator", "--script", "generate.gd", "--", Absolute(""), mode], "", log)
+	let text = Read(log)
+	Require(text.Contains("Godot.Lin:") && !text.Contains("ERROR:"), text)
+	Println(text.Trim())
+}
+
+fun CheckStarter() {
+	let tmp = Temp("bin/games")
+	let id = "port_check"
+	let folder = tmp + "/games/" + id
+	Create(id, folder)
+	let g = LoadGame(id, folder, tmp + "/products/" + id, "keys/tests/" + id, "windows")
+	Require(Field(Json(folder + "/game.json"), "android_id") == "org.godotengine.lin." + id, "Unexpected starter")
+	WindowsBuild(g)
+	Smoke(g, 1)
+	RemoveTree(tmp)
+	Println("PASS isolated starter")
+}
+
+fun IsExact(p: String) -> Bool {
+	if !fs.Exists(p) { return false }
+	var dir = "."
+	for part in p.Split("/") {
+		if !Has(fs.ListEntries(dir), part) { return false }
+		dir += "/" + part
+	}
+	true
+}
+
+fun CheckGame(folder: String) {
+	for item in ["game.json", "fixed/game_bootstrap/main.lin", "fixed/game_state/state.lin", "fixed/game_rules_base", "godot/main.tscn", "godot/main.gd", "godot/project.godot", "godot/tests/smoke.gd"] {
+		Require(IsExact(folder + "/" + item), "Missing " + folder + "/" + item)
+	}
+	for module in ModuleNames() {
+		Require(fs.IsDirectory(folder + "/hot/" + module), "Missing " + module)
+	}
+	for name in Groups() {
+		Require(fs.IsDirectory(folder + "/resources/" + name), "Missing " + name)
+	}
+	for name in ["framework", "packages", "addons/godot_lin"] {
+		let dir = folder + "/godot/" + name
+		SafePath(dir)
+		Require(!fs.Exists(dir) || folder != STARTER && fs.Exists(dir + "/.lin_generated"), "Unmanaged editor files: " + dir)
+	}
+	let editor = folder + "/godot"
+	for file in Files(editor, EditorSkip(editor)) {
+		if !Has([".gd", ".tscn", ".godot", ".tres"], path.Path.New(file).Ext()) {
+			continue
+		}
+		for item in Read(file).Split("\"") {
+			if !item.StartsWith("res://") || !Has([".gd", ".tscn", ".tres", ".ttf"], path.Path.New(item).Ext()) {
+				continue
+			}
+			let ref = item.Slice(6, item.Len())
+			let dest = if ref.StartsWith("framework/") { FIXED + "/" + ref.Slice(10, ref.Len()) } else { editor + "/" + ref }
+			Require(IsExact(dest), "Case or path mismatch: " + file + " -> " + item)
+		}
+	}
+}
+
+fun Links(file: String) {
+	var first = true
+	for part in Read(file).Split("](") {
+		if first {
+			first = false
+			continue
+		}
+		let name = part.Split(")")[0].Split("#")[0]
+		if name == "" || name.Contains(":") || name.StartsWith("/") || name.Contains("\n") {
+			continue
+		}
+		let dest = path.Path.New(file).Dir().Join(name).Normalize().ToString().Replace("\\", "/")
+		let parts = dest.Split("/")
+		if dest.StartsWith("examples/") && parts.Len() > 2 && !fs.Exists("examples/" + parts[1]) {
+			continue
+		}
+		Require(!dest.StartsWith("..") && fs.Exists(dest), "Broken link: " + file + " -> " + name)
+	}
+}
+
+fun SourceFolders() -> List[String] {
+	["docs", "examples", "framework", "games", "tests", "tools"]
+}
+
+fun SourceFiles() -> List[String] {
+	[".gitignore", ".gitmodules", ".gitattributes", "LICENSE", "README.md", "justfile", "godot_lin.code-workspace", "plugins/third-party/README.md", "plugins/third-party/dependencies.json"]
+}
+
+fun CheckWorkspace() {
+	let ids = Games()
+	let packages: Set[String] = Set.New()
+	let skip: List[String] = [".godot", ".lin"]
+	for file in SourceFiles() {
+		Require(IsExact(file), "Missing " + file)
+		if file.EndsWith(".md") {
+			Links(file)
+		}
+	}
+	for name in ["tools", "tests", "docs", FIXED, PLATFORMS, STARTER, "tools/workspace/lin.toml", "tools/workspace/src/main.lin", "tools/bundle/main.mjs", "tools/shared", "tools/exporters", "tools/release", "tests/platforms", "tests/runtime"] {
+		Require(IsExact(name), name)
+	}
+	for file in fs.ListEntries("tools") {
+		Require(file == "readme.md" || fs.IsDirectory("tools/" + file), "Keep each tool in its own folder: " + file)
+	}
+	Require(!fs.Exists("templates") && !fs.Exists("platform"), "Obsolete root folders")
+	for id in ids {
+		let g = Project(id, "windows")
+		let pkg = Field(Json(g.path + "/game.json"), "android_id")
+		Require(!packages.Has(pkg), "Duplicate Android ID: " + pkg)
+		packages.Add(pkg)
+		CheckGame(g.path)
+		for part in EditorSkip(g.editor) {
+			skip.Push(part)
+		}
+	}
+	CheckGame(STARTER)
+	let seen: Set[String] = Set.New()
+	for dir in SourceFolders() {
+		for file in Files(dir, skip) {
+			Require(!seen.Has(file.ToLower()), "Case conflict: " + file)
+			seen.Add(file.ToLower())
+			for part in file.Split("/") {
+				if part == ".keep" { continue }
+				let stem = part.Split(".")[0]
+				Require(ValidID(stem) && part.ToLower() == part, "Expected lower_snake_case: " + file)
+			}
+			if file.EndsWith(".md") {
+				Links(file)
+			}
+			if file.Contains("/hot/") && file.EndsWith(".lin") {
+				let name = Base(file)
+				let n = Integer(name.Slice(1, name.Len() - 4))
+				Require(n > 0 && VersionDir(n) + ".lin" == name, "Invalid version " + file)
+			}
+		}
+	}
+	Println("PASS layout, naming and links: " + ids.Len().ToString() + " game(s) and starter")
+}

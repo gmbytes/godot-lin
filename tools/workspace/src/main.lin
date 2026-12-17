@@ -1,0 +1,305 @@
+import std.fs
+import std.os
+import std.strings
+
+struct Options {
+	id: String = ""
+	platform: String = ""
+	core: Bool = false
+	skip: Bool = false
+	api: Bool = false
+	starter: Bool = false
+	watch: Bool = false
+	packaged: Bool = false
+	resources: Bool = false
+	feed: Bool = false
+	version: I64 = -1
+	repeat: I64 = 1
+	port: I64 = 0
+	index: I64 = 0
+	mode: String = "all"
+}
+
+fun Integer(s: String) -> I64 {
+	match I64.Parse(s) {
+		.Some(n) => n
+		_ => -1
+	}
+}
+
+fun Parse(cmd: String, args: List[String]) -> Options {
+	var opt = Options{}
+	if cmd == "bench" {
+		opt.repeat = 3
+	}
+	var i = 0
+	for i < args.Len() {
+		let arg = args[i]
+		i += 1
+		if arg == "" { continue }
+		if arg == "--help" || arg == "-h" {
+			Println("just setup [--core | game] | just check [--api] [--starter]")
+			Println("just build|run|test|export|preview|patch|bench|probe <game> [-p platform]")
+			Println("just --list")
+			os.Exit(0)
+		}
+		if arg == "--core" && cmd == "setup" {
+			opt.core = true
+			continue
+		}
+		if arg == "--api" && cmd == "check" {
+			opt.api = true
+			continue
+		}
+		if arg == "--starter" && cmd == "check" {
+			opt.starter = true
+			continue
+		}
+		if arg == "--skip-build" && Has(["run", "test", "preview"], cmd) {
+			opt.skip = true
+			continue
+		}
+		if arg == "--watch" && cmd == "run" {
+			opt.watch = true
+			continue
+		}
+		if arg == "--packaged" && cmd == "test" {
+			opt.packaged = true
+			continue
+		}
+		if arg == "--resources-only" && cmd == "patch" {
+			opt.resources = true
+			continue
+		}
+		if arg == "--require-feed" && cmd == "packages" {
+			opt.feed = true
+			continue
+		}
+		if arg.StartsWith("-") {
+			Require(i < args.Len(), "Unknown or incomplete option: " + arg)
+			let value = args[i]
+			i += 1
+			if (arg == "-p" || arg == "--platform") && Has(["paths", "test", "export", "bench", "preview", "probe", "patch", "bundle", "packages"], cmd) {
+				opt.platform = value
+				continue
+			}
+			if arg == "--version" && cmd == "patch" {
+				opt.version = Integer(value)
+				Require(opt.version >= 0, value)
+				continue
+			}
+			if arg == "--repeat" && Has(["test", "bench"], cmd) {
+				opt.repeat = Integer(value)
+				Require(opt.repeat > 0, value)
+				continue
+			}
+			if arg == "--port" && cmd == "preview" {
+				opt.port = Integer(value)
+				Require(opt.port > 0 && opt.port <= 65535, value)
+				continue
+			}
+			if arg == "--mode" && cmd == "test" {
+				opt.mode = value
+				Require(Has(["all", "play", "smoke"], value), value)
+				continue
+			}
+			if arg == "--index" && cmd == "test" {
+				opt.index = Integer(value)
+				Require(opt.index >= 0, value)
+				continue
+			}
+			Require(false, "Unknown option: " + arg)
+		}
+		Require(opt.id == "" && ValidID(arg), "Invalid game ID or extra argument: " + arg)
+		opt.id = arg
+	}
+	if cmd == "setup" {
+		Require(!opt.core || opt.id == "", "just setup [--core | game]")
+	}
+	if cmd == "check" {
+		Require(opt.id == "", "just check [--api] [--starter]")
+	}
+	if opt.platform != "" {
+		Require(opt.id != "", "Specify a game before -p")
+	}
+	if cmd == "preview" {
+		Require(Target(opt.platform) == WEB && (opt.port == 0 || opt.platform != "wechat"), "Use -p web, web-2d or wechat")
+	}
+	if cmd == "probe" {
+		Require(Has(["macos", "ios", "preset", "wechat"], opt.platform), "Use -p ios, macos, preset or wechat")
+	}
+	if cmd == "bench" {
+		Require(Has(["compare", "web", "web-2d", "wechat"], opt.platform), "Choose a Web benchmark")
+	}
+	if opt.platform == "" {
+		opt.platform = if cmd == "packages" { "all" } else { "windows" }
+	}
+	opt
+}
+
+pub fun Main() -> I64 {
+	let args = os.Args()
+	Require(args.Len() >= 2 && os.Env("LIN_ROOT") != "", "Use just --list")
+	let cmd = args[1]
+	if cmd == "unit" {
+		Run(Compiler(), ["test", "tools/workspace"], "", "")
+		Run("node", ["--test", "tests/workspace.mjs"], "", "")
+		return 0
+	}
+	if cmd == "web-engine" {
+		let dir = "bin/templates/mini_input"
+		Dir(dir)
+		PrepareEngine(dir)
+		return 0
+	}
+	if cmd == "build-empty" || cmd == "build-bare" {
+		EmptyTargets(cmd, os.Env("LIN_ARGS").Trim())
+		return 0
+	}
+	if Has(["build-mac", "measure", "report"], cmd) {
+		Run("node", ["tests/empty_sizes/measure.mjs", cmd], "", "")
+		return 0
+	}
+	let opt = Parse(cmd, os.Env("LIN_ARGS").Split(" "))
+	if cmd == "wechat-targets" {
+		let project = Project(opt.id, "wechat")
+		Run("node", ["tests/platforms/wechat_targets.js", "bin/devtools/wechat/" + project.id], "", "")
+		return 0
+	}
+	if cmd == "list" {
+		for id in Games() {
+			Println(id + "\t" + Field(Json(GamePath(id) + "/game.json"), "title"))
+		}
+		return 0
+	}
+	if cmd == "paths" {
+		ShowPaths(opt.id, opt.platform)
+		return 0
+	}
+	if cmd == "new" {
+		Create(opt.id, GamePath(opt.id))
+		return 0
+	}
+	if cmd == "generate" {
+		Generate("write")
+		return 0
+	}
+	if cmd == "check" {
+		CheckWorkspace()
+		if opt.api {
+			Generate("check")
+		}
+		if opt.starter {
+			CheckStarter()
+		}
+		return 0
+	}
+	if cmd == "setup" {
+		if opt.id != "" {
+			_ = Project(opt.id, "windows")
+		}
+		InstallEngine()
+		CheckWorkspace()
+		Generate("check")
+		return 0
+	}
+	if cmd == "bundle" {
+		if opt.id != "" {
+			_ = GamePath(opt.id)
+		}
+		Run("node", ["tools/bundle/main.mjs", opt.id, opt.platform], "", "")
+		return 0
+	}
+	if cmd == "bench" || cmd == "packages" || cmd == "web-sizes" {
+		let project = Project(opt.id, "windows")
+		if cmd == "bench" {
+			Run("node", ["tests/platforms/web.mjs", "bench", project.id, project.path, opt.platform, opt.repeat.ToString()], "", "")
+		} else {
+			Run("node", ["tests/packages.mjs", cmd, project.id, project.path, opt.platform, opt.feed.ToString()], "", "")
+		}
+		return 0
+	}
+	if cmd == "probe" {
+		let platform = if opt.platform == "preset" { "windows" } else { opt.platform }
+		var probe = Project(opt.id, platform)
+		if opt.platform == "preset" {
+			probe = LoadGame(probe.id, probe.path, probe.output + "/preset_probe", probe.keys, "windows")
+		}
+		Compile(probe)
+		if opt.platform == "wechat" {
+			Clean(probe.root + "/probe")
+			MiniExport(probe, "", probe.root + "/probe", false, true)
+		} else {
+			let project = Materialize(probe, false)
+			if opt.platform == "preset" {
+				ImportProject(project, probe.root + "/import.log")
+				let log = probe.root + "/preset.log"
+				Run(Engine(), ["--headless", "--path", project, "--quit-after", "180", "--", "--smoke"], "", log)
+				let text = Read(log)
+				Require(text.Contains("LIN_HANDLES 0") && text.Contains("_RESULT PASS") && text.Contains("mode=preset") && text.Contains("code=false") && !text.Contains("ERROR:") && !text.Contains("LIN_PATCH") && !text.Contains("CHECK_FAILED"), text)
+				for file in Files(project, []) {
+					Require(!file.EndsWith(".lbc"), file)
+				}
+				Println("PASS native preset")
+			}
+		}
+		return 0
+	}
+	let g = Project(opt.id, opt.platform)
+	if cmd == "fixture-patch" {
+		let name = os.Env("LIN_FIXTURE")
+		Require(ValidID(name.ToLower()) && name.StartsWith("tmp_"), "Invalid test directory")
+		let tmp = g.output + "/" + name
+		var fixture = LoadGame(g.id, tmp + "/sources", tmp + "/out", g.keys, "windows")
+		fixture.editor = g.editor
+		Patch(fixture, Integer(os.Env("LIN_PROFILE")), os.Env("LIN_ONLY_DATA") == "1")
+		return 0
+	}
+	if Has(["services", "live", "updates"], cmd) {
+		WindowsBuild(g)
+		Run("node", ["tests/runtime/suite.mjs", cmd, g.id, g.path, g.root, g.keys, Compiler()], "", "")
+		return 0
+	}
+	if cmd == "export" || cmd == "preview" || cmd == "test" && (opt.packaged || g.target != WINDOWS) {
+		if !opt.skip {
+			ExportGame(g, cmd == "test")
+		}
+		if cmd == "export" { return 0 }
+		if g.platform == "wechat" {
+			if cmd == "test" {
+				Write(g.root + "/page.html", WebPage(g))
+			}
+			Run("node", ["tools/exporters/wechat/exporter.mjs", cmd, g.id, g.root, g.path], "", "")
+		} else if g.target == WEB {
+			Run("node", ["tests/platforms/web.mjs", cmd, g.id, g.path, g.platform, opt.port.ToString()], "", "")
+		} else if g.target.EndsWith("-android") {
+			Run("node", ["tests/platforms/ldplayer.mjs", g.id, g.path, g.root, g.target, opt.index.ToString(), opt.mode], "", "")
+		} else {
+			Packaged(g)
+		}
+		return 0
+	}
+	if cmd == "patch" {
+		Patch(g, opt.version, opt.resources)
+		return 0
+	}
+	if cmd == "build" || cmd == "run" || cmd == "test" && g.target == WINDOWS && !opt.packaged {
+		if !opt.skip {
+			WindowsBuild(g)
+		}
+		if cmd == "run" {
+			let flags = ["--path", g.editor]
+			if opt.watch {
+				flags.Push("--")
+				flags.Push("--watch=" + Absolute(g.root + "/feed"))
+			}
+			Run(Engine(), flags, "", "")
+		}
+		if cmd == "test" {
+			Smoke(g, opt.repeat)
+		}
+		return 0
+	}
+	Require(false, "Unknown task " + cmd)
+	1
+}

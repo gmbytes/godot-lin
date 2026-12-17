@@ -1,0 +1,65 @@
+//! Compare every available backend log with the same local WASM checkpoints.
+import std.fs
+import std.json
+import std.os
+import std.strings
+
+fun Check(ok: Bool, msg: String) {
+	if !ok {
+		Println("FAIL " + msg)
+		os.Exit(1)
+	}
+}
+
+fun Expected() -> List[String] {
+	let waves: List[String] = []
+	let scenarios = json.JsonValue.Parse(fs.ReadText("examples/tower/tests/wasm.json"))
+	match *scenarios {
+		.Arr(rows) => {
+			for row in rows {
+				if row.Get("command").Stringify() != "[51]" { continue }
+				let view = row.Get("view")
+				let fields: List[String] = []
+				for key in ["2", "1", "3", "4", "5", "6"] {
+					fields.Push(view.Get(key).Stringify())
+				}
+				waves.Push("TOWER_WAVE " + String.Join(fields, " "))
+			}
+		}
+		_ => Check(false, "Invalid test data")
+	}
+	Check(waves.Len() == 8, "Expected eight waves")
+	waves
+}
+
+pub fun Main() -> I64 {
+	let expected = Expected()
+	var total = 0
+	for target in ["windows_x86_64", "linux_x86_64", "web_wasm32", "web_2d_wasm32", "wechat_wasm32"] {
+		let folder = "bin/games/tower/" + target
+		for name in ["native_test.log", "packaged.log", "web_test.log"] {
+			let log = folder + "/" + name
+			if !fs.Exists(log) { continue }
+			var wave = 0
+			var runs = 0
+			for raw in fs.ReadText(log).Split("\n") {
+				let line = raw.Trim()
+				if line.StartsWith("TOWER_WAVE ") {
+					Check(wave < expected.Len() && line == expected[wave], log + " " + line)
+					wave += 1
+				}
+				if line.StartsWith("TOWER_RESULT ") {
+					Check(wave == 8 && line.Contains("PASS") && line.Contains("failures=0"), log)
+					runs += 1
+					wave = 0
+				}
+			}
+			Check(wave == 0 && runs > 0, "Incomplete log: " + log)
+			total += runs
+			Println("PASS " + log + " (" + runs.ToString() + " runs)")
+		}
+	}
+	Check(total > 0, "Run just test tower first")
+	Println("PASS " + total.ToString() + " runs with 8 waves each")
+	0
+}

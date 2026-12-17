@@ -1,5 +1,5 @@
 extends Node2D
-## Rendering and input host for the upstream Lin simulation. Target viewport 1440 x 900.
+## Rendering and input host for the local Lin simulation. Target viewport 1440 x 900.
 const Runtime = preload("res://framework/game_bootstrap/runtime.gd")
 const Backend = Runtime.Backend
 const FONT = preload("res://fonts/meadow.ttf")
@@ -79,7 +79,7 @@ func _ready():
         await get_tree().process_frame
         await RenderingServer.frame_post_draw
         var file := "tower_battle.png" if "--battle" in OS.get_cmdline_user_args() else "tower.png"
-        get_tree().quit(get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../../../artifacts/"+file)))
+        get_tree().quit(get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://../../../bin/"+file)))
 
 func box(color: Color, edge := Color.TRANSPARENT, radius := 15) -> StyleBoxFlat:
     var style := StyleBoxFlat.new()

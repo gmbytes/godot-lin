@@ -1,0 +1,53 @@
+import std.fs
+import std.os
+import std.strings
+
+const PLUGIN = "plugins/godot-lin-for-mini-game"
+
+fun CompactArchive() -> String {
+	let archive = EnvOr("LIN_GAME_WEB_TEMPLATE", DEPS + "/templates/compact_2d") + "/godot.zip"
+	Require(fs.Exists(archive), "Supply a prebuilt Godot 4.8 2D template in LIN_GAME_WEB_TEMPLATE (godot.zip)")
+	archive
+}
+
+fun PrepareEngine(dest: String) {
+	let custom = os.Env("LIN_GAME_WEB_TEMPLATE") != "" || fs.Exists(DEPS + "/templates/compact_2d/godot.zip")
+	let zip = if custom { CompactArchive() } else { ExportTemplate("web_nothreads_release.zip") }
+	if !custom {
+		Println("Using the standard Godot template for local testing. Check target device features and size before distribution.")
+	}
+	Run("node", ["tools/exporters/wechat/template.mjs", zip, dest], "", "")
+}
+
+fun MiniExport(g: Game, project: String, dest: String, bare: Bool, probe: Bool) {
+	Require(fs.Exists(PLUGIN + "/lin.toml"), "Missing mini-game plugin. Run just plugin")
+	let exe = "bin/tools/mini.exe"
+	Run(Compiler(), ["build", PLUGIN, "-o", exe], "", "")
+	let input = g.root + "/mini_input"
+	Clean(input)
+	if !bare {
+		Copy(Binary(g), input + "/lin.wasm")
+		Copy(PLATFORMS + "/web/lin_host.js", input + "/lin_host.js")
+	}
+	if probe {
+		Run(exe, ["probe", input, dest], "", "")
+	} else {
+		PrepareEngine(input)
+		Copy(PLATFORMS + "/web/export_presets.cfg", project + "/export_presets.cfg")
+		ImportProject(project, Parent(project) + "/import.log")
+		Run(Engine(), ["--headless", "--path", project, "--export-pack", "Web", Absolute(input + "/godot.zip")], "", Parent(project) + "/export.log")
+		let settings = Read(project + "/project.godot")
+		let width = Integer(settings.Split("viewport_width=")[1].Split("\n")[0].Trim())
+		let height = Integer(settings.Split("viewport_height=")[1].Split("\n")[0].Trim())
+		let orientation = if width >= height { "landscape" } else { "portrait" }
+		let app = if bare { "touristappid" } else { EnvOr("LIN_GAME_WECHAT_APPID", "touristappid") }
+		let args = ["export", input, dest, app, orientation]
+		if bare {
+			args.Push("bare")
+		}
+		Run(exe, args, "", "")
+	}
+	if !bare {
+		Run("node", ["tools/exporters/wechat/exporter.mjs", if probe { "probe" } else { "export" }, g.id, g.root, g.path], "", "")
+	}
+}

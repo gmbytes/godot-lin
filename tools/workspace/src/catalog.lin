@@ -1,0 +1,172 @@
+//! Build the release allowlist in Lin. Use Godot's own RSA implementation to sign it.
+import std.fs
+import std.strings
+import std.hash
+
+fun Groups() -> List[String] {
+	["config", "textures", "audio", "localization"]
+}
+
+fun Describe(src: String, file: String) -> String {
+	let data = Read(src)
+	"\"file\":" + Quote(file) + ",\"sha256\":" + Quote(hash.Sha256Hex(data)) + ",\"size\":" + data.Len().ToString()
+}
+
+fun Resources(g: Game, packages: String) -> String {
+	let dest = packages + "/resources"
+	Clean(dest)
+	let assets: List[String] = []
+	let seen: Set[String] = Set.New()
+	for group in Groups() {
+		let src = g.path + "/resources/" + group
+		Dir(dest + "/" + group)
+		for file in Files(src, []) {
+			if Base(file).StartsWith(".") { continue }
+			let name = group + file.Slice(src.Len(), file.Len())
+			let parts = name.Split(".")
+			Require(parts.Len() == 2 && !seen.Has(parts[0]), "Invalid or duplicate resource: " + file)
+			let ext = parts[1]
+			let ok = if group == "audio" {
+				ext == "wav"
+			} else if group == "textures" {
+				Has(["jpg", "png", "webp"], ext)
+			} else {
+				ext == "json"
+			}
+			let size = Read(file).Len()
+			Require(ok && size > 0 && size <= 16777216 && (ext != "json" || size <= 262144), "Invalid resource: " + name)
+			seen.Add(parts[0])
+			Copy(file, dest + "/" + name)
+			assets.Push(Quote(parts[0]) + ":{" + Describe(dest + "/" + name, name) + "}")
+		}
+	}
+	for profile in g.profiles {
+		Require(seen.Has("config/" + Field(profile, "data")), "Missing config: " + Field(profile, "data"))
+	}
+	"{" + String.Join(assets, ",") + "}"
+}
+
+fun Crypto(g: Game, action: String, folder: String, version: I64) {
+	Require(g.keys.StartsWith("keys/"), "Unexpected key directory")
+	Dir(g.keys)
+	SafePath(g.keys + "/dev_signing_key.pem")
+	SafePath(folder)
+	Run(Engine(), ["--headless", "--path", "tools/release", "--script", "crypto.gd", "--", action, Absolute(g.root), Absolute(folder), Absolute(g.keys), version.ToString()], "", g.root + "/sign.log")
+	let log = Read(g.root + "/sign.log")
+	Require(log.Contains("CRYPTO_OK") && !log.Contains("ERROR:"), log)
+}
+
+fun Sign(g: Game, packages: String, records: List[Record], version: I64) {
+	let mode = if Preset(g) { "preset" } else { "lbc" }
+	var abi = ""
+	if !Preset(g) {
+		let meta = Json(g.root + "/game.linmeta")
+		Require(Field(meta, "target") == g.target, "Lin metadata target mismatch")
+		abi = Field(meta, "abi_hash")
+		Require(abi != "", "Missing ABI hash")
+	}
+	let identity = "\"schema\":2,\"lin\":" + Quote(Version()) + ",\"game\":" + Quote(g.id) + ",\"channel\":\"local\",\"target\":" + Quote(g.target) + ",\"build\":" + Quote(Digest(Binary(g))) + ",\"abi\":" + Quote(abi) + ",\"mode\":" + Quote(mode)
+	let profiles: List[String] = []
+	let patches: List[String] = []
+	let seen: Set[I64] = Set.New()
+	var i = 0
+	for item in g.profiles {
+		let record = records[i]
+		let v = Number(item, "version")
+		let modules: List[String] = []
+		for name in record.modules {
+			modules.Push(Quote(name))
+		}
+		profiles.Push(Quote(v.ToString()) + ":{\"data\":" + Quote("config/" + Field(item, "data")) + ",\"patch\":" + record.patch.ToString() + ",\"modules\":[" + String.Join(modules, ",") + "]}")
+		if record.patch > 0 && !seen.Has(record.patch) {
+			let file = PatchFile(record.patch)
+			let path = packages + "/" + file
+			Require(Read(path).Len() > 0 && Read(path).Len() <= 1048576 && !Preset(g), "Invalid LBC file")
+			patches.Push(Quote(record.patch.ToString()) + ":{\"functions\":" + record.functions.ToString() + "," + Describe(path, file) + "}")
+			seen.Add(record.patch)
+		}
+		i += 1
+	}
+	let raw = "{" + identity + ",\"assets\":" + Resources(g, packages) + ",\"profiles\":{" + String.Join(profiles, ",") + "},\"patches\":{" + String.Join(patches, ",") + "}}"
+	Require(raw.Len() <= 1048576, "Manifest exceeds 1 MiB")
+	Write(packages + "/manifest.json", raw)
+	if version < 0 {
+		Write(g.root + "/identity.json", "{" + identity + "}")
+	}
+	Crypto(g, if version < 0 { "baseline" } else { "release" }, packages, version)
+}
+
+fun ReusePatches(g: Game, packages: String) -> List[Record] {
+	var previous = g.packages
+	let pointer = g.root + "/feed/current.json"
+	if fs.Exists(pointer) {
+		let key = Field(Json(pointer), "release")
+		Require(IsHex(key, 64), "Invalid release pointer")
+		let folder = g.root + "/feed/updates/" + key
+		if fs.Exists(folder + "/manifest.json") && Field(Json(folder + "/manifest.json"), "build") == Digest(Binary(g)) {
+			Require(Digest(folder + "/manifest.json") == key, "Damaged release")
+			previous = folder
+		}
+	}
+	Crypto(g, "verify", previous, -1)
+	let old = Json(previous + "/manifest.json")
+	let profiles = old.Get("profiles")
+	Require(Field(old, "build") == Digest(Binary(g)) && Members(profiles).Len() == g.profiles.Len(), "Baseline or profile mismatch")
+	let records: List[Record] = []
+	Dir(packages + "/hot")
+	for item in g.profiles {
+		let prior = profiles.Get(Number(item, "version").ToString())
+		let id = Number(prior, "patch")
+		Require(id >= 0, "Profile ids changed")
+		let modules: List[String] = []
+		for value in Items(prior.Get("modules")) {
+			modules.Push(Text(value))
+		}
+		let entry = old.Get("patches").Get(id.ToString())
+		if id > 0 {
+			let rel = "/" + PatchFile(id)
+			Require(Digest(previous + rel) == Field(entry, "sha256"), "Damaged patch")
+			Copy(previous + rel, packages + rel)
+		}
+		records.Push(Record{ patch: id; modules: modules; functions: Number(entry, "functions") })
+	}
+	records
+}
+
+fun Patch(g: Game, selected: I64, resourcesOnly: Bool) {
+	Require(!Preset(g) || resourcesOnly, "This platform requires --resources-only or a new export")
+	Require(fs.Exists(g.root + "/fixed.sha256"), "Build the target before patching")
+	let version = if selected < 0 { Number(g.profiles[g.profiles.Len() - 1], "version") } else { selected }
+	var found = false
+	for profile in g.profiles {
+		if Number(profile, "version") == version {
+			found = true
+		}
+	}
+	Require(found, "Unknown update profile")
+	let tmp = Temp(g.root)
+	let packages = tmp + "/packages"
+	let work = tmp + "/source"
+	let versions = Stage(g, tmp)
+	if Preset(g) {
+		_ = BundleRules(work, versions)
+	}
+	Require(FixedDigest(g, work) == Read(g.root + "/fixed.sha256"), "Fixed code or scene changed. Rebuild the fixed package.")
+	let records = if resourcesOnly { ReusePatches(g, packages) } else { CompilePatches(g, work, BuildCompiler(g), versions, packages) }
+	Sign(g, packages, records, version)
+	let key = Digest(packages + "/manifest.json")
+	let updates = g.root + "/feed/updates"
+	Dir(updates)
+	let dest = updates + "/" + key
+	SafePath(dest)
+	if !fs.Exists(dest) {
+		Rename(packages, dest, false)
+	} else {
+		for file in Files(packages, []) {
+			Require(Digest(file) == Digest(dest + file.Slice(packages.Len(), file.Len())), "Damaged cached release " + dest)
+		}
+	}
+	Rename(tmp + "/current.json", g.root + "/feed/current.json", true)
+	RemoveTree(tmp)
+	Println("Release " + key + " version " + version.ToString() + " " + dest)
+}

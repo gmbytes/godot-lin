@@ -1,4 +1,4 @@
-//! Generated from Godot 4.8 Standard by framework/fixed/godot_lin/generator/generate.py.
+//! Generated from Godot 4.8 Standard by just generate.
 
 pub struct Node {
     pub id: I64

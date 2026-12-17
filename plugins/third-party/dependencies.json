@@ -1,0 +1,25 @@
+{
+  "godot": {
+    "version": "4.8-stable",
+    "commit": "6b1d9928daae3867beddb1110a99468b4b09cf34",
+    "windows_url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_win64.exe.zip",
+    "windows_sha512": "77434f7784af1cdec189904028a8ba1fe491c101d95eed480f9fe09d960eb33c06bd1115b03f5ad70a644315973b869296eb1cc9b8be45940b0acce4a0dd9b7a",
+    "windows_sha256": {
+      "Godot_v4.8-stable_win64.exe": "8c7728414c31641c0ce9411dc0e00f2f06915890d7fbf94e63b6592379ee491c",
+      "Godot_v4.8-stable_win64_console.exe": "ed6b4ff9746751385a42427bc2000307002a220d3672a9aed9c0fea44669527e"
+    },
+    "templates_url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz"
+  },
+  "lin": {
+    "version": "0.11.1",
+    "repository": "https://github.com/mogud/lin.git",
+    "commit": "ecce5bf7287e53ac42f95ddbd529290ec494419e",
+    "windows_url": "https://github.com/mogud/lin/releases/download/0.11.1/lin-0.11.1-windows-x86_64.zip",
+    "windows_sha256": "914693eadc460f0f035d3743c9e7adce297d5b3c123acd800d2a06ca9cbcd763",
+    "compiler_sha256": "3bd640a08e476dd77df1cc14242c35033b5f322ab1ccc1cce9bdab74cc7f1bb9"
+  },
+  "noto_sans_sc": {
+    "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
+    "sha256": "a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da"
+  }
+}

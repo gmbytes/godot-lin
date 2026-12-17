@@ -1,0 +1,70 @@
+//! Isolated size comparisons share the real build and export path.
+import std.fs
+import std.strings
+
+const EMPTY_ID = "empty_probe"
+const EMPTY_DIR = "bin/empty_sizes/authored/empty_probe"
+
+fun EmptyProject() {
+	Require(!fs.Exists(GamePath(EMPTY_ID)), "Reserved size probe conflicts with a real game")
+	SafePath(EMPTY_DIR)
+	let out = "bin/games/" + EMPTY_ID
+	Require(fs.Exists(EMPTY_DIR + "/.lin_generated") || !fs.Exists(out) && !fs.Exists(EMPTY_DIR), "Unmanaged empty probe")
+	if fs.Exists(EMPTY_DIR) {
+		RemoveTree(EMPTY_DIR)
+	}
+	Write(EMPTY_DIR + "/.lin_generated", "Size test fixture\n")
+	Write(EMPTY_DIR + "/game.json", "{\"product\":\"empty_probe\",\"title\":\"empty_probe\",\"android_id\":\"org.godotengine.lin.empty_probe\",\"profiles\":[{\"version\":0,\"data\":\"base\"}]}")
+	for group in Groups() {
+		Dir(EMPTY_DIR + "/resources/" + group)
+	}
+	for name in ModuleNames() {
+		Dir(EMPTY_DIR + "/hot/" + name)
+	}
+	Write(EMPTY_DIR + "/resources/config/base.json", "{\"base\":true}")
+	Write(EMPTY_DIR + "/fixed/game_rules_base/game_logic.lin", "pub fun InitialValue() -> I64 { 0 }\n")
+	Write(EMPTY_DIR + "/fixed/game_state/state.lin", "struct Game { value: I64 = 0 }\n")
+	Copy("tests/empty_sizes/fixture/main.lin", EMPTY_DIR + "/fixed/game_bootstrap/main.lin")
+	let editor = EMPTY_DIR + "/godot"
+	Write(editor + "/project.godot", Read(STARTER + "/godot/project.godot").Replace("@ID@", EMPTY_ID))
+	for file in ["main.gd", "main.tscn"] {
+		Copy("tests/empty_sizes/fixture/" + file, editor + "/" + file)
+	}
+}
+
+fun EmptyTargets(cmd: String, target: String) {
+	let bare = cmd == "build-bare"
+	let all = ["windows", "linux", "android", "android-arm64", "web", "web-2d", "wechat"]
+	if !bare {
+		all.Push("macos")
+		all.Push("ios")
+	}
+	Require(target == "" || Has(all, target), "Expected one of " + String.Join(all, ", "))
+	EmptyProject()
+	for platform in all {
+		if target != "" && platform != target { continue }
+		let g = LoadGame(EMPTY_ID, EMPTY_DIR, "bin/games/" + EMPTY_ID, "keys/tests/" + EMPTY_ID, platform)
+		if bare {
+			let project = g.root + "/bare/project"
+			let dest = g.root + "/bare/fixed"
+			Clean(project)
+			Clean(dest)
+			Copy(g.editor + "/project.godot", project + "/project.godot")
+			Write(project + "/main.tscn", "[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node\"]\n")
+			ExportProject(g, project, dest, false, true)
+		} else if platform == "macos" || platform == "ios" {
+			Compile(g)
+			_ = Materialize(g, false)
+		} else {
+			ExportGame(g, false)
+			if platform == "windows" || platform == "linux" {
+				Packaged(g)
+			} else if platform == "wechat" {
+				Write(g.root + "/page.html", WebPage(g))
+				Run("node", ["tools/exporters/wechat/exporter.mjs", "test", g.id, g.root, g.path], "", "")
+			} else if g.target == WEB {
+				Run("node", ["tests/platforms/web.mjs", "test", g.id, g.path, platform, "0"], "", "")
+			}
+		}
+	}
+}

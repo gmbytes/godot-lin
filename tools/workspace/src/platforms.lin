@@ -1,0 +1,210 @@
+import std.os
+import std.fs
+import std.strings
+
+// Byte ranges are from the pinned official export_templates.tpz. Check the expanded
+// contents even on a cache hit, and never accept a server returning the whole TPZ.
+fun ExportTemplate(name: String) -> String {
+	let entry = match name {
+		"windows_release_x86_64.exe" => "1313683665 37350836 582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb"
+		"linux_release.x86_64" => "818517690 30271306 b82e14a8372e07ac58abf333459175bbe2c156e2c66258390dcc7adb4900a535"
+		"android_release.apk" => "120123576 102062471 6318a9e7dc145a42da13f5223402efc3012dac2bafab33844ffcf4b876e34e48"
+		"web_nothreads_release.zip" => "1123487494 9688851 db4f4b1b66353f7e33e0f190dc2e608e50970a1995e8ad9628e8d2852e57105a"
+		_ => ""
+	}
+	Require(entry != "", name)
+	let parts = entry.Split(" ")
+	let start = Integer(parts[0])
+	let size = Integer(parts[1])
+	let dest = DEPS + "/templates/" + name
+	SafePath(dest)
+	if !fs.Exists(dest) {
+		let tmp = Temp(DEPS + "/templates")
+		let path = tmp + "/entry"
+		Run("curl.exe", ["-fsSL", "--retry", "2", "--max-filesize", (size + 600).ToString(), "-r", parts[0] + "-" + (start + size + 511).ToString(), "-o", path, Field(Spec("godot"), "templates_url")], "", "")
+		let unpack = "$ErrorActionPreference='Stop'; $s=[IO.File]::OpenRead('" + path + "'); $r=[IO.BinaryReader]::new($s); if($r.ReadUInt32() -ne 67324752){throw 'Invalid ZIP'}; $s.Position=26; $s.Position=30+$r.ReadUInt16()+$r.ReadUInt16(); $d=[IO.Compression.DeflateStream]::new($s,[IO.Compression.CompressionMode]::Decompress); $out=[IO.File]::Create('" + tmp + "/out'); try{$d.CopyTo($out)} finally{$out.Dispose();$d.Dispose();$s.Dispose()}"
+		Run("powershell.exe", ["-NoProfile", "-Command", unpack], "", "")
+		Checksum(tmp + "/out", parts[2])
+		Rename(tmp + "/out", dest, false)
+		RemoveTree(tmp)
+	} else {
+		Checksum(dest, parts[2])
+	}
+	dest
+}
+
+fun Desktop(g: Game, project: String, dest: String, bare: Bool) {
+	let win = g.target == WINDOWS
+	let tpl = ExportTemplate(if win { "windows_release_x86_64.exe" } else { "linux_release.x86_64" })
+	let preset = if win { "Windows Desktop" } else { "Linux" }
+	let cfg = Read(PLATFORMS + "/desktop/export_presets.cfg").Replace("@NAME@", preset).Replace("@TEMPLATE@", Absolute(tpl))
+	Write(project + "/export_presets.cfg", cfg)
+	ImportProject(project, Parent(project) + "/import.log")
+	let exe = dest + "/" + g.id + if win { ".exe" } else { ".x86_64" }
+	Run(Engine(), ["--headless", "--path", project, "--export-release", preset, Absolute(exe)], "", Parent(project) + "/export.log")
+	Require(fs.Exists(exe) && fs.Exists(dest + "/" + g.id + ".pck"), "Incomplete desktop export")
+	Require(fs.Exists(dest + "/" + Base(Binary(g))) != bare, "Unexpected desktop libraries")
+	if !win {
+		Require(!fs.Exists(dest + "/game.dll"), "Windows DLL in Linux package")
+	}
+	Println(Absolute(exe))
+}
+
+fun EnvOr(key: String, fallback: String) -> String {
+	let value = os.Env(key)
+	if value == "" {
+		fallback
+	} else {
+		value.Replace("\\", "/")
+	}
+}
+
+fun Android(g: Game, project: String, dest: String, smoke: Bool, bare: Bool) {
+	let java = EnvOr("LIN_GAME_JAVA", "C:/Program Files/JetBrains/JetBrains Rider 2025.2.0.1/jbr")
+	let sdk = EnvOr("LIN_GAME_SDK", Absolute(DEPS + "/toolchains/android_sdk"))
+	let tools = sdk + "/build-tools/" + EnvOr("LIN_GAME_BUILD_TOOLS", "36.1.0")
+	let folder = DEPS + "/toolchains/android_editor"
+	let editor = folder + "/godot.exe"
+	if !fs.Exists(editor) {
+		Copy(Engine().Replace("_console", ""), editor)
+	}
+	Write(folder + "/_sc_", "")
+	Write(folder + "/editor_data/editor_settings-4.8.tres", """
+		[gd_resource type="EditorSettings" format=3]
+
+		[resource]
+		export/android/android_sdk_path =
+		""" + " " + Quote(sdk) + "\nexport/android/java_sdk_path = " + Quote(java) + "\n")
+	let settings = project + "/project.godot"
+	Write(settings, Read(settings).Replace("rendering_method.mobile=\"gl_compatibility\"", "rendering_method.mobile=\"mobile\""))
+	let flag = project + "/tests/auto.txt"
+	if smoke {
+		Write(flag, "smoke")
+	} else if fs.Exists(flag) {
+		Require(fs.Remove(flag), flag)
+	}
+	let arm = g.platform == "android-arm64"
+	let abi = if arm { "arm64-v8a" } else { "x86_64" }
+	let spec = Json(g.path + "/game.json")
+	let tpl = ExportTemplate("android_release.apk")
+	var cfg = Read(PLATFORMS + "/android/export_presets.cfg").Replace("@TEMPLATE@", Absolute(tpl))
+	cfg = cfg.Replace("@ARM@", arm.ToString()).Replace("@X64@", (!arm).ToString())
+	cfg = cfg.Replace("@PACKAGE@", Field(spec, "android_id") + if smoke { ".smoke" } else { "" })
+	cfg = cfg.Replace("@TITLE@", Field(spec, "title") + if smoke { " Test" } else { "" })
+	if spec.Get("internet").Stringify() == "true" {
+		cfg = cfg.Replace("permissions/internet=false", "permissions/internet=true")
+	}
+	Write(project + "/export_presets.cfg", cfg)
+	let apk = Parent(project) + "/unsigned.apk"
+	let final = dest + "/" + g.id + "_" + abi.Replace("-", "_") + if smoke { "_smoke.apk" } else { ".apk" }
+	Run(editor, ["--headless", "--path", project, "--export-release", "Android", Absolute(apk)], "", Parent(project) + "/export.log")
+	let ks = "keys/local-test.keystore"
+	Dir(Parent(ks))
+	SafePath(ks)
+	if !fs.Exists(ks) {
+		Run(java + "/bin/keytool.exe", ["-genkeypair", "-keyalg", "RSA", "-keysize", "2048", "-keystore", ks, "-alias", "local-test", "-dname", "CN=Lin Framework Local Test", "-keypass", "android", "-storepass", "android", "-validity", "10000"], "", "")
+	}
+	let signer = tools + "/lib/apksigner.jar"
+	Run(java + "/bin/java.exe", ["-jar", signer, "sign", "--ks", ks, "--ks-pass", "pass:android", "--out", final, apk], "", "")
+	Run(java + "/bin/java.exe", ["-jar", signer, "verify", final], "", "")
+	let log = Parent(project) + "/apk_files.txt"
+	Run("tar.exe", ["-tf", final], "", log)
+	Require(!Read(log).Contains(".dll") && Read(log).Contains("lib/" + abi + "/libgame.so") != bare, "Unexpected APK libraries")
+	Println(Absolute(final))
+}
+
+fun WebPage(g: Game) -> String {
+	let settings = Read(g.editor + "/project.godot")
+	let width = settings.Split("window/size/viewport_width=")[1].Split("\n")[0].Trim()
+	let height = settings.Split("window/size/viewport_height=")[1].Split("\n")[0].Trim()
+	let w = Integer(width) as F64
+	let h = Integer(height) as F64
+	Require(w > 0.0 && h > 0.0, "Invalid viewport")
+	let title = Field(Json(g.path + "/game.json"), "title").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
+	let page = Read(PLATFORMS + "/web/index.html").Replace("@TITLE@", title).Replace("@WIDTH@", width).Replace("@HEIGHT@", height)
+	page.Replace("@RATIO_W@", (100.0 * w / h).ToString()).Replace("@RATIO_H@", (100.0 * h / w).ToString())
+}
+
+fun Compact(project: String) {
+	let file = project + "/project.godot"
+	let key = "shader_compiler/shader_cache/enabled"
+	let lines: List[String] = []
+	var found = false
+	for line in Read(file).Replace("\r", "").Split("\n") {
+		if line.StartsWith(key + "=") || line.StartsWith(key + ".web=") { continue }
+		lines.Push(line)
+		if line == "[rendering]" {
+			lines.Push(key + "=false")
+			found = true
+		}
+	}
+	if !found {
+		lines.Push("[rendering]\n" + key + "=false")
+	}
+	Write(file, String.Join(lines, "\n"))
+}
+
+fun WebExport(g: Game, project: String, dest: String, bare: Bool) {
+	let compact = g.platform != "web"
+	if compact {
+		Compact(project)
+	}
+	if g.platform == "wechat" {
+		MiniExport(g, project, dest, bare, false)
+		return
+	}
+	let zip = if compact { CompactArchive() } else { ExportTemplate("web_nothreads_release.zip") }
+	Run("tar.exe", ["-xf", zip, "-C", dest, "*.wasm", "*.js"], "", "")
+	var page = WebPage(g)
+	if bare {
+		page = page.Replace("<script src=\"lin_host.js\"></script>\n", "").Replace(",loadLin()", "")
+		page = page.Slice(0, page.IndexOf("const decoder =")) + page.Slice(page.IndexOf("await Promise.all("), page.Len())
+		Require(!page.Contains("lin.wasm") && !page.Contains("loadLin"), "Unexpected bare host")
+	} else {
+		Copy(Binary(g), dest + "/lin.wasm")
+		Copy(PLATFORMS + "/web/lin_host.js", dest + "/lin_host.js")
+	}
+	Write(dest + "/index.html", page)
+	Copy(PLATFORMS + "/web/export_presets.cfg", project + "/export_presets.cfg")
+	ImportProject(project, Parent(project) + "/import.log")
+	Run(Engine(), ["--headless", "--path", project, "--export-pack", "Web", Absolute(dest + "/game.pck")], "", Parent(project) + "/export.log")
+	Println(Absolute(dest))
+}
+
+fun ExportProject(g: Game, project: String, dest: String, test: Bool, bare: Bool) {
+	if g.target == WEB {
+		WebExport(g, project, dest, bare)
+	} else if g.target.EndsWith("-android") {
+		Android(g, project, dest, false, bare)
+		if test {
+			Android(g, project, dest, true, bare)
+		}
+	} else {
+		Desktop(g, project, dest, bare)
+	}
+}
+
+fun ExportGame(g: Game, test: Bool) {
+	Require(!g.target.EndsWith("-ios") && !g.target.EndsWith("-macos"), "Use just probe for Apple targets")
+	Compile(g)
+	let project = Materialize(g, false)
+	let dest = g.packages + "/fixed"
+	Clean(dest)
+	ExportProject(g, project, dest, test, false)
+}
+
+fun Packaged(g: Game) {
+	let folder = g.packages + "/fixed"
+	let log = g.root + "/packaged.log"
+	if g.target == WINDOWS {
+		Run(folder + "/" + g.id + ".exe", ["--headless", "--log-file", Absolute(log), "--quit-after", "120", "--", "--smoke"], "", "")
+	} else {
+		Run("wsl.exe", ["-d", EnvOr("LIN_GAME_WSL", "Ubuntu-24.04"), "--exec", "./" + g.id + ".x86_64", "--headless", "--quit-after", "120", "--", "--smoke"], folder, log)
+	}
+	let text = Read(log)
+	Require(text.Contains("LIN_GAME_READY game=" + g.id + " target=" + g.target + " mode=lbc") && text.Contains("_RESULT PASS") && text.Contains("code=true"), text)
+	for bad in ["ERROR:", "CHECK_FAILED", "WARNING:", "_RESULT FAIL"] {
+		Require(!text.Contains(bad), text)
+	}
+	Println("PASS " + folder)
+}

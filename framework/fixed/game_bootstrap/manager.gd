@@ -26,7 +26,7 @@ func configure(backend:Backend, temporary:=false, validator:=Callable()) -> bool
     _validate=validator
     var descriptor:Variant = JSON.parse_string(FileAccess.get_file_as_string(DIR+"identity.json"))
     if not descriptor is Dictionary or not str(descriptor.get("game","")).is_valid_identifier(): return false
-    if descriptor.get("lin")!="0.11.0": return false
+    if descriptor.get("lin")!="0.11.1": return false
     identity=descriptor
     var target:="wasm32-none"
     var fingerprint:String

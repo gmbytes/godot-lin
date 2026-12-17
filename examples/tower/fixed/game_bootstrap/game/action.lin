@@ -1,0 +1,169 @@
+import src.field
+
+fun Spawn(b: ^Battle) {
+	if b.remaining == 0 { return }
+	if b.delay > 0 {
+		b.delay -= 1
+		return
+	}
+	b.serial += 1
+	b.remaining -= 1
+	b.delay = 48 - b.wave * 3
+	var kind = SLIME
+	if b.remaining == 0 && b.wave % 4 == 0 {
+		kind = 3
+	} else if b.wave >= 3 && b.serial % 4 == 0 {
+		kind = 2
+	} else if b.wave >= 2 && b.serial % 3 == 0 {
+		kind = 1
+	}
+	let weights = [10, 7, 16, 48]
+	let hp = (29 + 5 * b.wave * b.wave) * weights[kind] / 10
+	b.mobs.Push(box Mob{
+		id: b.serial
+		kind: kind
+		hp: hp
+		maxHp: hp
+		pos: field.At(b.lane, 0)
+	})
+}
+
+fun Hit(b: ^Battle, target: ^Mob, damage: I64, kind: I64) {
+	if target.hp <= 0 { return }
+	target.hp -= damage
+	target.flash = 6
+	b.lastHit = damage
+	if kind == 1 {
+		target.slow = 68
+	}
+	b.fx.Push(box Effect{ pos: target.pos; amount: damage; kind: kind })
+	if target.hp <= 0 {
+		b.kills += 1
+		b.lastPay = Payout(target.kind)
+		b.coins += b.lastPay
+		b.fx.Push(box Effect{ pos: target.pos; amount: b.lastPay; kind: 4 })
+	}
+}
+
+pub fun Starfall(b: ^Battle) -> Bool {
+	if b.state != RUNNING || b.mobs.Len() == 0 || b.skill != 0 { return false }
+	b.skill = 600
+	for mob in b.mobs {
+		Hit(b, mob, 32 + 10 * b.wave, 3)
+	}
+	true
+}
+
+fun Fire(b: ^Battle) {
+	let reloads = [24, 38, 54]
+	for slot in 0..field.PLOTS {
+		let guard = b.guards[slot]
+		if guard.rank == 0 { continue }
+		if guard.pop > 0 {
+			guard.pop -= 1
+		}
+		if guard.reload > 0 {
+			guard.reload -= 1
+			continue
+		}
+		let origin = field.Plot(slot)
+		var best = -1
+		var farthest = -1
+		for index in 0..b.mobs.Len() {
+			let mob = b.mobs[index]
+			if mob.hp > 0 && mob.distance > farthest && field.Near(origin, mob.pos, Radius(guard.kind, guard.rank)) {
+				best = index
+				farthest = mob.distance
+			}
+		}
+		if best < 0 { continue }
+		let target = b.mobs[best]
+		guard.face = if target.pos.x > origin.x { 1.0 } else { -1.0 }
+		guard.reload = reloads[guard.kind] - guard.rank
+		guard.pop = 10
+		// Capture damage when firing. A rule switch cannot alter a shot mid-flight.
+		b.shots.Push(box Shot{
+			kind: guard.kind
+			from: origin
+			target: target
+			duration: 10 + 2 * guard.kind
+			damage: Power(guard.kind, guard.rank)
+		})
+	}
+}
+
+fun ResolveShots(b: ^Battle) {
+	let pending: List[^Shot] = []
+	for shot in b.shots {
+		if shot.target.hp <= 0 { continue }
+		shot.age += 1
+		if shot.age < shot.duration {
+			pending.Push(shot)
+			continue
+		}
+		Hit(b, shot.target, shot.damage, shot.kind)
+		if shot.kind == 2 {
+			for other in b.mobs {
+				if other.id != shot.target.id && field.Near(other.pos, shot.target.pos, 98) {
+					Hit(b, other, shot.damage / 2, 2)
+				}
+			}
+		}
+	}
+	b.shots = pending
+}
+
+pub fun Step(b: ^Battle) {
+	if b.state != RUNNING { return }
+	b.tick += 1
+	if b.skill > 0 {
+		b.skill -= 1
+	}
+	let effects: List[^Effect] = []
+	for effect in b.fx {
+		effect.age += 1
+		if effect.age < effect.duration {
+			effects.Push(effect)
+		}
+	}
+	b.fx = effects
+	Spawn(b)
+	ResolveShots(b)
+	let active: List[^Mob] = []
+	let speeds = [8, 13, 7, 6]
+	for mob in b.mobs {
+		if mob.hp <= 0 { continue }
+		if mob.flash > 0 {
+			mob.flash -= 1
+		}
+		let stride = speeds[mob.kind]
+		mob.distance += if mob.slow > 0 { stride * 3 / 5 } else { stride }
+		if mob.slow > 0 {
+			mob.slow -= 1
+		}
+		mob.pos = field.At(b.lane, mob.distance)
+		if mob.distance >= b.lane.length {
+			let loss = if mob.kind == 3 { 5 } else { 1 }
+			b.leaks += 1
+			b.life -= loss
+			mob.hp = 0
+			b.fx.Push(box Effect{ pos: mob.pos; kind: 5; amount: loss })
+		} else {
+			active.Push(mob)
+		}
+	}
+	b.mobs = active
+	if b.life <= 0 {
+		b.life = 0
+		b.state = 3
+		return
+	}
+	if b.remaining == 0 && active.Len() == 0 {
+		b.coins += 20 + 4 * b.wave
+		b.shots.Clear()
+		b.fx.Clear()
+		b.state = if b.wave == WAVES { WON } else { READY }
+		return
+	}
+	Fire(b)
+}
