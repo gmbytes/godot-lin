@@ -199,7 +199,8 @@ fun Packaged(g: Game) {
 	if g.target == WINDOWS {
 		Run(folder + "/" + g.id + ".exe", ["--headless", "--log-file", Absolute(log), "--quit-after", "120", "--", "--smoke"], "", "")
 	} else {
-		Run("wsl.exe", ["-d", EnvOr("LIN_GAME_WSL", "Ubuntu-24.04"), "--exec", "./" + g.id + ".x86_64", "--headless", "--quit-after", "120", "--", "--smoke"], folder, log)
+		let distro = EnvOr("LIN_GAME_WSL", "Ubuntu-24.04")
+		RunProcess("./" + g.id + ".x86_64", ["--headless", "--quit-after", "120", "--", "--smoke"], folder, log, distro)
 	}
 	let text = Read(log)
 	Require(text.Contains("LIN_GAME_READY game=" + g.id + " target=" + g.target + " mode=lbc") && text.Contains("_RESULT PASS") && text.Contains("code=true"), text)

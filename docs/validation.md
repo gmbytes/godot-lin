@@ -57,6 +57,7 @@ just test tower -p web-2d
 just bench tower -p compare --repeat 5
 just web-sizes tower
 just test tower -p linux
+just build-empty linux
 just test tower -p android --index 0
 just test tower -p android-arm64 --index 0
 just probe tower -p ios
@@ -65,7 +66,7 @@ just probe tower -p macos
 
 | 目标 | 额外环境 |
 |---|---|
-| Linux | 使用 WSL 运行产物，`LIN_GAME_WSL` 默认 `Ubuntu-24.04` |
+| Linux | 使用 WSL 运行产物，默认发行版为 `Ubuntu-24.04`。用 `wsl.exe -l -q` 查看已安装的名称，按需设置 `$env:LIN_GAME_WSL = 'Debian'`。名称可含英文字母、数字、点、下划线和连字符，不能以连字符开头。 |
 | Android | `LIN_GAME_JAVA` 指向 JDK，`LIN_GAME_SDK` 指向 SDK，`LIN_GAME_BUILD_TOOLS` 默认 36.1.0。测试需用 `LDPLAYER_HOME` 指定雷电的专用实例所在目录。会安装并操作测试包，可选 `--mode smoke` 或 `--mode play`。 |
 | Apple | `LIN_GAME_LLVM` 指向 llvm-ar、llvm-nm、llvm-objdump，`LIN_GAME_LLD` 指向支持 Darwin 的链接器。只做交叉链接探测，无 Xcode 导出和真机验证。 |
 

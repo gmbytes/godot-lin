@@ -248,30 +248,52 @@ fun Arg(s: String) -> String {
 	"\"" + s + "\""
 }
 
-fun Exec(program: String, args: List[String], cwd: String, log: String) -> I64 {
-	var cmd = "setlocal DisableDelayedExpansion && "
-	if cwd != "" {
-		cmd += "cd /d " + Arg(cwd) + " && "
+fun ValidWslDistro(name: String) -> Bool {
+	if name == "" || name.StartsWith("-") { return false }
+	for i in 0..name.Len() {
+		let c = name.ByteAt(i)
+		if !c.IsAsciiAlnum() && c != b'.' && c != b'_' && c != b'-' { return false }
+	}
+	true
+}
+
+fun CommandLine(program: String, args: List[String], distro: String) -> String {
+	var cmd = ""
+	if distro != "" {
+		// WSL parses the raw prefix before --exec. Quotes there become part of the tokens.
+		Require(ValidWslDistro(distro), "Invalid LIN_GAME_WSL: use letters, digits, dots, underscores or hyphens, without a leading hyphen")
+		// Keep WSL diagnostics and the game's output in the same encoding.
+		cmd = "set \"WSL_UTF8=1\" && wsl.exe -d " + distro + " --exec "
 	}
 	cmd += Arg(program)
 	for arg in args {
 		cmd += " " + Arg(arg)
 	}
+	cmd
+}
+
+fun RunProcess(program: String, args: List[String], cwd: String, log: String, distro: String) {
+	var cmd = "setlocal DisableDelayedExpansion && "
+	if cwd != "" {
+		cmd += "cd /d " + Arg(cwd) + " && "
+	}
+	let command = CommandLine(program, args, distro)
+	cmd += command
 	if log != "" {
 		Dir(Parent(log))
 		CheckLink(log)
 		cmd += " > " + Arg(Absolute(log)) + " 2>&1"
 	}
-	os.RunCmd(cmd)
-}
-
-fun Run(program: String, args: List[String], cwd: String, log: String) {
-	let status = Exec(program, args, cwd, log)
+	let status = os.RunCmd(cmd)
 	if status != 0 {
 		if log != "" && fs.Exists(log) {
 			Println(Read(log))
 		}
-		Println("Failed: " + program + " " + String.Join(args, " "))
+		Println("Failed: " + command)
 		os.Exit(status)
 	}
+}
+
+fun Run(program: String, args: List[String], cwd: String, log: String) {
+	RunProcess(program, args, cwd, log, "")
 }

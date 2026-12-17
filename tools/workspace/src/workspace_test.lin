@@ -13,6 +13,22 @@ fun TestGameNames(t: ^testing.Test) {
 }
 
 @Test
+fun TestWslCommandLine(t: ^testing.Test) {
+	let args = ["--headless", "--", "--smoke", "two words & more"]
+	let command = "\"./demo.x86_64\" \"--headless\" \"--\" \"--smoke\" \"two words & more\""
+	t.Equal(CommandLine("./demo.x86_64", args, "Ubuntu-24.04"), "set \"WSL_UTF8=1\" && wsl.exe -d Ubuntu-24.04 --exec " + command)
+	t.Equal(CommandLine("./demo.x86_64", args, "Dev_2"), "set \"WSL_UTF8=1\" && wsl.exe -d Dev_2 --exec " + command)
+	t.Equal(CommandLine("C:/Game Tools/godot.exe", ["--headless"], ""), "\"C:/Game Tools/godot.exe\" \"--headless\"")
+}
+
+@Test
+fun TestWslDistro(t: ^testing.Test) {
+	for name in ["", "--help", "Ubuntu --exec", "a&b", "a|b", "a>b", "a^b", "a\"b", "%TEMP%", "a\nb"] {
+		t.Assert(!ValidWslDistro(name), "Invalid WSL distribution: " + name)
+	}
+}
+
+@Test
 fun TestTargetLayout(t: ^testing.Test) {
 	t.Equal(OutputName("windows"), "windows_x86_64")
 	t.Equal(OutputName("android-arm64"), "android_aarch64")
