@@ -1,0 +1,123 @@
+// Verify a standalone copy of an existing game. No scaffolding, no remote publishing.
+import fs from 'node:fs'
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import {spawnSync} from 'node:child_process'
+import {readZip} from '../../tools/shared/archive.mjs'
+import {kit,standalone} from '../../tools/sdk/export.mjs'
+import {root,temporary,write,inside,spec,digest,files,json,read,sha} from '../../tools/shared/host.mjs'
+import {paths,generated} from '../../tools/editor/preview.mjs'
+
+const [id,...opts]=(process.env.LIN_ARGS||'').trim().split(/\s+/)
+assert(opts.length===0 || opts.length===1 && opts[0]==='--wechat','just test-sdk <game> [--wechat]')
+const game=paths(id)
+const tmp=temporary('bin/cache','sdk_')
+const dir=tmp.dir+'/repo'
+const run=(args,match)=>{
+    const child=spawnSync('just',args,{cwd:dir,windowsHide:true,encoding:'utf8',timeout:240000,
+        env:{...process.env,LIN_RELEASE_CHANNEL:'local',LIN_GAME_WECHAT_APPID:'touristappid',LIN_GAME_WEB_TEMPLATE:'bin/deps/templates/lin_compact_2d',APPDATA:dir+'/bin/appdata'}})
+    if(child.error) throw child.error
+    const log=child.stdout+child.stderr
+    if(match) {
+        assert.notEqual(child.status,0,args.join(' '))
+        assert.match(log,match)
+    } else assert.equal(child.status,0,log)
+    console.log((match?'REJECT ':'PASS ')+args.join(' '))
+    return log
+}
+const hashGame=base=>new Map([...files(base,generated)].map(([file,name])=>[file,digest(name)]))
+const before=hashGame(game)
+try {
+    const {lock,archive}=kit(tmp.dir,'0.0.1')
+    const bundle=standalone(id,tmp.dir,lock,archive)
+    for(const [name,entry] of readZip(bundle)) {
+        assert(!/^(bin|keys|data|examples|framework|tools|plugins)\//.test(name))
+        write(inside(dir,dir+'/'+name),entry.read())
+    }
+    fs.mkdirSync(dir+'/bin/deps/downloads',{recursive:true})
+    for(const tool of [spec.lin,spec.godot]) {
+        const file='/bin/deps/downloads/'+path.basename(tool.windows_url)
+        if(fs.existsSync(root+file)) fs.copyFileSync(root+file,dir+file)
+    }
+    const src=dir+'/games/'+id
+    const old=hashGame(src)
+    const vendor=dir+'/vendor'
+    const active=()=>json(dir+'/framework.lock.json').version
+    run(['setup','--core'])
+    assert.equal(digest(dir+'/framework/license.txt'),digest('LICENSE'))
+    run(['lin','version'])
+    run(['check'])
+    run(['validate'])
+    run(['index',id])
+    run(['editor'])
+    if(fs.existsSync(src+'/tests/editor.json')) run(['test-editor'])
+    run(['test'])
+    assert(!fs.existsSync(dir+'/examples'))
+    run(['test-layout'])
+    if(fs.existsSync(src+'/tests/layout.json')) run(['test-layout',id])
+    if(fs.existsSync(src+'/tests/replay.json')) run(['replay'])
+    if(opts.includes('--wechat')) {
+        // Do not touch the developer's imported project, AppID or QA state.
+        const engine='bin/deps/templates/lin_compact_2d'
+        const local=process.env.LIN_GAME_WEB_TEMPLATE || engine
+        fs.mkdirSync(dir+'/'+engine,{recursive:true})
+        for (const name of ['engine.json','godot.zip','godot_copyright.txt'])
+            fs.copyFileSync(local+'/'+name,dir+'/'+engine+'/'+name)
+        // The exporter always decompresses and checks a cached WASM payload.
+        // Reuse only the content-addressed compressed bytes, never IDE state.
+        const wasm=readZip(dir+'/'+engine+'/godot.zip').get('godot.wasm').read()
+        const file='bin/cache/godot-'+sha(wasm)+'.wasm.br'
+        if (fs.existsSync(file)) write(dir+'/'+file,fs.readFileSync(file))
+        run(['device','-p','wechat'])
+        const sim=run(['wechat-targets','--simulate'])
+        assert.match(sim,/PASS WeChat QA simulation: 4 boots/)
+        console.log('PASS isolated WeChat QA simulation and backup recovery')
+    }
+    // Upgrade a real shared page along with a service. The game-owned theme and
+    // text controller must survive both switches, and the old scene returns on rollback.
+    const page='ui/pages/settings/settings.tscn'
+    const shared='framework/fixed/'+page, generatedPage=src+'/godot/framework/'+page
+    const hasSettings=json(src+'/game.json').features?.includes('settings')
+    const originalPage=read(dir+'/'+shared)
+    const updatedPage=originalPage.replace('text = "Settings"','text = "Settings (updated)"')
+    assert.notEqual(originalPage,updatedPage)
+    if(hasSettings) assert.equal(read(generatedPage),originalPage)
+    kit(vendor,'0.0.2',all=>{
+        all.find(([name])=>name===shared)[1]=Buffer.from(updatedPage)
+        all.push(['framework/fixed/game_services/diagnostics/upgrade_probe.lin',Buffer.from('@file:NoGC\npub fun SdkUpgradeProbe() -> I32 { 2 }\n')])
+    })
+    const report=run(['upgrade-framework','0.0.2'])
+    assert(report.includes('upgrade_probe.lin') && report.includes(shared))
+    assert.equal(active(),'0.0.1')
+    const changed=dir+'/framework/fixed/features.json'
+    const original=read(changed)
+    write(changed,original+'\n')
+    run(['upgrade-framework','0.0.2','--apply'],/Local SDK modification/)
+    assert.equal(read(changed),original+'\n')
+    write(changed,original)
+    run(['upgrade-framework','0.0.2','--apply'])
+    assert.equal(active(),'0.0.2')
+    assert(fs.existsSync(dir+'/framework/fixed/game_services/diagnostics/upgrade_probe.lin'))
+    if(hasSettings) {
+        run(['test'])
+        assert.equal(read(generatedPage),updatedPage)
+        assert.deepEqual(hashGame(src),old)
+    }
+    kit(vendor,'0.0.3',all=>all.push(['framework/fixed/ui/invalid.lin',Buffer.from('import src.gameplay\n')]))
+    run(['upgrade-framework','0.0.3','--apply'],/needs @file:NoGC|depends on game/)
+    assert.equal(active(),'0.0.2')
+    const bad=vendor+'/framework-0.0.3.zip'
+    fs.appendFileSync(bad,'tamper')
+    run(['upgrade-framework','0.0.3'],/modified SDK archive/)
+    run(['rollback-framework','--apply'])
+    assert.equal(active(),'0.0.1')
+    assert(!fs.existsSync(dir+'/framework/fixed/game_services/diagnostics/upgrade_probe.lin'))
+    if(hasSettings) {
+        run(['test'])
+        assert.equal(read(generatedPage),originalPage)
+        console.log('PASS shared settings scene propagated on rebuild and restored on rollback')
+    }
+    assert.deepEqual(hashGame(src),old)
+    assert.deepEqual(hashGame(game),before)
+    console.log('PASS isolated Windows restore, build, guarded upgrade and rollback. Authored files unchanged.')
+} finally { tmp.close() }

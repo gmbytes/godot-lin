@@ -1,0 +1,59 @@
+@file:NoGC
+@file:Unsafe
+import godot
+
+struct Navigation {
+    pending: I32 = 0
+    modal: Bool = false
+    dialog: CanvasTransform = CanvasTransform{}
+    prompt: I64 = 0
+}
+
+pub fun PageOwner(name: String) -> I32 { Store("ui_owners").Get(name).Integer() as I32 }
+pub fun PageActive() -> Bool { Current().navigation.pending > 0 || Current().navigation.modal }
+
+fun EnterPage(key: godot.V) -> Bool {
+    let owners = Store("ui_owners")
+    if owners.Call("has",key).Boolean() { return true }
+    let token = NewOwner()
+    if token == 0 { return false }
+    let focus = godot.Obj(Host().id).Call("get_viewport").Call("gui_get_focus_owner")
+    if focus.Id() != 0 { _ = Put(Store("ui_focus"),key,godot.Int(focus.Id())) }
+    Put(owners,key,godot.Int(token as I64))
+}
+
+fun LeavePage(key: godot.V,restore: Bool) {
+    let owners = Store("ui_owners")
+    let owner = owners.Call("get",key).Integer() as I32
+    if owner > 0 { DropOwner(owner) }
+    _ = owners.Call("erase",key)
+    let focused = Store("ui_focus")
+    let id = focused.Call("get",key).Integer()
+    _ = focused.Call("erase",key)
+    let node = godot.Node{id:id}
+    if restore && id != 0 && node.IsValid() {
+        let target = godot.Obj(id)
+        if target.Call("is_visible_in_tree").Boolean() { _ = target.Call("grab_focus") }
+    }
+}
+
+pub fun BackUI() -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let key = TopUI()
+    key.Valid() && ChangeUI(key,false)
+}
+
+pub fun HasPage(name: String) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    Store("shared_pages").Get(name).Boolean() && View(godot.Str(name)).Valid()
+}
+
+// Block underlying input as soon as an open request has been accepted.
+pub fun ShowPage(name: String) -> Bool {
+    if !HasPage(name) || !Request(22,name,"","",0) { return false }
+    Current().navigation.pending += 1
+    Current().pointer = -1
+    true
+}

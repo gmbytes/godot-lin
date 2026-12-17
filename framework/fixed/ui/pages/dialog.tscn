@@ -1,0 +1,64 @@
+[gd_scene format=3]
+
+[ext_resource type="Theme" path="res://framework/ui/themes/default.tres" id="1_theme"]
+
+[node name="Dialog" type="Control"]
+z_index = 100
+theme = ExtResource("1_theme")
+mouse_filter = 2
+
+[node name="Shade" type="ColorRect" parent="."]
+mouse_filter = 2
+color = Color(0.01, 0.05, 0.06, 0.7)
+
+[node name="Card" type="Panel" parent="."]
+offset_right = 640.0
+offset_bottom = 388.0
+mouse_filter = 2
+
+[node name="Title" type="Label" parent="Card"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.04375000
+anchor_top = 0.06443299
+anchor_right = 0.95625000
+anchor_bottom = 0.20876289
+theme_override_font_sizes/font_size = 36
+horizontal_alignment = 1
+vertical_alignment = 1
+clip_text = true
+
+[node name="Body" type="RichTextLabel" parent="Card"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.04375000
+anchor_top = 0.21134021
+anchor_right = 0.95625000
+anchor_bottom = 0.40721649
+theme_override_font_sizes/normal_font_size = 22
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+scroll_active = true
+mouse_filter = 1
+
+[node name="Primary" type="Button" parent="Card"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.05937500
+anchor_top = 0.42
+anchor_right = 0.94062500
+anchor_bottom = 0.665
+mouse_filter = 2
+clip_text = true
+
+[node name="Back" type="Button" parent="Card"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.05937500
+anchor_top = 0.70
+anchor_right = 0.94062500
+anchor_bottom = 0.945
+mouse_filter = 2
+clip_text = true
+text = "Back"

@@ -1,5 +1,6 @@
 //! Build the release allowlist in Lin. Delegate RSA operations to the build host.
 import std.fs
+import std.os
 import std.strings
 import std.hash
 
@@ -147,7 +148,16 @@ fun Sign(g: Game, packages: String, records: List[Record], version: I64) {
 fun ReusePatches(g: Game, packages: String) -> List[Record] {
 	var previous = g.packages
 	let pointer = g.root + "/feed/current.json"
-	if fs.Exists(pointer) {
+	if g.purpose == "dev" {
+		// A cancelled or rejected build may have updated the scratch feed. Reuse
+		// only a release acknowledged by this particular running game process.
+		let accepted = os.Env("LIN_DEV_RELEASE")
+		if accepted != "" {
+			Require(IsHex(accepted,64),"Invalid preview release")
+			previous = Parent(g.output) + "/accepted/updates/" + accepted
+			Require(Digest(previous + "/manifest.json") == accepted,"Damaged preview release")
+		}
+	} else if fs.Exists(pointer) {
 		let key = Field(Json(pointer), "release")
 		Require(IsHex(key, 64), "Invalid release pointer")
 		let folder = g.root + "/feed/updates/" + key
@@ -194,8 +204,11 @@ fun Patch(g: Game, selected: I64, resourcesOnly: Bool) {
 	Require(found, "Unknown update profile")
 	let tmp = Temp(g.root)
 	let packages = tmp + "/packages"
-	let work = tmp + "/source"
-	let versions = Stage(g, tmp)
+	// A local preview session owns an immutable, fully generated fixed tree.
+	// Never regenerate it from files being edited in the live workspace.
+	let preview = g.purpose == "dev"
+	let work = if preview { g.root + "/source" } else { tmp + "/source" }
+	let versions = if preview { Collect(g,g.path) } else { Stage(g,tmp) }
 	if Preset(g) {
 		_ = BundleRules(work, versions)
 	}

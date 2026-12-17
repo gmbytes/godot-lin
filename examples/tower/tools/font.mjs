@@ -71,6 +71,9 @@ export function towerText() {
             for (const match of read(file).matchAll(/"((?:[^"\\\n]|\\.)*)"/gu)) text+=match[1]
         }
     }
+    for (const [name,file] of files('examples/tower/resources/localization')) {
+        if (name.endsWith('.json')) text += Object.values(JSON.parse(read(file))).join('')
+    }
     return [...new Set(text)].sort().join('')
 }
 

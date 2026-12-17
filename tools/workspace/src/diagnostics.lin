@@ -1,0 +1,56 @@
+//! Source maps are developer artifacts only. They stay outside packages and fixed digests.
+import std.fs
+import std.strings
+
+fun MapEntry(to: String,from: String) -> String { "["+Quote(to)+","+Quote(from)+"]" }
+
+fun MapRules(g: Game,root: String,version: RuleSet,dir: String,pairs: List[String]) {
+    let names = version.sources.Keys()
+    names.Sort()
+    for name in names {
+        let path = version.sources.GetOr(name,"").Replace(root+"/modules/",g.path+"/")
+        pairs.Push(MapEntry(dir+"/"+name.Slice(5,name.Len())+".lin",path))
+    }
+}
+
+fun MapBuild(g: Game,root: String,game: List[SourceFile],shared: List[SourceFile],versions: List[RuleSet],backend: String,policy: String) {
+    let pairs: List[String] = []
+    for file in game { pairs.Push(MapEntry("src/"+file.relative,file.source)) }
+    for file in shared { pairs.Push(MapEntry("services/"+file.relative,file.source)) }
+    for path in fs.ListWithExt("framework/bindings",".lin") { pairs.Push(MapEntry("godot/src/"+path,"framework/bindings/"+path)) }
+    if g.purpose == "dev" { pairs.Push(MapEntry("src/_inspector.lin","tools/editor/network_check.lin")) }
+    if g.purpose == "debug" { pairs.Push(MapEntry("src/_inspector.lin","tools/editor/inspector.lin")) }
+    pairs.Push(MapEntry("src/_session.lin",GAME_HOST+"/session.lin"))
+    pairs.Push(MapEntry("src/_host.lin",GAME_HOST+"/"+backend+".lin"))
+    pairs.Push(MapEntry("src/_policy.lin",GAME_HOST+"/"+policy+".lin"))
+    if Preset(g) {
+        for version in versions { MapRules(g,root,version,"profiles/profile"+version.version.ToString(),pairs) }
+    } else { MapRules(g,root,versions[0],"rules",pairs) }
+    Write(root+"/source_map.json","["+String.Join(pairs,",")+"]\n")
+}
+
+fun MapDiagnostic(cwd: String,output: String) -> String {
+    if cwd == "" || !Has(["source","candidate"],Base(cwd)) { return output }
+    let map = Parent(cwd) + "/source_map.json"
+    if !fs.Exists(map) { return output }
+    let lines = StringBuilder.New()
+    let sources: Map[String,String] = Map.New()
+    for path in [map,Parent(cwd)+"/candidate_map.json"] {
+        if path != map && (Base(cwd) != "candidate" || !fs.Exists(path)) { continue }
+        for pair in Items(Json(path)) {
+            let fields = Items(pair)
+            sources.Set(Text(fields[0]),Text(fields[1]))
+        }
+    }
+    let prefix = Absolute(cwd).Replace("\\","/")+"/"
+    for line in output.Split("\n") {
+        let normalized = line.Replace("\\","/").Replace(prefix,"")
+        let file = normalized.Split(": line ")[0]
+        let src = if file.StartsWith("./") { file.Slice(2,file.Len()) } else { file }
+        if sources.Has(src) && src.Len() < normalized.Len() {
+            lines.Append(sources.GetOr(src,"")+normalized.Slice(file.Len(),normalized.Len()))
+        } else { lines.Append(line) }
+        lines.Append("\n")
+    }
+    lines.Build()
+}

@@ -1,0 +1,167 @@
+//! Fixed scenery. The sampled trail and plot centers are also used by the simulation.
+import godot
+import src.gameplay.field
+
+fun Conifer(c: godot.Painter,x: I64,y: I64,h: I64,shade: I64) {
+    let w = h*32/100
+    let dark = if shade == 0 { 0x185648 } else if shade == 1 { 0x315f3c } else { 0x174f42 }
+    let mid = if shade == 0 { 0x277262 } else if shade == 1 { 0x528648 } else { 0x34745a }
+    let light = if shade == 0 { 0x548d78 } else if shade == 1 { 0x71a166 } else { 0x5f9772 }
+    c.Oval(x+7,y+5,w,w/3,0x39204436)
+    c.Rect(x-w/6,y-h/3,w/3,h/3,0x765338)
+    for tier in 0..3 {
+        let r = w*(12-tier*2)/12
+        let foot = y-h*(12+tier*21)/100
+        let tip = foot-h*48/100
+        c.Triangle(x-r,foot,x,tip,x+r,foot,dark)
+        c.Triangle(x-r,foot-5,x,tip,x+r,foot-5,mid)
+        c.Triangle(x-r,foot-5,x,tip,x-r/3,foot-5,light)
+        c.Triangle(x-r,foot-5,x+1,foot+3,x+r,foot-5,mid)
+    }
+}
+
+fun FreeGround(path: ^field.Lane,p: field.Point,margin: I64) -> Bool {
+    for i in 0..field.PLOTS { if field.Near(p,field.Plot(i),margin+42) { return false } }
+    var index = 0
+    for index < path.points.Len() {
+        if field.Near(p,path.points[index],margin+43) { return false }
+        index += 4
+    }
+    true
+}
+
+fun Gate(c: godot.Painter,x: I64,y: I64) {
+    c.Oval(x+2,y+15,63,16,0x6224372b)
+    c.Dot(x,y-11,51,0x4c604c)
+    c.Dot(x,y-11,34,0x183e3b)
+    c.Rect(x-33,y-14,66,25,0x183e3b)
+    for s in [-1,1] {
+        c.Rect(x+43*s-11,y-17,22,32,0x889276)
+        c.Rect(x+43*s-9,y-16,18,4,0xbdca9d)
+        c.Dot(x+43*s,y-3,6,0xe5ff94)
+        c.Line(x+34*s,y-34,x+48*s,y-43,14,0x899c7e)
+        c.Line(x+20*s,y-46,x+26*s,y-59,14,0xa6b08f)
+    }
+    c.Rect(x-8,y-66,16,16,0xb3bd98)
+}
+
+fun House(c: godot.Painter,x: I64,y: I64) {
+    c.Oval(x-4,y+10,80,21,0x59365843)
+    Conifer(c,x-44,y+1,110,0)
+    Conifer(c,x+40,y+2,144,2)
+    c.Rect(x-44,y-55,88,57,0x794125)
+    c.Rect(x-38,y-47,76,42,0xba7741)
+    c.Rect(x-2,y-133,4,48,0x935834)
+    c.Triangle(x+2,y-133,x+33,y-124,x+2,y-113,0xffd259)
+    c.Triangle(x-55,y-50,x,y-106,x+55,y-50,0x873a23)
+    c.Triangle(x-54,y-56,x,y-112,x+54,y-56,0xd76035)
+    c.Triangle(x-54,y-56,x,y-112,x-12,y-56,0xf08142)
+    c.Dot(x,y-76,12,0x793c22)
+    c.Dot(x,y-76,8,0xffdb69)
+    c.Dot(x,y-22,14,0x4e3428)
+    c.Rect(x-14,y-22,28,24,0x4e3428)
+    c.Dot(x+7,y-16,2,0xffcd68)
+    for s in [-1,1] {
+        let a = x+s*28
+        c.Rect(a-9,y-40,18,21,0x703821)
+        c.Rect(a-7,y-38,14,17,0xffe290)
+        c.Rect(a-1,y-38,2,17,0x925336)
+        c.Rect(a-7,y-30,14,2,0x925336)
+    }
+}
+
+fun Patch(c: godot.Painter,x: I64,y: I64,n: I64) {
+    if n % 5 == 0 {
+        c.Oval(x+3,y+5,18,6,0x462c513f)
+        c.Triangle(x-14,y+1,x+3,y-16,x+14,y+4,0x647560)
+        c.Triangle(x-14,y+1,x+3,y-16,x+5,y-4,0xa3af8d)
+    } else {
+        c.Oval(x+3,y+6,20,8,0x61356b46)
+        c.Dot(x-8,y-3,9,0x418446)
+        c.Dot(x+10,y-3,10,0x478c3c)
+        c.Dot(x,y-6,11,0x599844)
+        c.Dot(x-5,y-9,6,0x73ab45)
+        c.Dot(x+8,y-10,4,0x78a641)
+    }
+}
+
+pub fun Meadow(path: ^field.Lane,landscape: godot.Layer) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let c = landscape.Open()
+    c.Rect(-5000,-5000,11440,10900,0x83bd69)
+    for band in 0..9 {
+        for i in 0..36 {
+            let x = i*47-100
+            let delta = band*54+(i*37)%47
+            Conifer(c,x,40-delta,105+i%27,band%3)
+            Conifer(c,x,875+delta,125+i%19,(i+band)%3)
+        }
+    }
+    var rnd = 3211
+    for i in 0..192 {
+        rnd = (rnd * 48271) % 2147483647
+        let x = rnd % 1500 - 36
+        let y = (rnd / 1501) % 750 + 42
+        let color = if i % 3 == 0 { 0x2cddeb61 } else if i % 3 == 1 { 0x23358256 } else { 0x1dbedd5d }
+        c.Oval(x,y,58+rnd%72,29+rnd%43,color)
+    }
+    let lane = path.points
+    for band in 0..5 {
+        let color = [0x496a3e,0x949454,0xc99458,0xeab46d,0xf4d087][band]
+        let r = [48,45,40,37,33][band]
+        var i = 0
+        for i < lane.Len() {
+            let p = lane[i]
+            c.Dot(p.x,p.y,r,color)
+            i += 2
+        }
+    }
+    for i in 0..lane.Len() {
+        rnd = (rnd * 48271) % 2147483647
+        let a = lane[i]
+        let x = a.x + rnd % 51 - 25
+        let y = a.y + (rnd/73) % 47 - 23
+        let col = if i%3 == 0 { 0xe5ad69 } else { 0xffe5a1 }
+        c.Oval(x,y,2+rnd%4,1+rnd%2,col)
+        if i%2 == 0 { c.Dot(x+7,y-4,2,col) }
+    }
+    for i in 0..440 {
+        rnd = (rnd * 48271) % 2147483647
+        let x = 55 + rnd % 1330
+        let y = 139 + (rnd / 1393) % 559
+        let point = field.Point{ x:x; y:y }
+        let margin = if i%4 == 0 { 23 } else { 2 }
+        if !FreeGround(path,point,margin) { continue }
+        if i%4 == 0 { Patch(c,x,y,rnd); continue }
+        let col = if rnd % 3 == 0 { 0x65a350 } else { 0xc2db75 }
+        c.Line(x-3,y-5,x,y+1,2,col)
+        c.Line(x,y+1,x+2,y-6,2,col)
+        if i%5 == 0 { c.Dot(x-3,y-7,3,0xfff4ce); c.Dot(x-2,y-6,2,0xffba45) }
+    }
+    for i in 0..36 {
+        rnd = (rnd * 48271) % 2147483647
+        let x = i*42 + rnd%19
+        Conifer(c,x,118+rnd%44,131+rnd%33,rnd%3)
+        Conifer(c,x-16,789+rnd%31,92+rnd%43,(rnd/5)%3)
+    }
+    for i in 0..10 {
+        if i == 5 { continue }
+        Conifer(c,8+i*19%33,186+62*i,118+i*17%52,i%3)
+        Conifer(c,1426-i*11%28,189+64*i,98+i*23%46,(i+1)%3)
+    }
+    Gate(c,81,449)
+    House(c,1342,537)
+    for i in 0..field.PLOTS {
+        let plot = field.Plot(i)
+        let x = plot.x
+        let y = plot.y
+        c.Oval(x+2,y+11,48,30,0x5a254833)
+        c.Oval(x,y+6,46,29,0x8c5f33)
+        c.Oval(x,y,46,29,0xffdf94)
+        c.Oval(x,y,41,25,0xb47e45)
+        c.Oval(x,y,38,22,0xdca965)
+        c.Rect(x-11,y-3,22,6,0xffdf94)
+        c.Rect(x-3,y-10,6,20,0xffdf94)
+    }
+}

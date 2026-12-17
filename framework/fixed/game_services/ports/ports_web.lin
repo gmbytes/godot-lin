@@ -1,0 +1,35 @@
+@file:NoGC
+@file:Unsafe
+@file:When(BuildTarget.ARCH == .Wasm32)
+import godot
+
+@Extern("gd_mobile",lib: "env")
+fun HasDevice() -> I32
+@Extern("gd_storage",lib: "env")
+fun Storage(op: I32,key: I32,data: I32,old: I32) -> I32
+@Extern("gd_audio",lib: "env")
+fun Voice(op: I32,id: I32,data: I32,gain: F64) -> I32
+
+// wx.request may complete after a frame. Keep a token in Lin, never a borrowed Variant.
+@Extern("gd_request",lib: "env")
+fun MobileRequest(op: I32,id: I32,limit: I32,timeout: I32) -> I32
+@Extern("gd_files",lib: "env")
+fun MobileFile(op: I32,path: I32,other: I32,limit: I32) -> I32
+
+pub fun Mobile() -> Bool { HasDevice() == 1 }
+fun MobileLoad(key: godot.V,backup: Bool) -> godot.V {
+    godot.V{ slot: Storage(if backup { 2 } else { 1 },key.slot,0,0) }
+}
+fun MobileSave(key: godot.V,text: godot.V,old: godot.V) -> Bool {
+    Storage(3,key.slot,text.slot,old.slot) == 1
+}
+fun MobileVoice(action: I32,id: I32,data: godot.V,gain: F64) -> Bool {
+    Voice(action,id,data.slot,gain) == 1
+}
+
+fun ClearHealthMarker(path: godot.V) -> Bool {
+    if Mobile() { return DeleteFile(path) }
+    // Godot's async IDBFS sync may already have enumerated the marker.
+    // Keep its path stable. Receipt only accepts a signed decision, never {}.
+    return WriteChecked(path,godot.Str("{}").Call("to_utf8_buffer"))
+}

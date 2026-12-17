@@ -1,0 +1,12 @@
+@file:NoGC
+
+pub fun Upgrade(current: Guard,coins: I64) -> Change {
+    if current.rank < 1 || current.rank >= 3 { return Change{} }
+    let price = UpgradeCost(current)
+    if coins < price { return Change{} }
+    var next = current
+    next.paid += price
+    next.rank += 1
+    next.pop = 12
+    Change{accepted:true;balance:coins-price;guard:next}
+}

@@ -1,0 +1,102 @@
+//! Local Windows preview only. Never compiled into exports or signed player updates.
+@file:NoGC
+@file:Unsafe
+import godot
+import services
+
+// A preview process runs one game. Replies must match both the transfer and
+// the current page opening. Closing the page retires outstanding work.
+unsafe var probeStep: I32 = 0
+unsafe var probeToken: I32 = 0
+unsafe var probeJob: I32 = 0
+unsafe var probeCancelAt: I64 = 0
+unsafe var probeAuto = false
+unsafe var probeStarted = false
+
+fun EditorStopped() -> Bool { false }
+fun EditorCommand(op: I64) {}
+
+fun EditorRelease() {
+    probeStep = 0
+    probeToken = 0
+    probeJob = 0
+    probeCancelAt = 0
+    probeStarted = false
+    probeAuto = false
+}
+
+fun ProbeText(body: String,done: Bool) {
+    _ = services.PageText("network_probe","Network check",body,if done { "Done" } else { "Cancel check" },"Back")
+}
+
+fun ProbeDone(ok: Bool) {
+    if ok {
+        ProbeText("Passed: GET, timeout, retry after 503 and cancellation.",true)
+        _ = godot.EnginePrint(godot.Str("LIN_NET PASS"))
+    } else {
+        ProbeText("Check failed. See the local preview log. Press F4 to run again after closing.",true)
+        _ = godot.EnginePrint(godot.Str("LIN_NET FAIL"))
+    }
+    probeStep = 0
+    probeJob = 0
+    if probeAuto { _ = services.BackUI() }
+}
+
+fun StartProbeGet() {
+    let port = godot.Singleton("OS").Call("get_environment",godot.Str("LIN_PROBE_PORT")).Call("to_int").Integer()
+    if port <= 0 || port > 65535 { ProbeDone(false); return }
+    let base = services.Join(godot.Str("http://127.0.0.1:"),services.Decimal(port))
+    let endpoint = if probeStep == 2 { "/ok" } else if probeStep == 3 { "/timeout" } else if probeStep == 4 { "/retry" } else { "/cancel" }
+    let url = services.Join(base,godot.Str(endpoint))
+    let timeout: I64 = if probeStep == 3 { 400 } else { 4000 }
+    let retries: I32 = if probeStep == 4 { 1 } else { 0 }
+    if probeStep == 2 { ProbeText("1 / 4    Testing a local HTTP request...",false) }
+    if probeStep == 3 { ProbeText("2 / 4    Waiting for a deliberately slow response...",false) }
+    if probeStep == 4 { ProbeText("3 / 4    Retrying a temporary service error...",false) }
+    if probeStep == 5 { ProbeText("4 / 4    Cancelling an active request...",false); probeCancelAt = services.Milliseconds()+250 }
+    probeJob = services.FetchPageGet("network_probe",url,2147483600,timeout,retries)
+    if probeJob == 0 { ProbeDone(false) }
+}
+
+fun EditorInput(input: services.Input) -> Bool {
+    if input.kind != 2 || !input.pressed || input.key != 4194335 { return false }
+    if services.TopUI().Is("network_probe") { _ = services.BackUI(); return true }
+    if services.PageActive() { return true }
+    if !services.HasPage("network_probe") {
+        _ = godot.EnginePrint(godot.Str("LIN_NET SKIP no shared dialog"))
+        return true
+    }
+    if !services.ShowPage("network_probe") { ProbeDone(false); return true }
+    probeStep = 1
+    return true
+}
+
+fun EditorBreak(g: ^Game) -> Bool {
+    if !probeStarted {
+        probeStarted = true
+        probeAuto = godot.Singleton("OS").Call("get_environment",godot.Str("LIN_PROBE_AUTO")).Is("1")
+        if probeAuto { _ = EditorInput(services.Input{kind:2;pressed:true;key:4194335}) }
+    }
+    if probeStep == 1 {
+        probeToken = services.PageOwner("network_probe")
+        if probeToken > 0 { probeStep = 2; StartProbeGet() }
+    } else if probeStep >= 2 {
+        if probeToken != services.PageOwner("network_probe") { probeStep = 0; probeJob = 0; return false }
+        if probeStep == 5 && services.Milliseconds() >= probeCancelAt {
+            probeStep = 6
+            if !services.CancelTransfer(probeJob) { ProbeDone(false) }
+        }
+    }
+    false
+}
+
+fun EditorNotice(response: services.Notice) -> Bool {
+    if response.action != 2147483600 || response.source != probeJob || probeJob <= 0 { return false }
+    if probeToken != services.PageOwner("network_probe") { return true }
+    if probeStep == 6 { ProbeDone(response.status == -4); return true }
+    let expected: I32 = if probeStep == 3 { -2 } else { 200 }
+    if response.status != expected || probeStep < 2 || probeStep > 4 { ProbeDone(false); return true }
+    probeStep += 1
+    StartProbeGet()
+    true
+}

@@ -1,0 +1,34 @@
+@file:NoGC
+@file:Unsafe
+import godot
+
+fun LoadEffects() {
+    let saved = Preference("effects_enabled")
+    MuteGroup(1,saved.Type() == 1 && !saved.Boolean())
+}
+
+pub fun EffectsEnabled() -> Bool { (Current().audio.muted & 2) == 0 }
+
+pub fun SetEffects(enabled: Bool) -> Bool {
+    if scope == 0 { return false }
+    if enabled == EffectsEnabled() { return true }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let value = godot.Flag(enabled)
+    if !SetPreference("effects_enabled",value) { return false }
+    MuteGroup(1,!enabled)
+    Publish(godot.Str("effects_changed"),value)
+    if TopUI().Is("settings") { RefreshEffects(View(godot.Str("settings"))) }
+    true
+}
+
+fun RefreshEffects(page: godot.V) {
+    let title = if EffectsEnabled() { Text("effects_on","Sound effects   ON") } else { Text("effects_off","Sound effects   OFF") }
+    _ = Part(page,"Card/Primary").Call("set_text",title)
+}
+
+fun ToggleEffects(page: godot.V) {
+    if !SetEffects(!EffectsEnabled()) {
+        _ = Part(page,"Card/Body").Call("set_text",Text("save_error","Could not save settings. Try again."))
+    } else if EffectsEnabled() { _ = Chime() }
+}

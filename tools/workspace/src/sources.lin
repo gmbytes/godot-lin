@@ -1,0 +1,72 @@
+//! Single source of truth for compilation, editor mappings and conflict diagnostics.
+import std.fs
+import std.strings
+
+struct SourceFile {
+	source: String
+	relative: String
+}
+
+fun AddSource(out: List[SourceFile], seen: Map[String,String], file: String, relative: String) {
+	let key = relative.ToLower()
+	Require(!seen.Has(key), "Module conflict " + relative + ": " + seen.GetOr(key,"") + " and " + file)
+	seen.Set(key,file)
+	out.Push(SourceFile{source:file;relative:relative})
+}
+
+// Keep engine, filesystem, wall time, network and native calls in the host.
+// Expand the allowlist only for deterministic standard-library modules.
+fun GameplayImport(pkg: String) -> Bool {
+	if pkg == "rules" || pkg.StartsWith("src.gameplay.") { return true }
+	return Has(["std.json","std.hash","std.strings","std.encoding","std.testing"],pkg)
+}
+
+fun GameSources(folder: String) -> List[SourceFile] {
+	let out: List[SourceFile] = []
+	let seen: Map[String,String] = Map.New()
+	for name in ["host","profiles","policy","inspector","build","session","case","qa","probe_common","probe_scenes"] {
+		seen.Set("_" + name + ".lin","generated host")
+	}
+	for part in ["game_bootstrap","game_state","gameplay"] {
+		let dir = folder + "/fixed/" + part
+		let prefix = if part == "gameplay" { "gameplay/" } else { "" }
+		for file in Files(dir,[".lin"]) {
+			if !file.EndsWith(".lin") { continue }
+			if part == "gameplay" {
+				for line in Read(file).Replace("\r","").Split("\n") {
+					let s = line.Replace("\t"," ").Trim()
+					Require(!s.StartsWith("@Extern") && !s.StartsWith("@Link"), "Native call in gameplay: " + file + " " + s)
+					if s.StartsWith("import ") {
+						let pkg = s.Slice(7,s.Len()).Trim().Split(" ")[0]
+						Require(GameplayImport(pkg), "Gameplay depends on host: " + file + " " + s)
+					}
+				}
+			}
+			AddSource(out,seen,file,prefix + file.Slice(dir.Len()+1,file.Len()))
+		}
+	}
+	out
+}
+
+fun ServiceSources() -> List[SourceFile] {
+	let out: List[SourceFile] = []
+	let seen: Map[String,String] = Map.New()
+	seen.Set("_version.lin","generated services")
+	seen.Set("_features.lin","generated services")
+	for layer in ["game_bootstrap","game_resources","game_services","game_state","lin_services","ui"] {
+		for file in Files(FIXED + "/" + layer,[".lin"]) {
+			if !file.EndsWith(".lin") { continue }
+			let source = Read(file).Replace("\r","")
+			Require(Has(source.Split("\n"),"@file:NoGC"),"Service needs @file:NoGC: " + file)
+			for line in source.Split("\n") {
+				let s = line.Replace("\t"," ").Trim()
+				if !s.StartsWith("import ") { continue }
+				let pkg = s.Slice(7,s.Len()).Trim().Split(" ")[0]
+				Require(pkg == "godot" || pkg.StartsWith("std."), "Service depends on game: " + file + " " + s)
+			}
+			Require(!source.Contains("^Game") && !source.Contains("games/") && !source.Contains("examples/"),"Private game reference: " + file)
+			AddSource(out,seen,file,Base(file))
+		}
+	}
+	out
+}

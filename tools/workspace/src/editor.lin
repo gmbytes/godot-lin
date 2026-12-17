@@ -8,23 +8,17 @@ fun SourcePair(source: String, generated: String) -> String {
 }
 
 fun EditorProject(game: Game) -> String {
-    let g = LoadGame(game.id,game.path,game.output + "/editor",game.keys,"windows")
+    let base = game.output + "/editor"
+    let stage = Temp(base)
+    let g = LoadGame(game.id,game.path,stage,game.keys,"windows")
     let versions = Stage(g,g.root)
     let work = g.root + "/source"
     let pairs: List[String] = []
-    for part in ["game_bootstrap","game_state"] {
-        let dir = g.path + "/fixed/" + part
-        for file in Files(dir,[]) {
-            if file.EndsWith(".lin") {
-                pairs.Push(SourcePair(file,work + "/src" + file.Slice(dir.Len(),file.Len())))
-            }
-        }
+    for file in GameSources(g.path) {
+        pairs.Push(SourcePair(file.source,work + "/src/" + file.relative))
     }
-    for part in ["game_bootstrap","game_resources","game_services","game_state","lin_services"] {
-        let dir = FIXED + "/" + part
-        for file in fs.ListWithExt(dir,".lin") {
-            pairs.Push(SourcePair(dir + "/" + file,work + "/services/" + file))
-        }
+    for file in ServiceSources() {
+        pairs.Push(SourcePair(file.source,work + "/services/" + file.relative))
     }
     for file in fs.ListWithExt("framework/bindings",".lin") {
         pairs.Push(SourcePair("framework/bindings/" + file,work + "/godot/src/" + file))
@@ -49,19 +43,62 @@ fun EditorProject(game: Game) -> String {
             pairs.Push(SourcePair(source,dest + "/" + name.Slice(5,name.Len()) + ".lin"))
         }
     }
+    let target = base + "/" + OutputName("windows")
+    let old = stage + "/previous"
+    if fs.Exists(target) { Rename(target,old,false) }
+    if !TryRename(g.root,target,false) {
+        if fs.Exists(old) { Rename(old,target,false) }
+        Require(false,"Cannot replace editor index " + target)
+    }
+    RemoveTree(stage)
     Println("Lin editor " + g.id + " " + pairs.Len().ToString() + " mapped sources")
-    "[" + String.Join(pairs,",\n") + "]"
+    "[" + String.Join(pairs,",\n").Replace(g.root+"/",target+"/") + "]"
+}
+
+fun StageIndex(id: String, maps: List[String]) -> String {
+    let map = "bin/editor/projects.json"
+    if id != "" && fs.Exists(map) {
+        for project in Items(Json(map).Get("projects")) {
+            let pairs = Items(project)
+            if pairs.Len() == 0 { continue }
+            let first = Items(pairs[0])
+            if first.Len() != 2 { continue }
+            let path = Text(first[1])
+            if !path.StartsWith("bin/games/" + id + "/") && path.StartsWith("bin/games/") && fs.Exists(path) {
+                maps.Push(project.Stringify())
+            }
+        }
+    }
+    Write(map + ".tmp","{\"projects\":[" + String.Join(maps,",") + "]}\n")
+    map
 }
 
 fun PrepareEditor(id: String) {
     let maps: List[String] = []
     let projects = if id == "" { Games() } else { [id] }
-    Require(projects.Len() > 0,"Use just new <game> before just editor")
+    let lock = BuildLock("editor_index")
+    defer { ReleaseBuildLock(lock) }
     for game in projects {
         maps.Push(EditorProject(LocalProject(game,"windows")))
     }
-    let map = "bin/editor/projects.json"
-    Write(map + ".tmp","{\"projects\":[" + String.Join(maps,",") + "]}\n")
+    let map = StageIndex(id,maps)
     Rename(map + ".tmp",map,true)
-    Println("Open godot_lin.code-workspace. Run just editor after adding files or changing game.json.")
+    Println("Open godot_lin.code-workspace. Use just index <game> for a manual refresh.")
+}
+
+// Resolve and check every mapping while the source tree is still private.
+fun PublishGame(id: String, temp: String, path: String) {
+    let lock = BuildLock("editor_index")
+    defer { ReleaseBuildLock(lock) }
+    Require(!fs.Exists(path), "Game already exists: " + id)
+    let g = LoadGame(id,temp,"bin/games/"+id,"keys/games/"+id,"windows")
+    let index = EditorProject(g).Replace(temp+"/",path+"/")
+    let sources = g.output + "/editor/" + OutputName("windows") + "/source_map.json"
+    Write(sources,Read(sources).Replace(temp+"/",path+"/"))
+    let map = StageIndex(id,[index])
+    Rename(temp,path,false)
+    if !TryRename(map+".tmp",map,true) {
+        Rename(path,temp,false)
+        Require(false,"Cannot publish editor mappings. Close the file and retry.")
+    }
 }

@@ -1,9 +1,0 @@
-@file:NoGC
-@file:When(BuildTarget.ARCH != .Wasm32)
-import godot
-fun MobileRequest(op: I32,id: I32,limit: I32,timeout: I32) -> I32 { 0 }
-fun MobileFile(op: I32,path: I32,other: I32,limit: I32) -> I32 { 0 }
-pub fun Mobile() -> Bool { false }
-fun MobileLoad(key: godot.V,backup: Bool) -> godot.V { godot.V{} }
-fun MobileSave(key: godot.V,text: godot.V,old: godot.V) -> Bool { false }
-fun MobileVoice(action: I32,id: I32,data: godot.V,gain: F64) -> Bool { false }

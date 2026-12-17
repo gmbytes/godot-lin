@@ -1,0 +1,103 @@
+//! Transactional row indices. JSON numbers arrive as floats while callers often
+//! use integers. Canonicalize integral keys before hashing and always copy on read.
+@file:NoGC
+@file:Unsafe
+import godot
+
+fun TableKey(value: godot.V) -> godot.V {
+    if value.Type() == 4 && !value.Is("") { return value }
+    if IntRange(value,-9007199254740991,9007199254740991) { return godot.Int(value.Number() as I64) }
+    godot.V{}
+}
+
+fun BuildIndex(rows: godot.V,field: godot.V) -> godot.V {
+    if rows.Type() != 28 || rows.Size() > 10000 || !SafeName(field) { return godot.V{} }
+    let result = Dict()
+    for i in 0..rows.Size() {
+        let base = godot.Mark()
+        let row = rows.At(i)
+        if row.Type() != 27 { return godot.V{} }
+        let id = TableKey(row.Call("get",field))
+        if !id.Valid() || result.Call("has",id).Boolean() { return godot.V{} }
+        if !Put(result,id,row.Call("duplicate",godot.Flag(true))) { return godot.V{} }
+        godot.ReleaseTo(base)
+    }
+    result
+}
+
+// Single independent tables cannot override a member of a linked dataset.
+pub fun IndexRows(table: String,rows: godot.V,field: String) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let name = godot.Str(table)
+    if !SafeName(name) || Store("linked_tables").Call("has",name).Boolean() { return false }
+    let result = BuildIndex(rows,godot.Str(field))
+    result.Valid() && Put(Store("tables"),name,result)
+}
+
+fun CheckLinks(index: godot.V,entry: godot.V) -> Bool {
+    if !entry.Call("has",godot.Str("references")).Boolean() { return true }
+    let refs = entry.Get("references")
+    if refs.Type() != 27 || refs.Size() > 8 { return false }
+    let rows = entry.Get("rows")
+    let names = refs.Call("keys")
+    for i in 0..names.Size() {
+        let field = names.At(i)
+        let target = refs.Call("get",field)
+        if !SafeName(field) || !SafeName(target) { return false }
+        let foreign = index.Call("get",target)
+        if foreign.Type() != 27 { return false }
+        for n in 0..rows.Size() {
+            let mark = godot.Mark()
+            let id = TableKey(rows.At(n).Call("get",field))
+            if !id.Valid() || !foreign.Call("has",id).Boolean() { return false }
+            godot.ReleaseTo(mark)
+        }
+    }
+    true
+}
+
+// One active dataset per session. Validate primary keys before resolving any
+// references, so order and cycles between tables do not affect the result.
+pub fun InstallTables(document: godot.V,expectedVersion: I64) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if document.Type() != 27 || expectedVersion < 1 || expectedVersion > 2147483647 ||
+        !IntRange(document.Get("table_version"),expectedVersion,expectedVersion) { return false }
+    let tables = document.Get("tables")
+    if tables.Type() != 27 || tables.Size() < 1 || tables.Size() > 32 { return false }
+    let names = tables.Call("keys")
+    let index = Dict()
+    let singles = Store("tables")
+    var total: I64 = 0
+    for i in 0..names.Size() {
+        let base = godot.Mark()
+        let name = names.At(i)
+        let entry = tables.Call("get",name)
+        if !SafeName(name) || singles.Call("has",name).Boolean() || entry.Type() != 27 { return false }
+        let rows = entry.Get("rows")
+        if rows.Type() != 28 { return false }
+        total += rows.Size()
+        if total > 10000 { return false }
+        let values = BuildIndex(rows,entry.Get("key"))
+        if !values.Valid() || !Put(index,name,values) { return false }
+        godot.ReleaseTo(base)
+    }
+    for i in 0..names.Size() {
+        let base = godot.Mark()
+        if !CheckLinks(index,tables.Call("get",names.At(i))) { return false }
+        godot.ReleaseTo(base)
+    }
+    Set(RootData(),"linked_tables",index)
+}
+
+pub fun Row(table: String,id: godot.V) -> godot.V {
+    let key = TableKey(id)
+    if !key.Valid() { return godot.V{} }
+    var rows = Store("linked_tables").Get(table)
+    if rows.Type() != 27 { rows = Store("tables").Get(table) }
+    if rows.Type() != 27 { return godot.V{} }
+    let row = rows.Call("get",key)
+    if row.Type() != 27 { return godot.V{} }
+    row.Call("duplicate",godot.Flag(true))
+}

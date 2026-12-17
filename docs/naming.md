@@ -12,6 +12,8 @@
 6. 引擎、SDK、外部仓库和插件保留上游名称。`plugins/`、`data/`、`keys/`、`bin/` 不参加自有源码检查。版本控制元数据、`.keep`、`.godot/`、编译缓存和标记过的同步目录按各自工具约定处理。
 7. 工具约定的文件名保留原样，包括开源仓库的 `LICENSE`、`README.md`、`justfile` 和 VS Code 工作区后缀 `.code-workspace`。自有模块名仍遵守小写下划线规则。
 
+背包模块统一使用 `bag`。玩法、界面控制器和场景目录均沿用这个名称。Lin 类型和 Godot 节点名按 PascalCase 写作 `Bag`。
+
 ## 标准项目结构
 
 ```text
@@ -19,7 +21,9 @@ plugins/godot-lin-binding/ 独立子模块，Lin 包名为 godot
 framework/bindings/        NoGC 引擎调用、句柄与绘制
 framework/fixed/
   lin_services/            游戏服务队列，Lin 包名为 services
-  game_bootstrap/          生命周期、输入与暂停恢复
+  game_bootstrap/          生命周期和暂停恢复
+  features.json            共用页面、事件和依赖清单
+  ui/                      layout、navigation、pages
   game_rules_base/         默认规则包的编译配置
   game_state/              存档读写与备份
   game_resources/          签名清单、资源依赖、缓存与更新事务
@@ -33,9 +37,11 @@ games/<game_id>/           自建游戏，结构与示例相同
   game.json                标题、包名、版本和配置映射
   fixed/
     game_bootstrap/main.lin  screen.lin  smoke.lin
+    game_bootstrap/input/  ui/  view/
+    gameplay/              纯 Lin 业务，按领域细分
     game_state/state.lin
     game_rules_base/game_battle.lin
-  hot/game_battle/v0001.lin
+  hot/game_battle/          首版只有 .keep，首次更新再增加 v0001.lin
   resources/
     config/  textures/  audio/  localization/
   godot/
@@ -45,13 +51,14 @@ tools/                     按工具划分目录，根目录保留 readme.md
   workspace/               Lin 构建工具，源码在 src/
   editor/                  Lin 语言服务、VS Code 插件和调试适配
   bundle/                  源码和可玩包归档
+  sdk/                     独立项目导出、锁定版本与回退
   exporters/               各平台导出辅助工具
   release/                 签名、灰度决策和更新目录组装
   shared/                  共用文件与 ZIP 操作
 tests/                     通用测试运行器
 ```
 
-六个规则目录一律保留。没有实现的模块可以用 `.keep` 保留空目录。Tower 的战斗和地图模块保存在示例自己的 `fixed/game_bootstrap/` 中。
+六个 `hot/` 目录一律保留。首版以 `.keep` 保留空目录。`fixed/game_rules_base/` 只放实际使用的初始函数。Tower 的战斗与地图在示例自己的 `fixed/gameplay/` 中。背包域统一用 `bag`，如 `fixed/gameplay/bag/` 与 `fixed/game_bootstrap/ui/bag/`。
 
 ## 日常检查
 

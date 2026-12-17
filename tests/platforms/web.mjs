@@ -39,7 +39,7 @@ async function serve(dir, port, message, transform) {
     return {server,url:'http://127.0.0.1:'+server.address().port+'/'}
 }
 
-export async function captureChrome(base,dir,{transform,query='',finished}) {
+export async function captureChrome(base,dir,{transform,query='',finished,timeoutMs=55000}) {
     const messages = []
     const {promise,resolve} = Promise.withResolvers()
     const {server,url} = await serve(dir,0,msg=>{
@@ -47,13 +47,16 @@ export async function captureChrome(base,dir,{transform,query='',finished}) {
         if (finished.test(msg) || /WEB_FAILURE|ERROR:|verification failed|init failed/.test(msg)) resolve()
     },transform)
     const temp = temporary(base,'chrome_')
+    const canvas=read(dir+'/index.html').match(/<canvas\b[^>]*\bwidth="(\d+)"\s+height="(\d+)"/)
+    const portrait=canvas && Number(canvas[2])>Number(canvas[1])
     const proc = spawn(chrome,['--headless','--no-first-run','--no-default-browser-check',
+        ...(portrait?['--window-size=540,1030']:[]),
         '--user-data-dir='+path.resolve(temp.dir),'--enable-logging=stderr',url+query],
         {stdio:['ignore','ignore','pipe'],windowsHide:true})
     let diagnostics = ''
     proc.stderr.on('data',chunk => { diagnostics = (diagnostics+chunk).slice(-4000) })
     const ended = once(proc,'exit')
-    const timeout = setTimeout(resolve,55000)
+    const timeout = setTimeout(resolve,timeoutMs)
     try {
         await Promise.race([ended,promise])
         await delay(650)

@@ -1,0 +1,56 @@
+//! Physical viewport -> design coordinates -> optional game world. Keep fractional positions.
+@file:NoGC
+
+pub struct Bounds {
+    pub x: F64 = 0.0
+    pub y: F64 = 0.0
+    pub w: F64 = 0.0
+    pub h: F64 = 0.0
+}
+
+pub fun BoxAt(x: F64,y: F64,w: F64,h: F64) -> Bounds {
+    Bounds{x:x; y:y; w:w; h:h}
+}
+
+pub fun Smaller(a: F64,b: F64) -> F64 { if a < b { a } else { b } }
+pub fun Larger(a: F64,b: F64) -> F64 { if a > b { a } else { b } }
+
+def Bounds {
+    pub fun HasPoint(self,x: F64,y: F64) -> Bool {
+        x >= self.x && y >= self.y && x < self.x+self.w && y < self.y+self.h
+    }
+    pub fun Inset(self,d: F64) -> Bounds {
+        BoxAt(self.x+d,self.y+d,Larger(0.0,self.w-2.0*d),Larger(0.0,self.h-2.0*d))
+    }
+    pub fun Cell(self,index: I64,count: I64,gap: F64) -> Bounds {
+        if index < 0 || index >= count { return Bounds{} }
+        let stride = (self.w+gap)/count as F64
+        BoxAt(self.x+stride*index as F64,self.y,stride-gap,self.h)
+    }
+}
+
+pub struct CanvasTransform {
+    pub x: F64 = 0.0
+    pub y: F64 = 0.0
+    pub scale: F64 = 0.0
+}
+
+def CanvasTransform {
+    pub fun X(self,x: F64) -> F64 { self.x + x*self.scale }
+    pub fun Y(self,y: F64) -> F64 { self.y + y*self.scale }
+    pub fun LocalX(self,x: F64) -> F64 { (x-self.x)/self.scale }
+    pub fun LocalY(self,y: F64) -> F64 { (y-self.y)/self.scale }
+    pub fun Rect(self,r: Bounds) -> Bounds {
+        BoxAt(self.X(r.x),self.Y(r.y),r.w*self.scale,r.h*self.scale)
+    }
+}
+
+pub fun FitWorld(area: Bounds,reference: Bounds) -> CanvasTransform {
+    if reference.w <= 0.0 || reference.h <= 0.0 || area.w <= 0.0 || area.h <= 0.0 { return CanvasTransform{} }
+    let s = Smaller(area.w/reference.w,area.h/reference.h)
+    CanvasTransform{
+        x:area.x+(area.w-reference.w*s)*0.5-reference.x*s
+        y:area.y+(area.h-reference.h*s)*0.5-reference.y*s
+        scale:s
+    }
+}

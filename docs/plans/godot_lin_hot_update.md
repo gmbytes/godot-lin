@@ -2,7 +2,7 @@
 
 2026-12-18 · 实施版 2.4 · Godot 4.8 Standard 单精度 · Lin 0.12.0 · 无 .NET
 
-[工程目录规划](../layout.md)给出游戏、共用框架、平台、工具和产物的对应关系。[命名规范](../naming.md)说明磁盘名称和设计名称的转换。
+[工程目录规划](../layout.md)给出游戏、共用框架、平台、工具和产物的对应关系。[命名规范](../naming.md)说明磁盘名称和设计名称的转换。[新项目框架优化计划](new_game_framework.md)说明如何从 `just new` 开始验收架构、玩法独立性、基础服务与开发体验。
 
 ## 跨平台游戏开发的五项硬性约束
 
@@ -124,11 +124,11 @@ _ = button.SetDisabled(false)
 | 运行目标 | 固定包与后端 | 当前验证范围 |
 |---|---|---|
 | Windows x86_64 | 4.8 Standard + Lin DLL | 编辑器、导出包、真实字节码、服务、进程内发布和本地 HTTP 更新 |
-| Linux x86_64 | 4.8 Linux + Lin SO | Lin 0.12.0 在 WSL2 Ubuntu 24.04 通过 Tower 98 项检查和空包测试 |
-| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | 雷电双 ABI 运行、触控和累计补丁通过。ARM64 手机通过触控、双音、后台恢复及存档检查 |
+| Linux x86_64 | 4.8 Linux + Lin SO | Lin 0.12.0 在 WSL2 Ubuntu 24.04 通过新版 Tower 108 项检查 |
+| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | 雷电双 ABI 运行、触控和累计补丁通过。手机历史结果见[真机记录](../validation.md)，新版布局待复测 |
 | 标准 Web | Godot Web 单线程模板 + Lin WASM | 本机 Chrome WebGL 2，预置规则 |
 | 2D Web | 预制的 4.8 单线程精简模板 | Chrome WebGL 2 验证预置规则、签名资源更新和离线恢复 |
-| 微信小游戏 | 独立 Lin 导出插件、WXWebAssembly 启动模块 | Node、Chrome、开发者工具和普通预览真机通过。签名资源下载使用本地模拟微信接口验证 |
+| 微信小游戏 | 独立 Lin 导出插件、WXWebAssembly 启动模块 | Node 与 Chrome 模拟入口通过。普通预览真机记录来自旧布局。签名资源下载、断网恢复使用模拟微信接口验证 |
 | iOS / macOS ARM64 | 含 Lin Runtime 的静态库 / 动态库，编译内置规则 | 交叉链接通过，Xcode 工程、签名打包和设备运行待验证 |
 
 所有目标固定使用 [Lin 0.12.0](https://github.com/mogud/lin/releases/tag/0.12.0)。Windows 与 WASM 使用发布版编译器。ELF 与 Apple 目标在独立缓存中按同一提交构建带小范围修补的编译器，见 `framework/platforms/native/lin_0_12_0_elf.patch` 和 `framework/platforms/apple/lin_0_12_0_apple.patch`。修补分别处理共享库初始化与链接、Apple 宿主入口和静态库运行时。官方编译器文件和参考项目保留原样。更换编译器后重新生成基线、签名和补丁。
@@ -139,7 +139,7 @@ _ = button.SetDisabled(false)
 
 `framework/fixed/lin_services/services.lin` 持有每个游戏实例的服务，统一初始化、更新和释放。参考本机 `data/GameFramework/GameFramework` 的职责划分和事件驱动设计，独立实现 Godot 版，未引入 C# 运行库。UI、事件、调试、网络、下载等服务的入口见[移植指南](../porting.md)。
 
-框架与游戏隔离。新增项目复制 `framework/templates/starter`，自行提供规则、资源、根场景和测试。Tower 的路径和战斗实现在 `examples/tower/fixed/game_bootstrap/` 内。微信导出器使用独立的 `godot-lin-for-mini-game` 子模块。
+框架与游戏隔离。新增项目复制 `framework/templates/starter`，自行提供规则、资源、根场景和测试。Tower 的路径和战斗目前在 `examples/tower/fixed/game_bootstrap/` 内。[新版目录规划](framework_directories.md#游戏逻辑放在哪里)拟将玩法独立到项目的 `fixed/gameplay/`。它仍编入原固定包，不新增补丁类型。微信导出器使用独立的 `godot-lin-for-mini-game` 子模块。
 
 ## 5. 发布、激活与回退
 

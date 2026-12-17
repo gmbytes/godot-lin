@@ -50,7 +50,7 @@ async function test(mode='test') {
         fs.copyFileSync(fixed+'/'+name,dir+'/'+path.basename(name))
     write(dir+'/godot.wasm',brotliDecompressSync(fs.readFileSync(fixed+'/engine/godot.wasm.br')))
     const page = read(folder+'/page.html').replace('<script src="godot.js">','<script>window.GameGlobal=window;</script><script src="lin_boot.js"></script><script src="godot.js">')
-        .replaceAll('game.pck','godot.zip').replace('canvasResizePolicy:0,','canvasResizePolicy:0,persistentPaths:[],')
+        .replaceAll('game.pck','godot.zip').replace(/canvasResizePolicy:[02],/,'canvasResizePolicy:0,persistentPaths:[],')
         .replace(/const decoder =[\s\S]+?(?=await Promise\.all\()/,`const loadLin = () => startLinGame({
             async instantiate(path,imports) { return WebAssembly.instantiate(await (await fetch(path)).arrayBuffer(),imports) }
         },GameGlobal,test);\n`)
@@ -78,6 +78,7 @@ async function test(mode='test') {
     const recipe = updates ? {updates:(await import('../../../tests/platforms/web_updates.mjs')).updateFixture(folder,dir)} : simulate ? {device:json(src+'/tests/device.json')} : exists(touch) ? json(touch) : {steps:[],expect:[]}
     if (simulate) fs.copyFileSync('tests/platforms/wechat_device.js',dir+'/wechat_device.js')
     save(dir+'/touch.json',recipe)
+    fs.copyFileSync('tests/platforms/touch.mjs',dir+'/touch.js')
     fs.copyFileSync('tests/platforms/wechat_game.js',dir+'/wechat_game.js')
     const messages = await captureChrome(folder,dir,{
         transform:html=>html.split('<script')[0]+'<script type="module" src="wechat_game.js"></script></body></html>',
@@ -106,6 +107,11 @@ async function test(mode='test') {
     }
     for (const token of ['LIN_GAME_READY game='+id+' ', 'LIN_GAME_DRAWN game='+id+' ', ...recipe.expect,'WX_LIFECYCLE_DONE','WX_GAME_DONE'])
         assert(result.includes(token),'Missing '+token+'\n'+result)
+    if (recipe.wechat_resize) {
+        const {width,height,dpr}=recipe.wechat_resize
+        assert(result.includes('WX_RESIZED '+(width*dpr)+'x'+(height*dpr)),result)
+        console.log('PASS mini-game resize with safe area, menu capsule and DPR',dpr)
+    }
     if (recipe.wechat_pause) {
         const events = [...result.matchAll(new RegExp(recipe.wechat_pause.pattern,'g'))].map(m=>m.slice(1))
         assert.equal(events.length,2,result)

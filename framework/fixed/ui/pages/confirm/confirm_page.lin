@@ -1,0 +1,6 @@
+@file:NoGC
+import godot
+
+fun AcceptConfirmation() {
+    Publish(godot.Str("confirmed"),godot.Int(PageOwner("confirm") as I64))
+}

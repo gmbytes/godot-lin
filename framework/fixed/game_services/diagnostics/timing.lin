@@ -1,0 +1,87 @@
+//! Monotonic wall time spent inside selected callbacks. No timers run while
+//! disabled. Samples are sorted only on inspection, never on the write path.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub const TIME_LAYOUT = 0
+pub const TIME_GAME = 1
+pub const TIME_NETWORK = 2
+pub const TIME_UPDATES = 3
+pub const TIME_ASSET = 4
+
+struct Times {
+    count: I32 = 0
+    next: I32 = 0
+    peak: I64 = 0
+    values: Array[I64,120] = Array.Zero()
+}
+
+struct Timings {
+    enabled: Bool = false
+    windows: Array[Times,5] = Array.Zero()
+}
+
+pub fun EnableTimings(enabled: Bool) {
+    if scope != 0 && Current().timings.enabled != enabled {
+        Current().timings = Timings{enabled:enabled}
+    }
+}
+
+fun Microseconds() -> I64 {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    godot.Singleton("Time").Call("get_ticks_usec").Integer()
+}
+
+pub fun TimingStart() -> I64 {
+    if !Current().timings.enabled { return -1 }
+    Microseconds()
+}
+
+pub fun TimingEnd(stage: I32,start: I64) {
+    if start < 0 || stage < 0 || stage > TIME_ASSET || !Current().timings.enabled { return }
+    let elapsed = Microseconds()-start
+    if elapsed < 0 { return }
+    let samples = &Current().timings.windows[stage]
+    samples.values[samples.next] = elapsed
+    samples.next = (samples.next+1)%120
+    if samples.count < 120 { samples.count += 1 }
+    if elapsed > samples.peak { samples.peak = elapsed }
+}
+
+fun TimingSummary(samples: *Times) -> godot.V {
+    let data = Dict()
+    let n = samples.count
+    _ = Set(data,"count",godot.Int(n as I64))
+    _ = Set(data,"peak",godot.Int(samples.peak))
+    if n == 0 { return data }
+    var sorted: Array[I64,120] = Array.Zero()
+    for i in 0..n {
+        let value = samples.values[i]
+        var j = i
+        for j > 0 && sorted[j-1] > value {
+            sorted[j] = sorted[j-1]
+            j -= 1
+        }
+        sorted[j] = value
+    }
+    // Nearest-rank quantiles, reporting actual recorded values.
+    _ = Set(data,"p50",godot.Int(sorted[(n*50-1)/100]))
+    _ = Set(data,"p95",godot.Int(sorted[(n*95-1)/100]))
+    _ = Set(data,"p99",godot.Int(sorted[(n*99-1)/100]))
+    data
+}
+
+pub fun TimingReport() -> godot.V {
+    let t = &Current().timings
+    let data = Dict()
+    _ = Set(data,"enabled",godot.Flag(t.enabled))
+    if !t.enabled { return data }
+    _ = Set(data,"layout",TimingSummary(&t.windows[TIME_LAYOUT]))
+    _ = Set(data,"game",TimingSummary(&t.windows[TIME_GAME]))
+    _ = Set(data,"network",TimingSummary(&t.windows[TIME_NETWORK]))
+    _ = Set(data,"updates",TimingSummary(&t.windows[TIME_UPDATES]))
+    _ = Set(data,"asset",TimingSummary(&t.windows[TIME_ASSET]))
+    data
+}

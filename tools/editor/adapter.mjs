@@ -7,7 +7,18 @@ import {createInterface} from 'node:readline'
 import {decode,frame} from './protocol.mjs'
 
 let seq=0, child, debug, stopped=false, sourceBreak=false, functionBreak=false, quitting=false
-const breakpoint=()=>sourceBreak || functionBreak
+const breakpoint=()=>sourceBreak===true || functionBreak===true || sourceBreak || functionBreak
+const continuation=()=>breakpoint()===true ? 'next' : breakpoint() ? JSON.stringify(breakpoint()) : 'continue'
+function condition(expression) {
+    if (!expression?.trim()) return true
+    const parsed=/^(Game|Services)\.([A-Za-z_][\w]*)\s*(==|!=|>=|<=|>|<)\s*(-?\d+)$/.exec(expression.trim())
+    if(!parsed) return false
+    const [,scope,name,cmp,text]=parsed
+    const value=Number(text)
+    const field=scope==='Services' ? (name==='ticks'?-1:name==='command'?-2:null) : debug.labels.indexOf(name)
+    if (field===null || (scope==='Game' && field<0) || field>1023 || value< -2147483648 || value>2147483647) return false
+    return {field,op:['==','!=','>','>=','<','<='].indexOf(cmp),value}
+}
 const objects = new Map()
 const write = msg=>process.stdout.write(frame({seq:++seq,...msg}))
 const event = (event,body={})=>write({type:'event',event,body})
@@ -22,7 +33,9 @@ function project(args) {
     const games = ['games','examples'].map(p=>path.join(root,p,id)).filter(p=>fs.existsSync(p+'/game.json'))
     assert.equal(games.length,1,'Unknown or ambiguous game')
     const game = games[0]
-    const dir = path.join(root,'bin/games',id,'debug/windows_x86_64/project')
+    const op=args.headless===true ? args.testCommand??0 : 0
+    assert(Number.isSafeInteger(op) && op>=0 && op<=2147483647,'Invalid debug replay command')
+    const dir = path.join(root,'bin/games',id,'debug/frames/windows_x86_64/project')
     const version = get(root+'/plugins/third-party/dependencies.json').godot.version
     assert(/^\d+\.\d+(?:\.\d+)?-stable$/.test(version))
     const engine = path.join(root,'bin/deps/godot','Godot_v'+version+'_win64_console.exe')
@@ -32,7 +45,7 @@ function project(args) {
     for (const name of fs.readdirSync(folder).filter(n=>n.endsWith('.lin'))) {
         const file = path.join(folder,name)
         const line = fs.readFileSync(file,'utf8').split('\n').findIndex(l=>/^\s*fun\s+OnTick\s*\(/.test(l))+1
-        if (line>0) return {root,id,file,line,dir,engine,control:dir+'/.godot/lin_control',
+        if (line>0) return {root,id,file,line,dir,engine,op,control:dir+'/.godot/lin_control',
             labels:get(game+'/game.json').debug_view ?? [],headless:args.headless===true,entry:args.stopOnEntry!==false}
     }
     throw Error('Cannot locate OnTick in '+folder)
@@ -49,7 +62,7 @@ function handleLine(line) {
     let snapshot
     try { snapshot = JSON.parse(line.substring(10)) }
     catch { output('Invalid Lin debug snapshot','stderr'); return shutdown() }
-    if (snapshot.reason==='entry' && !debug.entry && !breakpoint()) { command('continue'); return }
+    if (snapshot.reason==='entry' && !debug.entry && breakpoint()!==true) { command(continuation()); return }
     const {view=[],log=[],pages={},reason,...services} = snapshot
     const values = Object.fromEntries(view.map((v,i)=>[debug.labels[i] ?? '['+i+']',v]))
     objects.clear()
@@ -63,7 +76,7 @@ function start() {
     if (debug.headless) args.unshift('--headless')
     if (fs.existsSync(debug.control)) fs.unlinkSync(debug.control)
     child=spawn(debug.engine,args,{cwd:debug.root,stdio:['ignore','pipe','pipe'],windowsHide:true,
-        env:{...process.env,APPDATA:path.join(debug.root,'bin/editor/appdata',debug.id)}})
+        env:{...process.env,LIN_DEBUG_TEST_COMMAND:String(debug.op),APPDATA:path.join(debug.root,'bin/editor/appdata',debug.id)}})
     createInterface({input:child.stdout}).on('line',handleLine)
     createInterface({input:child.stderr}).on('line',line=>output(line,'stderr'))
     child.on('error',e=>output(e.message,'stderr'))
@@ -92,7 +105,7 @@ function request(r) {
     switch(r.command) {
         case 'initialize':
             return reply(r,{supportsConfigurationDoneRequest:true,supportsTerminateRequest:true,
-                supportsEvaluateForHovers:true,supportsFunctionBreakpoints:true})
+                supportsEvaluateForHovers:true,supportsFunctionBreakpoints:true,supportsConditionalBreakpoints:true})
         case 'launch':
             debug=project(a)
             reply(r)
@@ -102,15 +115,18 @@ function request(r) {
             return reply(r)
         case 'setBreakpoints': case 'setFunctionBreakpoints': {
             const match = a.source?.path && path.resolve(a.source.path).toLowerCase()===debug.file.toLowerCase()
+            let filter=false
             const result=(a.breakpoints ?? []).map(bp=>{
                 const ok = r.command==='setFunctionBreakpoints' ? bp.name==='OnTick' :
                     match && (bp.line===debug.line || bp.line===debug.line+1)
-                return ok ? {verified:true,line:debug.line,source:source(debug.file)}
-                    : {verified:false,message:'Breakpoints are available at the OnTick function entry.'}
+                if (!ok || filter) return {verified:false,message:'Use one breakpoint at the OnTick entry.'}
+                filter=condition(bp.condition)
+                return filter ? {verified:true,line:debug.line,source:source(debug.file)}
+                    : {verified:false,message:'Compare Game.<field>, Services.ticks or Services.command to an integer.'}
             })
-            if (match) sourceBreak=result.some(bp=>bp.verified)
-            if (r.command==='setFunctionBreakpoints') functionBreak=result.some(bp=>bp.verified)
-            if (breakpoint() && child && !stopped) command('pause')
+            if (match) sourceBreak=filter
+            if (r.command==='setFunctionBreakpoints') functionBreak=filter
+            if ((match || r.command==='setFunctionBreakpoints') && child && !stopped) command(continuation())
             return reply(r,{breakpoints:result})
         }
         case 'threads': return reply(r,{threads:[{id:1,name:'Godot · Lin'}]})
@@ -128,7 +144,7 @@ function request(r) {
         }
         case 'next': case 'stepIn': case 'stepOut': case 'continue':
             assert(stopped,'Game is already running')
-            command(r.command==='continue' && !breakpoint() ? 'continue':'next')
+            command(r.command==='continue' ? continuation() : 'next')
             stopped=false
             objects.clear()
             reply(r,{allThreadsContinued:true})

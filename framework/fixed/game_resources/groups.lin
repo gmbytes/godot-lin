@@ -1,0 +1,63 @@
+//! Atomic acquisition of up to eight roots. Leases share the dependency cache.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub struct AssetGroup {
+    pub count: I32 = 0
+    leases: Array[AssetLease,8] = Array.Zero()
+}
+
+def AssetGroup {
+    pub fun Ready(self) -> Bool {
+        if self.count < 1 || self.count > self.leases.Len() { return false }
+        let mark = godot.Mark()
+        defer { godot.ReleaseTo(mark) }
+        for i in 0..self.count { if !self.leases[i].Read().Valid() { return false } }
+        true
+    }
+
+    pub fun Read(self,index: I32) -> godot.V {
+        if index < 0 || index >= self.count || index >= self.leases.Len() { return godot.V{} }
+        self.leases[index].Read()
+    }
+
+    pub fun Release(self) -> Bool {
+        if self.count < 1 || self.count > self.leases.Len() { return false }
+        var released = true
+        for i in 0..self.count {
+            if !self.leases[self.count-1-i].Release() { released = false }
+        }
+        released
+    }
+}
+
+pub fun Preload(keys: godot.V) -> AssetGroup { PreloadOwned(keys,0) }
+
+pub fun PreloadPage(page: String,keys: godot.V) -> AssetGroup {
+    let owner = PageOwner(page)
+    if owner <= 0 { return AssetGroup{} }
+    PreloadOwned(keys,owner)
+}
+
+pub fun PreloadScene(keys: godot.V) -> AssetGroup {
+    let owner = Current().sceneOwner
+    if owner <= 0 { return AssetGroup{} }
+    PreloadOwned(keys,owner)
+}
+
+fun PreloadOwned(keys: godot.V,owner: I32) -> AssetGroup {
+    var group = AssetGroup{}
+    if keys.Type() != 28 || keys.Size() < 1 || keys.Size() > group.leases.Len() { return group }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    for i in 0..keys.Size() {
+        let key = keys.At(i)
+        if key.Type() != 4 || keys.Call("count",key).Integer() != 1 { _ = group.Release(); return AssetGroup{} }
+        let lease = AcquireOwned(key,owner)
+        if lease.token == 0 { _ = group.Release(); return AssetGroup{} }
+        group.leases[i] = lease
+        group.count += 1
+    }
+    group
+}

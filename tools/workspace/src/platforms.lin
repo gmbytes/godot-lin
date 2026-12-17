@@ -125,7 +125,10 @@ fun WebPage(g: Game) -> String {
 	Require(w > 0.0 && h > 0.0, "Invalid viewport")
 	let title = Field(Json(g.path + "/game.json"), "title").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
 	let page = Read(PLATFORMS + "/web/index.html").Replace("@TITLE@", title).Replace("@WIDTH@", width).Replace("@HEIGHT@", height)
-	page.Replace("@RATIO_W@", (100.0 * w / h).ToString()).Replace("@RATIO_H@", (100.0 * h / w).ToString())
+	if g.orientation != "" {
+		return page.Replace("@CANVAS_SIZE@","width:100vw; height:100dvh;").Replace("@RESIZE@","2")
+	}
+	page.Replace("@RESIZE@","0").Replace("@CANVAS_SIZE@","width:min(100vw,@RATIO_W@dvh); height:min(@RATIO_H@vw,100dvh);").Replace("@RATIO_W@", (100.0 * w / h).ToString()).Replace("@RATIO_H@", (100.0 * h / w).ToString())
 }
 
 fun Compact(project: String) {

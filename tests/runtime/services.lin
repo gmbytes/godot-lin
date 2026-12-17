@@ -30,6 +30,37 @@ fun TestBus(t: ^Suite) {
     Probe(t,services.Suspend(true) && !services.Advance() && services.Ticks() == before && !services.Suspend(true) && services.Suspend(false),"suspend idempotence")
 }
 
+fun TestPressure(t: ^Suite) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    var ok = services.Listen("busy",470,false)
+    // Start near the end of the ring and force it to wrap.
+    for _ in 0..2 {
+        for _ in 0..31 { ok = ok && services.Emit("busy","payload") }
+        services.Pump()
+    }
+    Probe(t,ok && services.Pending() == 62 && services.ReservedReplies() == 0,"prefill bounded inbox")
+    let url = godot.Str("http://127.0.0.1:"+t.url+"/fixture")
+    let job = services.Enqueue(url,godot.V{},godot.V{},0,471)
+    Probe(t,job > 0 && services.Emit("busy","overflow") && services.Save("pressure","{}",472),"reserve completion slots")
+    Probe(t,services.ReservedReplies() == 2 && !services.Load("pressure",473) && !services.BeginRestore(474),"reject before side effects")
+    Probe(t,services.CancelTransfer(job) && !services.CancelTransfer(job) && services.ReservedReplies() == 1,"one cancellation even under pressure")
+    services.Pump()
+    Probe(t,services.Pending() == 64 && services.ReservedReplies() == 0 && services.Dropped() == 1,"ordinary fan-out cannot consume final replies")
+    for _ in 0..62 {
+        let item = services.Receive()
+        ok = ok && item.action == 470 && item.payload.Read().Is("payload")
+        _ = item.payload.Release()
+    }
+    let cancelled = services.Receive()
+    let saved = services.Receive()
+    Probe(t,ok && cancelled.action == 471 && cancelled.status == -4 && saved.action == 472 && saved.status == 1,"save and cancel delivered once, in order")
+    _ = cancelled.payload.Release()
+    _ = saved.payload.Release()
+    let diag = services.Diagnostics()
+    Probe(t,services.Unlisten("busy",470) && services.Pending() == 0 && diag.Get("inbox_peak").Integer() == 64 && diag.Get("replies_rejected").Integer() >= 2,"capacity returned, rejections measured")
+}
+
 fun TestWindows(t: ^Suite) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
@@ -47,9 +78,13 @@ fun TestWindows(t: ^Suite) {
     _ = services.CloseUI("popup")
     services.Pump()
     Probe(t,menu.Call("is_visible").Boolean() && services.TopUI().Is("menu"),"restore previous UI")
-    Probe(t,services.UnregisterUI("menu") && services.UnregisterUI("popup") && !services.TopUI().Valid(),"empty stack")
+    _ = services.OpenUI("popup")
+    services.Pump()
+    let expired = services.SchedulePage("popup",5,5,421)
+    Probe(t,expired > 0 && host.RemoveChild(b) && b.FreeDetached(),"external deletion of active panel")
+    Probe(t,services.TopUI().Is("menu") && menu.Call("is_visible").Boolean() && services.PageOwner("popup") == 0 && !services.CancelTimer(expired),"dead panel releases owner and restores previous UI")
+    Probe(t,services.UnregisterUI("menu") && !services.TopUI().Valid(),"empty stack")
     _ = a.QueueFree()
-    _ = b.QueueFree()
     Probe(t,services.AllowFlow("","boot","") && services.AllowFlow("boot","battle","ok"),"register transitions")
     _ = services.EnterFlow("boot","")
     _ = services.EnterFlow("battle","denied")
@@ -84,6 +119,135 @@ fun TestWindows(t: ^Suite) {
     Probe(t,next.Return() && services.TrimPool(0) == 1 && !actor.IsValid(),"pool cleanup")
 }
 
+fun AssetsForTest() -> godot.V {
+    let keys = services.Manifest().Get("assets").Call("keys")
+    keys.Call("slice",godot.Int(0),godot.Int(1))
+}
+
+fun TestOwnership(t: ^Suite) {
+    let frame = godot.Mark()
+    defer { godot.ReleaseTo(frame) }
+    let base = services.CacheStats()
+    let next = services.Scene().id
+    let host = services.Host()
+    let count = host.GetChildCount() ?? -1
+    let keys = AssetsForTest()
+    let group = services.Preload(keys)
+    let misses = services.CacheStats().misses
+    let shared = services.Preload(keys)
+    Probe(t,group.Ready() && shared.Ready() && group.Read(0).Type() == 29 && !group.Read(1).Valid() &&
+        services.CacheStats().misses == misses,"group roots share cached bytes")
+    Probe(t,!services.TrimAssets(0) && services.CacheStats().limit == base.limit,"pinned roots survive memory pressure")
+    Probe(t,group.Release() && !group.Release() && !group.Ready() && shared.Ready() && shared.Release(),"release each group exactly once")
+    let broken = keys.Call("duplicate")
+    _ = broken.Call("append",godot.Str("textures/invalid_missing_asset"))
+    Probe(t,!services.Preload(broken).Ready() && services.CacheStats().leases == base.leases,"partial preload releases earlier pins")
+    Probe(t,services.SceneAssets("start",broken) && services.ShowScene("start"),"request invalid group")
+    services.Pump()
+    Probe(t,services.Scene().id == next && services.CacheStats().leases == base.leases,"missing dependency preserves prior scene")
+    Probe(t,services.SceneAssets("start",keys) && services.SetCacheLimit(1) && services.ShowScene("start"),"retry at constrained budget")
+    services.Pump()
+    Probe(t,services.Scene().id == next && services.SetCacheLimit(base.limit),"over-budget activation is reversible")
+    var ok = true
+    for i in 0..100 {
+        let mark = godot.Mark()
+        let old = services.Scene()
+        let token = services.ScheduleScene(5,5,609)
+        let owned = services.PreloadScene(keys)
+        ok = ok && token > 0 && owned.Ready() && services.ListenScene("scene_probe",608,false)
+        ok = ok && services.Emit("scene_probe","old") && services.ShowScene(if i%2 == 0 { "start" } else { "next" })
+        services.Pump()
+        let expected = if i%2 == 0 { base.leases+1 } else { base.leases }
+        ok = ok && services.Scene().id != old.id && !old.IsValid() && !owned.Ready() && !services.CancelTimer(token)
+        ok = ok && services.Pending() == 0 && services.CacheStats().leases == expected && (host.GetChildCount() ?? -1) == count
+        if !ok {
+            Trace("SCENE_SWAP_FAILED i="+I64ToString(i)+" ownerTimer="+I64ToString(token as I64)+" held="+I64ToString(owned.count as I64)+
+                " old="+I64ToString(old.id)+" now="+I64ToString(services.Scene().id)+" nodes="+I64ToString((host.GetChildCount() ?? -1) as I64)+
+                " expected="+I64ToString(count as I64)+" leases="+I64ToString(services.CacheStats().leases as I64)+" pending="+I64ToString(services.Pending() as I64))
+            godot.ReleaseTo(mark)
+            break
+        }
+        godot.ReleaseTo(mark)
+    }
+    Probe(t,ok,"100 scene swaps, constant nodes, no stale events, timers or leases")
+}
+
+fun TestPages(t: ^Suite) {
+    if !services.HasPage("settings") { return }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    _ = services.RefreshScreen(Portrait(),true)
+    Probe(t,!services.ShowPage("missing") && services.ShowPage("settings") && services.PageActive(),"pending page captures input")
+    services.Pump()
+    let original = services.EffectsEnabled()
+    let token = services.PageOwner("settings")
+    Probe(t,token > 0 && services.TopUI().Is("settings") && services.ListenPage("settings","effects_changed",407,false),"opened shared settings")
+    let layout = services.Screen()
+    Probe(t,services.SetTextScale(150) && services.Screen().fontScale == 1.5 && services.Screen().scale == layout.scale &&
+        services.Screen().version > layout.version && services.PageOwner("settings") == token,"larger text preserves layout scale and owner")
+    let enlarged = services.Screen().version
+    Probe(t,!services.SetTextScale(99) && services.SetTextScale(150) && services.Screen().version == enlarged && services.SetTextScale(100),"font limits and idempotent change")
+    let dialog = layout.dialog
+    let middle = (dialog.x+dialog.w*0.5)*layout.scale
+    let toggle = services.Input{kind:1;pressed:true;key:1;px:middle;py:(dialog.y+dialog.h*0.54)*layout.scale}
+    let back = services.Input{kind:1;pressed:true;key:1;px:middle;py:(dialog.y+dialog.h*0.80)*layout.scale}
+    Probe(t,services.PageInput(toggle) && services.EffectsEnabled() != original,"press settings in screen pixels")
+    Probe(t,services.SetEffects(!original) && services.SetEffects(!original) && services.Pending() == 1,"identical setting writes notify once")
+    let changed = services.Receive()
+    Probe(t,changed.action == 407 && changed.payload.Read().Boolean() == !original && services.Preference("effects_enabled").Boolean() == !original,"persist before notify")
+    _ = changed.payload.Release()
+    Probe(t,services.SetEffects(original) && services.Pending() == 1,"restore effects")
+    let held = services.PreloadPage("settings",AssetsForTest())
+    let clock = services.SchedulePage("settings",5,5,412)
+    Probe(t,clock > 0 && held.Ready(),"page-scoped timer and resource")
+    let request = services.FetchPage("settings",godot.Str("http://127.0.0.1:"+t.url+"/fixture"),408)
+    Probe(t,request > 0 && services.TransferCount() == 1,"bind request to page")
+    Probe(t,services.PageInput(back) && !services.PageActive() && services.Pending() == 0 && services.TransferCount() == 0,"close cancels queued work")
+    Probe(t,!held.Ready() && !services.CancelTimer(clock) && services.SchedulePage("settings",5,0,412) == 0,"page closure retires resource and timer")
+    Probe(t,!services.CancelTransfer(request) && !services.Unlisten("effects_changed",407) && !services.ListenPage("settings","late",407,false),"closed scope rejects callbacks")
+    let children = services.Host().GetChildCount() ?? -1
+    var ok = true
+    for _ in 0..100 {
+        let frame = godot.Mark()
+        ok = ok && services.ShowPage("settings")
+        services.Pump()
+        ok = ok && services.PageOwner("settings") > token && services.ListenPage("settings","test",407,false)
+        if services.HasPage("confirm") {
+            ok = ok && services.ShowPage("confirm")
+            services.Pump()
+            ok = ok && services.TopUI().Is("confirm") && services.BackUI() && services.TopUI().Is("settings")
+        }
+        ok = ok && services.BackUI() && !services.PageActive() && !services.TopUI().Valid()
+        godot.ReleaseTo(frame)
+    }
+    Probe(t,ok && (services.Host().GetChildCount() ?? -1) == children && services.Pending() == 0,"100 page cycles, no leaked nodes or listeners")
+}
+
+// A result belongs to the parent. Closing the modal must only cancel work
+// owned by that modal, including its own pending subscription.
+fun TestDialog(t: ^Suite,name: String,event: String) {
+    if !services.HasPage(name) { return }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    _ = services.RefreshScreen(Portrait(),true)
+    let screen = services.Screen()
+    let d = screen.dialog
+    let primary = services.Input{kind:1;key:1;pressed:true;px:(d.x+d.w*0.5)*screen.scale;py:(d.y+d.h*0.54)*screen.scale}
+    let escape = services.Input{kind:2;key:4194305;pressed:true}
+    Probe(t,screen.ready && services.ShowPage(name) && services.PageInput(primary),"pending modal blocks click through "+name)
+    services.Pump()
+    let owner = services.PageOwner(name)
+    Probe(t,owner > 0 && services.TopUI().Is(name) && services.Listen(event,676,true) && services.ListenPage(name,event,677,false),"active result listeners "+name)
+    Probe(t,services.PageInput(primary) && !services.PageActive() && services.Pending() == 1,"primary closes exactly one modal "+name)
+    let result = services.Receive()
+    Probe(t,result.action == 676 && result.payload.Read().Integer() == owner as I64 && services.Pending() == 0,"only parent receives result "+name)
+    _ = result.payload.Release()
+    _ = services.ShowPage(name)
+    services.Pump()
+    Probe(t,services.PageOwner(name) > owner && services.PageInput(escape) && !services.PageActive() &&
+        !services.PageInput(primary) && services.Pending() == 0,"escape does not fire primary action "+name)
+}
+
 fun TestStorage(t: ^Suite) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
@@ -112,6 +276,27 @@ fun TestStorage(t: ^Suite) {
     Probe(t,services.StopSound(audio) && !services.Playing(audio),"audio cleanup")
 }
 
+fun TestTimings(t: ^Suite) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    Probe(t,services.TimingStart() == -1 && !services.TimingReport().Get("enabled").Boolean(),"disabled timings have no samples")
+    services.EnableTimings(true)
+    for _ in 0..127 {
+        let start = services.TimingStart()
+        services.TimingEnd(services.TIME_GAME,start)
+    }
+    services.TimingEnd(services.TIME_ASSET,-1)
+    let report = services.TimingReport()
+    let game = report.Get("game")
+    Probe(t,game.Get("count").Integer() == 120 && report.Get("asset").Get("count").Integer() == 0 &&
+        game.Get("p50").Integer() <= game.Get("p95").Integer() && game.Get("p95").Integer() <= game.Get("p99").Integer() &&
+        game.Get("p99").Integer() <= game.Get("peak").Integer(),"timing ring wraps and stages are isolated")
+    services.EnableTimings(false)
+    services.EnableTimings(true)
+    Probe(t,services.TimingReport().Get("game").Get("count").Integer() == 0,"reopening timing window clears old data")
+    services.EnableTimings(false)
+}
+
 fun TestNetwork(t: ^Suite) {
     let root = "http://127.0.0.1:"+t.url
     let url = godot.Str(root+"/fixture")
@@ -134,6 +319,11 @@ fun TestNetwork(t: ^Suite) {
     t.d = services.Enqueue(godot.Str(root+"/missing"),none,none,0,513)
     t.e = services.Enqueue(godot.Str(root+"/large"),none,none,0,514)
     Probe(t,t.a*t.b > 0 && services.TransferCount() == 5,"queue downloads")
+    Probe(t,services.Retryable(503) && services.Retryable(-2) && !services.Retryable(-5) &&
+        !services.Retryable(-4) && !services.Retryable(404),"retry transport failures only")
+    Probe(t,services.EnqueueGet(url,none,none,0,515,0,1) == 0 && services.EnqueueGet(url,none,none,0,515,1000,4) == 0,"bound transfer policy")
+    Probe(t,services.EnqueueGet(godot.Str(root+"/flaky"),none,none,0,515,2000,1) > 0 &&
+        services.EnqueueGet(godot.Str(root+"/slow"),none,none,0,516,300,0) > 0,"queue timeout and retry")
     let channel = godot.Str("local")
     let socket = godot.Str("ws://127.0.0.1:"+t.url+"/socket")
     Probe(t,services.OpenSocket(channel,socket,520) && !services.OpenSocket(channel,socket,520),"single socket")
@@ -152,6 +342,14 @@ fun DriveNetwork(t: ^Suite) {
             if m.action == 513 { Probe(t,m.status == 404 && !value.Valid(),"HTTP 404"); t.mask = t.mask | 8 }
             if m.action == 514 { Probe(t,m.status == -3 && !value.Valid(),"oversized response"); t.mask = t.mask | 16 }
         }
+        if m.action == 515 {
+            Probe(t,m.status == 200 && value.Call("get_string_from_utf8").Is("ok") && (t.mask & 128) == 0,"single reply after retry")
+            t.mask = t.mask | 128
+        }
+        if m.action == 516 {
+            Probe(t,m.status == -2 && !value.Valid() && (t.mask & 256) == 0,"timed out GET")
+            t.mask = t.mask | 256
+        }
         if m.action == 520 {
             if m.status == 1 { _ = services.SendText("local","echo") }
             if m.status == 2 {
@@ -163,8 +361,11 @@ fun DriveNetwork(t: ^Suite) {
         }
         _ = m.payload.Release()
     }
-    if t.mask == 127 || services.Milliseconds()-t.began > 11000 {
-        Probe(t,t.mask == 127 && services.ChannelCount() == 0 && services.TransferCount() == 0,"network complete "+I64ToString(t.mask))
+    if t.mask == 511 || services.Milliseconds()-t.began > 11000 {
+        Probe(t,t.mask == 511 && services.ChannelCount() == 0 && services.TransferCount() == 0,"network complete "+I64ToString(t.mask))
+        let log = services.Diagnostics()
+        Probe(t,log.Get("network_retries").Integer() == 1 && log.Get("network_timeouts").Integer() == 1,"network counters")
+        Probe(t,services.ReservedReplies() == 0,"no outstanding completion slots")
         TestDone(t,"SERVICES")
     }
 }
@@ -173,7 +374,13 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
     if t.step == 0 {
         TestBus(t)
         TestWindows(t)
+        TestOwnership(t)
+        TestPages(t)
+        TestDialog(t,"confirm","confirmed")
+        TestDialog(t,"loading","cancelled")
+        TestDialog(t,"retry","retry_requested")
         TestStorage(t)
+        TestTimings(t)
         t.step = 1
         return
     }
@@ -182,6 +389,7 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
         let timer = services.Receive()
         Probe(t,timer.action == 455 && services.Pending() == 0,"fixed-tick timer fired once")
         Probe(t,services.Dropped() == 0,"no dropped callbacks")
+        TestPressure(t)
         TestNetwork(t)
         t.step = 2
     } else { DriveNetwork(t) }

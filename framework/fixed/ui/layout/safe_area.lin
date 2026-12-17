@@ -1,0 +1,41 @@
+//! All host measurements use the same origin and unit as incoming viewport events.
+@file:NoGC
+
+pub struct ScreenMetrics {
+    pub width: F64 = 0.0
+    pub height: F64 = 0.0
+    pub density: F64 = 1.0
+    pub left: F64 = 0.0
+    pub top: F64 = 0.0
+    pub right: F64 = 0.0
+    pub bottom: F64 = 0.0
+    pub keyboard: F64 = 0.0
+    pub capsule: Bounds = Bounds{}
+    pub hinge: Bounds = Bounds{}
+    pub fontScale: F64 = 1.0
+}
+
+fun SameBounds(a: Bounds,b: Bounds) -> Bool { a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h }
+
+pub fun SameMetrics(a: ScreenMetrics,b: ScreenMetrics) -> Bool {
+    a.width == b.width && a.height == b.height && a.density == b.density &&
+    a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom &&
+    a.keyboard == b.keyboard && a.fontScale == b.fontScale && SameBounds(a.capsule,b.capsule) && SameBounds(a.hinge,b.hinge)
+}
+
+fun SafeBounds(m: ScreenMetrics,s: F64) -> Bounds {
+    var left = Larger(0.0,m.left)
+    var top = Larger(0.0,m.top)
+    var right = m.width-Larger(0.0,m.right)
+    var bottom = m.height-Larger(0.0,Larger(m.bottom,m.keyboard))
+    let r = m.hinge
+    // Keep one continuous pane. Never place a command or a world target across the hinge.
+    if r.w > 0.0 && r.h > 0.0 && r.x < right && r.y < bottom && r.x+r.w > left && r.y+r.h > top {
+        if r.h >= r.w {
+            if r.x-left >= right-r.x-r.w { right = r.x } else { left = r.x+r.w }
+        } else {
+            if r.y-top >= bottom-r.y-r.h { bottom = r.y } else { top = r.y+r.h }
+        }
+    }
+    BoxAt(left/s,top/s,Larger(0.0,right-left)/s,Larger(0.0,bottom-top)/s)
+}

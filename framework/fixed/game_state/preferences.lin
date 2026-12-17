@@ -1,0 +1,21 @@
+@file:NoGC
+@file:Unsafe
+import godot
+
+fun Settings() -> godot.V {
+    let value = LoadState("_lin_settings",1)
+    if value.Type() == 27 { return value }
+    Dict()
+}
+
+fun StoreSetting(key: godot.V,value: godot.V) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if !SafeName(key) || value.Type() > 4 { return false }
+    let values = Settings()
+    if values.Size() >= 512 && !values.Call("has",key).Boolean() { return false }
+    Put(values,key,value) && SaveState("_lin_settings",values,1)
+}
+
+pub fun SetPreference(key: String,value: godot.V) -> Bool { StoreSetting(godot.Str(key),value) }
+pub fun Preference(key: String) -> godot.V { Settings().Get(key) }

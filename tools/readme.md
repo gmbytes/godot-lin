@@ -5,6 +5,8 @@
 | 目录 | 入口与职责 | 验证命令 |
 |---|---|---|
 | [workspace/](workspace/lin.toml) | [Lin 主程序](workspace/src/main.lin)负责初始化、建项、编译、导出和发布 | `just check --api --starter` |
+| [sdk/](sdk/export.mjs) | 导出共享 SDK 与独立仓库，验证升级与回退 | `just test-sdk tower` |
+| [editor/](editor/) | 源码映射、VS Code、诊断、进程内预览与延迟测量 | `just test-editor tower`、`just dev tower --check` |
 | [bundle/](bundle/main.mjs) | 按清单生成源码包或指定游戏的可玩 ZIP，附带 SHA-256 | `just bundle` |
 | [exporters/wechat/](exporters/wechat/exporter.mjs) | 准备模板，调用独立微信插件后检查产物、同步开发者工具目录 | `just plugin`、`just test tower -p wechat` |
 | [exporters/apple/](exporters/apple/probe.mjs) | ARM64 链接与符号检查 | `just probe tower -p macos` |

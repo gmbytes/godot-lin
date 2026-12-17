@@ -27,10 +27,20 @@ just lin version
 just plugin
 just web-engine full
 just web-engine compact_2d
-just test-editor
+just test-editor tower
+just native-debug tower --check
+just dev tower --check
+just test-sdk tower --wechat
+just test-layout
+just test-layout tower
+just replay tower
 just binding
 just binding-nogc
 just check --api --starter
+just check --starter --orientation landscape
+just check --starter --orientation portrait
+just check --starter --orientation portrait -p web
+just check --starter --orientation portrait -p wechat
 just check --starter -p web
 just check --starter -p wechat
 just binding-scenes
@@ -48,11 +58,38 @@ just verify-tower
 
 - `just unit` 用热更记录验证 Lin 的嵌套泛型字段布局、复制后追加列表、列表扩容和下标函数调用。还会检查源码包只带当前版本的工具链补丁。
 - `just binding` 运行生成器单测，检查无 GC 包并编译 Windows 与 WASM 独立验证工程。`just unit` 还会运行 WASM 测试，并从独立副本移除 `hosted.lin`，强制引用全部生成的场景入口和数学构造器进行 `--bare` 链接。
-- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。`--api` 对照 Godot 4.8 核对 69 个 ABI 字段偏移、32 个 C 接口、296 个 MethodBind 哈希、2 个内置数组方法、39 个类、86 组属性和 26 个信号。它还会检查扩展绑定的 985 个类和 15,214 个方法，编译 4 个故意违反 NoGC 的用例，要求编译器拒绝。`--starter` 在独立临时路径建项并运行 31 项检查，覆盖点击、读回、计分与重开。默认 Windows，也支持 `-p web` 和 `-p wechat`。
+- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。`--api` 对照 Godot 4.8 核对 69 个 ABI 字段偏移、32 个 C 接口、296 个 MethodBind 哈希、2 个内置数组方法、39 个类、86 组属性和 26 个信号。它还会检查扩展绑定的 985 个类和 15,214 个方法，编译 4 个故意违反 NoGC 的用例，要求编译器拒绝。`--starter` 直接使用模板在隔离输出中运行 34 项首版检查，覆盖设计坐标、关联表、点击、读回、计分与重开。追加 `--orientation` 可运行与建项共用的生成流程，仅验证对应方向的首包。完整的 Windows 服务、第一次更新和回退回归由不带方向的命令执行。默认 Windows，也支持 `-p web` 和 `-p wechat`。
 - `just binding-scenes` 需要 `just setup`、Node.js 24、Chrome、微信导出插件和两种 LinHost 引擎。实测 Windows 63 项、Web 62 项、微信模拟 61 项。覆盖 Windows Godot、WebGL 2 和微信入口浏览器模拟，检查 UI、节点与资源释放、信号、物理、动画、3D、输入、音频及一万次移动。还会以 11 份故意破坏的引擎接口描述和托管分配反例验证检查能拦截错误。浏览器日志保存在 `bin/reports/bindings/`。
-- Tower 本地实现的 Windows 测试共 98 项，WASM 版 96 项，包含敌人实例化、移动、离场和重开清理。演示在第 7726 帧完成八波，生命 11、金币 247、击败 119、漏怪 1。每波守恒条件由示例自行断言。
-- `just live tower` 用 33 项检查覆盖接口兼容、累计代码更新、资源更新、损坏拒绝和回滚。`just updates tower` 用本地回环服务模拟 CDN，检查签名、灰度、过期、缓存复用、异常中断、恢复和降级。`just services tower` 覆盖 55 项服务断言，包含资源依赖、对象池、存档、UI、HTTP 和 WebSocket。
+- Tower 的 Windows 测试共 108 项，WASM 版 106 项，包含敌人实例化、移动、离场和重开清理。输入回归覆盖按下卡片、中途取消、布局变化后松手、关闭建造选择框以及重复松手只结算一次。演示在第 7726 帧完成八波，生命 11、金币 247、击败 119、漏怪 1。每波守恒条件由示例自行断言。
+- `just live tower` 用 33 项检查覆盖接口兼容、累计代码更新、资源更新、损坏拒绝和回滚。`just updates tower` 用本地回环服务模拟 CDN，检查签名、灰度、过期、缓存复用、异常中断、恢复和降级。`just services tower` 覆盖 112 项服务断言，包含资源依赖、对象池、存档、弹窗结果、固定容量队列、运行耗时、HTTP 和 WebSocket。
 - 本机验证日志位于 `bin/games/<id>/<目标>/`。使用 `just paths tower -p windows` 定位。测试的用户数据写入独立目录。
+
+### 共享框架的验收方法
+
+| 范围 | 实际检查 | 不覆盖的部分 |
+|---|---|---|
+| 编译边界 | `just check --api` 检查 99 份 Lin 源文件和 4 个应当失败的分配用例。`just unit` 用 `--bare` 链接场景绑定 | Godot 节点、Variant、游戏 VM 和脚本回调的总体内存分配 |
+| 自适应 | 原生和 WASM 各 744 组布局输入，横、竖各 192 组可布局、360 组方向不匹配。Tower 专项另测每端 3,072 个建造位坐标及 HUD | 异形屏实物、系统字体与软键盘行为 |
+| 服务与版本 | Windows 实测弹窗、100 次页面和场景开关、监听与资源释放，活动对局更新 33 项，回环下载和故障注入 125 项 | 公网 CDN、商店审核及真实流量 |
+| 编辑和预览 | 入口与帧断点、命令命中、只读监视、LLDB 函数调用栈、配置与规则更新、失败保留原对局 | 原生逐行单步、LBC 单步、WASM 源码断点 |
+
+`just test-layout` 用 `--bare` 链接 Windows 动态库，执行没有宿主导入的 WASM，再把每个样本与 Windows 命令行程序的结果比对。`just test-layout tower` 追加示例断言，包含 192 组横屏布局的 1,536 个候选按钮中心。按物理像素取整后，每个点都只命中目标按钮。`just replay tower` 直接编译游戏逻辑，不启动 Godot。`just verify-tower` 则读取各平台的运行日志，需先完成对应平台的测试。已有手机记录只对当时的包有效。
+
+### 共享框架回归记录
+
+2026-12-18 本机执行。Tower 是唯一示例，横屏和竖屏模板分别使用隔离目录。
+
+| 目标 | 结果 |
+|---|---|
+| Windows、Linux | Windows 开发版两轮、打包版一轮，WSL2 中的 Linux 打包版一轮，每轮 108 项 |
+| 雷电模拟器 | Android x86_64 和 ARM64 各 108 项及实际触控输入 |
+| 标准 Web、2D Web | 每端 106 项，另测签名资源安装、连续两次离线重启及 IDBFS 恢复 |
+| 微信小游戏模拟 | 106 项、18 个 WASM 场景、10 个触控检查、窗口变化与前后台。独立 QA 包另测四次启动、两轮触控、PCM 数据与坏档恢复 |
+| 预置规则与 Apple | Windows 预置规则回归通过。iOS、macOS 完成 ARM64 静态链接检查，未在 Apple 设备上运行 |
+| 起步模板 | 横竖屏在 Windows、Web 和微信模拟入口均通过 34 项。默认 Windows 测试另跑服务、活动更新、首次补丁及故障恢复 |
+| 独立仓库与开发工具 | 验证本地 SDK、升级冲突和回退。四种操作各 50 次的结果见[编辑器测量](editor.md#本机实测) |
+
+`just verify-tower` 汇总九次运行的 72 个逐波检查点。纯 Lin 回放在原生和 WASM 另各执行三次，最终均为 `7726 / 11 / 247 / 119 / 1`。新版的 Android 和微信真机验收仍待补充。
 
 ## 示例字体
 
@@ -108,7 +145,9 @@ just probe tower -p macos
 - Android 普通包按设备使用兼容渲染，雷电验收包使用模拟器专用渲染配置。真实手机和雷电 ARM64 QA 分开构建，包名末尾为 `.device`。测试会安装对应 QA 包，开始第一波，检查音频通道和存档，切到桌面再返回，冷启动复查读档。运行前让目标设备保持解锁并留在测试状态，按屏幕提示确认安装权限。播放状态需要配合实际听音。
 - `just device tower -p android-arm64` 后执行 `just test-device tower <USB设备序列号>`。雷电使用 `just device tower -p android-arm64 --emulator` 和 `just test-device tower emulator-5554 --emulator`，按实例调整序列号。结果存放在对应设备构建目录下的 `qa/result.json`。
 
-### Lin 0.12.0 实测记录
+### Lin 0.12.0 升级时的实测记录
+
+以下为迁移共享 UI 和玩法目录前的历史结果。新布局改动需要在相同设备上重新验证，模拟器、Chrome 和链接检查分别记账。
 
 | 环境 | 结果 |
 |---|---|

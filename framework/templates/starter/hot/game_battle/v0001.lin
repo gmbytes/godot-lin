@@ -1,4 +1,0 @@
-pub fun Penalty(score: I64) -> I64 {
-    if score > 2 { return 2 }
-    0
-}

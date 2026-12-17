@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {readZip,writeZip} from '../tools/shared/archive.mjs'
 import {sources,ignored,safeBytes} from '../tools/bundle/main.mjs'
-import {towerText} from '../examples/tower/tools/font.mjs'
 import {save,write,read,inside,temporary,exists,spec} from '../tools/shared/host.mjs'
 import {sync,fingerprints,pluginVersion} from '../tools/exporters/wechat/preview.mjs'
 
@@ -20,7 +19,7 @@ test('source package excludes credentials, generated files and SDKs',()=>{
         assert(entries.has(binding+file),file)
     for (const name of entries.keys()) assert(!name.startsWith(binding+'bin/') && !name.startsWith(binding+'.git/'),name)
     for (const name of ['justfile','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/bundle/main.mjs','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)
-    for (const name of entries.keys()) assert(!/^(keys|bin)\/|\/\.git\/|\.pem$|\.keystore$/i.test(name),name)
+    for (const name of entries.keys()) assert(!/^(keys|bin|games)\/|\/\.git\/|\.pem$|\.keystore$/i.test(name),name)
     for (const name of entries.keys()) assert(!/\.(?:gd|gdc|gde)(?:\.uid)?$/i.test(name),name)
     for (const name of ['native','web','session','bytecode','preset']) assert(entries.has('framework/templates/game_host/'+name+'.lin'))
     assert([...entries.keys()].every(name=>!name.startsWith('runtime/')))
@@ -70,7 +69,8 @@ test('ZIP round trip with UTF-8 names and empty markers, invalid names and CRC',
         assert.throws(()=>writeZip(file,[...entries,[name,Buffer.alloc(1)]]))
 })
 
-test('Tower fixed and hot Lin labels have glyphs without a system font',()=>{
+test('Tower fixed and hot Lin labels have glyphs without a system font',{skip:!exists('examples/tower')},async()=>{
+    const {towerText}=await import('../examples/tower/tools/font.mjs')
     const font=fs.readFileSync('examples/tower/godot/fonts/meadow.ttf')
     const u16=p=>font.readUInt16BE(p), u32=p=>font.readUInt32BE(p)
     let cmap

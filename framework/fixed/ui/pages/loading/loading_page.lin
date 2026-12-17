@@ -1,0 +1,6 @@
+@file:NoGC
+import godot
+
+fun CancelLoading() {
+    Publish(godot.Str("cancelled"),godot.Int(PageOwner("loading") as I64))
+}

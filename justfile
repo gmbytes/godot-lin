@@ -33,6 +33,14 @@ install:
     if ((Get-LinDigest $vsix) -ne $spec.vscode_sha256) { throw 'Unexpected Lin VS Code package' }; \
     $version = & $bin version; if ($LASTEXITCODE -or $version -ne "lin $($spec.version) (x86_64-windows)") { throw "Unexpected compiler: $version" }
 
+# 用纯 Lin 回放游戏输入并比对原生和 WASM 的每个检查点
+replay *$LIN_ARGS: install
+    node tests/gameplay/replay.mjs '{{lin}}'; exit $LASTEXITCODE
+
+# 在本机和 WASM 验证横竖屏布局、触点与建造位
+test-layout *$LIN_ARGS: install
+    node tests/layout/run.mjs '{{lin}}'; exit $LASTEXITCODE
+
 # 查看版本或调用本地编译器
 lin *$LIN_ARGS="version": install
     & '{{lin}}' ($env:LIN_ARGS -split ' '); exit $LASTEXITCODE
@@ -82,6 +90,10 @@ _editor: _tools
     $exe = 'bin/tools/lin_editor.exe'; $sources = Get-Item tools/editor/launcher.lin,plugins/third-party/dependencies.json,justfile; \
     if (!(Test-Path -LiteralPath $exe) -or ($sources | Where-Object LastWriteTimeUtc -gt (Get-Item $exe).LastWriteTimeUtc)) { & '{{lin}}' build tools/editor/launcher.lin -o $exe; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
 
+# 刷新开发索引，保留已安装的 VS Code 插件
+index *$LIN_ARGS: _tools
+    & '{{tool}}' editor; exit $LASTEXITCODE
+
 # 为 VS Code 单独生成开发工程，不构建游戏、不改动密钥
 editor *$LIN_ARGS: _editor
     & '{{tool}}' editor; if ($LASTEXITCODE) { exit $LASTEXITCODE }; node tools/editor/package.mjs; exit $LASTEXITCODE
@@ -91,12 +103,36 @@ vscode: editor
     $vsix = '{{lin_vsix}}'; & code.cmd --install-extension $vsix --install-extension bin/editor/lin_debug.vsix; exit $LASTEXITCODE
 
 # 验证插件所用的真实语言服务及调试进程
-test-editor: editor (debug "tower")
-    node tests/editor/language.mjs; if ($LASTEXITCODE) { exit $LASTEXITCODE }; node tests/editor/debug.mjs; exit $LASTEXITCODE
+test-editor *$LIN_ARGS: _editor
+    $id = $env:LIN_ARGS; \
+    if (!$id) { & '{{tool}}' list; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if ([Console]::IsInputRedirected) { throw 'Specify just test-editor <game>' }; $id = Read-Host '请选择游戏目录名' }; \
+    if ($id -cnotmatch '^[a-z][a-z0-9_]{0,47}$') { throw 'Invalid game id' }; \
+    just editor $id; if ($LASTEXITCODE) { exit $LASTEXITCODE }; just debug $id; if ($LASTEXITCODE) { exit $LASTEXITCODE }; \
+    node tests/editor/language.mjs $id; if ($LASTEXITCODE) { exit $LASTEXITCODE }; node tests/editor/debug.mjs $id; exit $LASTEXITCODE
+
+# 通过 LLDB 观察 Windows 固定包函数与真实调用栈，--check 自动验收
+native-debug *$LIN_ARGS: _tools
+    node tools/editor/native.mjs; exit $LASTEXITCODE
 
 # 创建仅用于本地调试的独立 Windows 工程
 debug *$LIN_ARGS: _tools
     $env:APPDATA = Join-Path $env:LIN_ROOT 'bin/test_appdata'; & '{{tool}}' debug; exit $LASTEXITCODE
+
+# 单独校验游戏配置、资源路径、语言键和依赖
+validate *$LIN_ARGS: _tools
+    & '{{tool}}' validate; exit $LASTEXITCODE
+
+# 生成只含框架、工具和插件的本地版本包
+sdk *$LIN_ARGS:
+    node tools/sdk/export.mjs sdk; exit $LASTEXITCODE
+
+# 把指定游戏与版本锁打包为独立的源码工程
+standalone *$LIN_ARGS:
+    node tools/sdk/export.mjs standalone; exit $LASTEXITCODE
+
+# 隔离验收版本锁、升级与回退。加 --wechat 可在独立目录生成 QA 包并验证存档恢复
+test-sdk *$LIN_ARGS:
+    node tests/sdk/upgrade.mjs; exit $LASTEXITCODE
 
 # 列出项目
 list: _tools
@@ -110,9 +146,23 @@ paths *$LIN_ARGS: _tools
 new *$LIN_ARGS: _tools
     & '{{tool}}' new; exit $LASTEXITCODE
 
+# 只预览现有工程的迁移差异，保留包名、存档和业务代码
+migrate *$LIN_ARGS: _tools
+    & '{{tool}}' migrate; exit $LASTEXITCODE
+
 # 编译 Lin 并生成可用 Godot 打开的工程
 build *$LIN_ARGS: _tools
     $env:APPDATA = Join-Path $env:LIN_ROOT 'bin/test_appdata'; & '{{tool}}' build; exit $LASTEXITCODE
+
+# 保存配置和规则时在本机验签并激活，--check 运行无窗口回归
+dev *$LIN_ARGS: _tools
+    node tools/editor/dev.mjs; exit $LASTEXITCODE
+
+# 预热后测 50 次真实 LSP、配置和可热更规则的保存预览
+bench-editor $LIN_ARGS: _editor
+    $id=$env:LIN_ARGS; just editor $id; if ($LASTEXITCODE) { exit $LASTEXITCODE }; \
+    node tests/editor/language.mjs $id --bench; if ($LASTEXITCODE) { exit $LASTEXITCODE }; \
+    $env:LIN_ARGS="$id --bench"; node tools/editor/dev.mjs; exit $LASTEXITCODE
 
 # 启动游戏，可加 --watch 或 --skip-build
 run *$LIN_ARGS: _tools

@@ -1,0 +1,18 @@
+@file:NoGC
+@file:Unsafe
+@file:When(BuildTarget.ARCH == .Wasm32)
+
+@Extern("gd_screen",lib: "env")
+fun ScreenValue(index: I32) -> F64
+
+fun MeasureWindow(w: F64,h: F64) -> ScreenMetrics {
+    let css = ScreenValue(0)
+    let ratio = if css > 0.0 && w > 0.0 { w/css } else { 1.0 }
+    ScreenMetrics{
+        width:w;height:h;density:ratio
+        left:ScreenValue(1)*ratio;top:ScreenValue(2)*ratio
+        right:ScreenValue(3)*ratio;bottom:ScreenValue(4)*ratio
+        keyboard:ScreenValue(9)*ratio;fontScale:Larger(1.0,ScreenValue(10))
+        capsule:BoxAt(ScreenValue(5)*ratio,ScreenValue(6)*ratio,ScreenValue(7)*ratio,ScreenValue(8)*ratio)
+    }
+}

@@ -1,0 +1,29 @@
+@file:NoGC
+@file:Unsafe
+import godot
+
+// Allowed transitions are pairs. An empty guard accepts any payload.
+pub fun AllowFlow(from: String,to: String,guard: String) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let start = godot.Str(from)
+    let end = godot.Str(to)
+    if (from != "" && !SafeName(start)) || !SafeName(end) || from == to { return false }
+    let edges = Store("flows")
+    if edges.Size() >= 128 { return false }
+    Put(edges,Join(Join(start,godot.Str("/")),end),godot.Str(guard))
+}
+pub fun Flow() -> godot.V { RootData().Call("get",godot.Str("flow"),godot.Str("")) }
+
+fun Transition(next: godot.V,payload: godot.V) -> Bool {
+    if !SafeName(next) { return false }
+    let current = Flow()
+    let edge = Join(Join(current,godot.Str("/")),next)
+    let guard = Store("flows").Call("get",edge)
+    if !guard.Valid() || (!guard.Is("") && !Same(guard,payload)) { return false }
+    if !Set(RootData(),"flow",next) { return false }
+    if !current.Is("") { Publish(godot.Str("flow_exit"),current) }
+    Publish(godot.Str("flow_enter"),next)
+    Publish(next,payload)
+    true
+}

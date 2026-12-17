@@ -1,5 +1,7 @@
 //! Minimal game-specific callbacks. All platform lifetime and data access live in the framework.
 import godot
+import src.gameplay.aim
+import src.ui
 import services
 import rules
 import std.strings
@@ -26,79 +28,83 @@ fun OnReady(g: ^Game) -> Bool {
     let err = godot.ImageApi.LoadPngFromBuffer(image,services.Asset(godot.Str("textures/star")))
     if (err ?? -1) != 0 { return false }
     let texture = godot.ImageTextureApi.CreateFromImage(image)
-    let star = godot.Obj(root.GetNode("../Target/Core").id)
+    let star = godot.Obj(root.GetNode("../Field/Target/Core").id)
     if !texture.Valid() || !godot.Sprite2DApi.SetTexture(star,texture) { return false }
     if !godot.Node2DApi.SetScale(star,godot.Vector2.New(0.62,0.62)) { return false }
     let font = godot.ThemeDBApi.GetFallbackFont()
     g.background = godot.Layer.New(root,-2,font,godot.V{})
     g.aim = godot.Layer.New(g.target.AsNode(),-1,font,godot.V{})
+    ApplyLayout(g)
     let record = services.LoadState("record",1)
     if record.Type() == 27 { g.best = record.Get("best").Number() as I64 }
     g.background.Valid() && g.aim.Valid() && g.title != "" && font.Valid()
+}
+
+fun ApplyLayout(g: ^Game) {
+    let a = services.Screen()
+    if a.version == g.layout.version { return }
+    g.dirty = true
+    g.layout = a
+    if a.scale <= 0.0 { return }
+    g.background.Place(0.0,0.0,a.scale)
+    let parent = godot.Obj(services.Host().GetNode("../Field").id)
+    let label = godot.Obj(g.display.id)
+    _ = parent.Call("set_visible",godot.Flag(a.ready))
+    _ = label.Call("set_visible",godot.Flag(a.ready))
+    if !a.ready { return }
+    let field = a.field
+    g.world = services.FitWorld(services.BoxAt(field.x,field.y+66.0,field.w,field.h-66.0),services.BoxAt(0.0,80.0,960.0,370.0))
+    let tr = g.world
+    let s = a.scale
+    _ = parent.Call("set_position",godot.XY(tr.x*s,tr.y*s))
+    _ = parent.Call("set_scale",godot.XY(tr.scale*s,tr.scale*s))
+    _ = label.Call("set_position",godot.XY((a.header.x+a.header.w-230.0)*s,a.header.y*s))
+    _ = label.Call("set_scale",godot.XY(1.2*s,1.2*s))
+    Trace("UI_TARGET field "+I64ToString((tr.X(30.0)*s) as I64)+" "+I64ToString((tr.Y(200.0)*s) as I64)+" "+I64ToString((a.width*s) as I64)+" "+I64ToString((a.height*s) as I64))
 }
 
 fun OnDraw(g: ^Game) {
     if !g.dirty { return }
     g.dirty = false
     let c = g.background.Open()
-    c.Rect(0,0,960,540,0x091521)
-    c.Text(g.title,32,58,140,32,g.color)
-    c.Text(g.hint,173,54,270,21,0xc5d9ef)
-    c.Line(46,88,914,88,2,0x23425a)
-    c.Line(46,428,914,428,2,0x23425a)
-    for i in 0..26 { for j in 0..9 { c.Rect(63+33*i,119+34*j,2,2,0x274259) } }
-    c.Text(g.record+"   "+I64ToString(g.best),30,490,230,23,0xc5d9ef)
-    for i in 0..3 {
-        let mark = godot.Mark()
-        let config = services.ProfileData(i)
-        let name = VmString(config.Get("name"))
-        let x = 370+180*i
-        c.Panel(x,451,162,60,14,if g.version == i { g.color } else { 0x183247 })
-        c.Text(name,x,489,162,19,if g.version == i { 0x102337 } else { 0xffffff })
-        godot.ReleaseTo(mark)
-    }
-    let radius = rules.Radius(g.streak)
+    ui.Home(c,g.layout,g.title,g.hint,g.record+"   "+I64ToString(g.best),g.color)
+    let radius = rules.Radius(g.round.streak)
     let target = g.aim.Open()
     target.Dot(0,0,radius+9,g.color+0x27000000)
     target.Dot(0,0,radius,g.color)
     target.Dot(0,0,radius-7,0x152b3f)
-    let hit = godot.Obj(services.Host().GetNode("../Target/Hit").id)
+    let hit = godot.Obj(services.Host().GetNode("../Field/Target/Hit").id)
     _ = hit.Call("set_position",godot.XY(-radius as F64,-radius as F64))
     _ = hit.Call("set_size",godot.XY((radius*2) as F64,(radius*2) as F64))
 }
 
 fun OnTick(g: ^Game) {
+    ApplyLayout(g)
+    if services.PageActive() || !g.layout.ready { return }
     _ = OnCommand(g,2,0,0)
     if g.dirty { _ = services.Host().AsNode2D().QueueRedraw() }
 }
 
-fun Contains(g: ^Game,x: I64,y: I64) -> Bool {
-    let dx = x-g.x
-    let dy = y-g.y
-    let radius = rules.Radius(g.streak)
-    dx*dx+dy*dy <= radius*radius
-}
-
 fun OnInput(g: ^Game,event: services.Input) {
     if !event.pressed || event.kind != 1 || event.key != 1 { return }
-    if event.y >= 451 && event.y <= 511 {
-        for i in 0..3 {
-            if event.x >= 370+180*i && event.x < 532+180*i { _ = ApplyProfile(g,i); return }
-        }
-    }
-    if event.y >= 433 { return }
-    if Contains(g,event.x,event.y) {
-        _ = godot.Obj(services.Host().GetNode("../Target/Hit").id).Call("emit_signal",godot.Key("pressed"))
-    } else { _ = OnCommand(g,1,event.x,event.y) }
-    Trace("STAR_TAP profile="+I64ToString(g.version)+" radius="+I64ToString(rules.Radius(g.streak))+" tick="+I64ToString(g.tick))
+    ApplyLayout(g)
+    let a = g.layout
+    if !a.ready || services.PageActive() { return }
+    let u = event.px/a.scale
+    let v = event.py/a.scale
+    if ui.Settings(a).HasPoint(u,v) { _ = services.ShowPage("settings"); return }
+    if !a.field.HasPoint(u,v) || g.world.scale <= 0.0 { return }
+    let x = g.world.LocalX(u) as I64
+    let y = g.world.LocalY(v) as I64
+    if aim.Contains(g.round,x,y) {
+        _ = godot.Obj(services.Host().GetNode("../Field/Target/Hit").id).Call("emit_signal",godot.Key("pressed"))
+    } else { _ = OnCommand(g,1,x,y) }
+    Trace("STAR_TAP profile="+I64ToString(g.version)+" radius="+I64ToString(rules.Radius(g.round.streak))+" tick="+I64ToString(g.round.tick))
     g.dirty = true
 }
 
 fun Restart(g: ^Game) {
-    g.tick = 0
-    g.score = 0
-    g.streak = 0
-    g.offset = 0
+    g.round = box aim.Round{}
     _ = OnCommand(g,0,0,0)
     g.dirty = true
 }
@@ -107,8 +113,8 @@ fun OnStop(g: ^Game) { g.aim.Close(); g.background.Close() }
 fun OnPause(g: ^Game,hidden: Bool) {}
 
 fun OnPoint(g: ^Game) {
-    if g.score > g.best {
-        g.best = g.score
+    if g.round.score > g.best {
+        g.best = g.round.score
         let data = services.Dict()
         _ = services.Set(data,"best",godot.Int(g.best))
         _ = services.SaveState("record",data,1)

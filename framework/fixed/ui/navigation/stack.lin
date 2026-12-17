@@ -1,0 +1,89 @@
+//! Panels and scene roots are registered by the game, never by a platform backend.
+@file:NoGC
+@file:Unsafe
+import godot
+
+fun View(key: godot.V) -> godot.V {
+    let id = Store("panels").Call("get",key)
+    if id.Type() == 2 { return godot.Obj(id.Integer()) }
+    godot.V{}
+}
+
+pub fun RegisterUI(name: String,node: godot.Node) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let key = godot.Str(name)
+    let target = godot.Obj(node.id)
+    if !SafeName(key) || !node.IsValid() || !target.Call("is_class",godot.Str("CanvasItem")).Boolean() { return false }
+    let panels = Store("panels")
+    if View(key).Valid() { return false }
+    if panels.Call("has",key).Boolean() { ForgetPanel(key) }
+    if panels.Size() >= 64 || !Put(panels,key,godot.Int(node.id)) { return false }
+    _ = target.Call("set_visible",godot.Flag(false))
+    true
+}
+
+// A game can free a Control through Godot without closing it through the UI.
+// Retire its exact owner before a different instance can reuse the same name.
+fun ForgetPanel(key: godot.V) {
+    let stack = Sequence("panels_open")
+    let top = stack.Size() > 0 && Same(stack.Call("back"),key)
+    _ = stack.Call("erase",key)
+    _ = Store("panels").Call("erase",key)
+    _ = Store("shared_pages").Call("erase",key)
+    if top && stack.Size() > 0 {
+        let previous = View(stack.Call("back"))
+        if previous.Valid() { _ = previous.Call("set_visible",godot.Flag(true)) }
+    }
+    LeavePage(key,top)
+}
+
+pub fun TopUI() -> godot.V {
+    let stack = Sequence("panels_open")
+    var changed = false
+    for stack.Size() > 0 {
+        let top = stack.Call("back")
+        if View(top).Valid() {
+            if changed { LayoutPages() }
+            return top
+        }
+        ForgetPanel(top)
+        changed = true
+    }
+    if changed { Current().navigation.modal = false }
+    godot.V{}
+}
+
+fun ChangeUI(key: godot.V,open: Bool) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let next = View(key)
+    if !next.Valid() { return false }
+    let stack = Sequence("panels_open")
+    let top = TopUI()
+    if open && Same(top,key) { return true }
+    if !open && !stack.Call("has",key).Boolean() { return false }
+    if open && !EnterPage(key) { return false }
+    if open && top.Valid() { _ = View(top).Call("set_visible",godot.Flag(false)) }
+    _ = stack.Call("erase",key)
+    if open { _ = stack.Call("push_back",key) }
+    _ = next.Call("set_visible",godot.Flag(open))
+    if !open && Same(top,key) {
+        let old = TopUI()
+        if old.Valid() { _ = View(old).Call("set_visible",godot.Flag(true)) }
+    }
+    if !open { LeavePage(key,Same(top,key)) }
+    LayoutPages()
+    if open && Current().navigation.modal && Screen().ready { _ = Part(next,"Card/Primary").Call("grab_focus") }
+    Publish(godot.Str(if open { "ui_open" } else { "ui_close" }),key)
+    true
+}
+
+pub fun UnregisterUI(name: String) -> Bool {
+    let key = godot.Str(name)
+    if !Store("panels").Call("has",key).Boolean() { return false }
+    _ = ChangeUI(key,false)
+    ForgetPanel(key)
+    LayoutPages()
+    true
+}

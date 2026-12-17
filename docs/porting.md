@@ -1,22 +1,29 @@
 # 用同一框架接入自己的游戏
 
-在工作区根目录操作。先执行 `just setup`，再用 `just check --api --starter` 检查临时建项、编译和启动。临时目录在测试后清理。以下用 `forest_run` 表示新项目，按[命名约定](naming.md)换成自己的 ID。
+在根目录执行 `just setup`。`just check --api --starter` 独立验证绑定和模板，不向 `games/` 写入游戏。`<id>` 代表自己的[项目 ID](naming.md)。
 
 ```powershell
-just new forest_run
-just build forest_run
-just test forest_run
-just run forest_run
+$id = Read-Host '游戏 ID'
+just new $id
+just build $id
+just test $id
+just run $id
 ```
 
-新项目只复制 [starter](../framework/templates/starter)，起始玩法是点击移动的星星。和 Tower 共用框架与平台目录，各自拥有源码、场景、包名、签名密钥、导出物和存档。可用 `just paths forest_run` 核对路径。新建后先确认能得分，再逐步换掉下列文件。
+默认横屏按宽度适配。竖屏项目使用 `just new $id --orientation portrait`，按高度适配。两种方式任选其一。已有项目用 `just migrate $id` 只读比较配置和页面注册点，可传 `--orientation` 查看改方向的差异。保留 ID、包名和存档，修改前检查自己的 UI、场景和输入。使用 `just validate $id` 复查引用。
 
-| 顺序 | 相对于 `games/forest_run/` 的位置 | 需要提供的内容 |
+新项目只复制 [starter](../framework/templates/starter)，起始玩法是点击移动的星星。构建时自动接入 UI 管理、事件、存档和网络等服务。新游戏与 Tower 共用框架与平台目录，各自拥有源码、场景、包名、签名密钥、导出物和存档。可用 `just paths <id>` 核对路径。新建后先确认能得分，再逐步换掉下列文件。
+
+**新项目从版本 0 开始。** 首次安装需要的代码放在 `fixed/`。初始计分规则位于 `fixed/game_rules_base/game_logic.lin`。`hot/` 下各目录仅保留 `.keep`，发布规则修复时才添加版本文件。Tower 保留两个演示更新，用于验证切换与回退。
+
+共用服务入口、页面生命周期和独立仓库升级见[框架手册](framework.md)。
+
+| 顺序 | 相对于 `games/<id>/` 的位置 | 需要提供的内容 |
 |---|---|---|
 | 1 | `game.json`、`godot/project.godot` | 保持 ID 不变，填写标题、唯一 Android 包名、画布尺寸和预置版本。需要联网的 Android 项目在 `game.json` 设置 `"internet": true` 后重新导出。 |
 | 2 | `godot/main.tscn`、`fixed/game_bootstrap/screen.lin` | 根场景、视图和输入，连接控制器与服务事件。同步修改 Lin 中的节点相对路径。 |
 | 3 | `fixed/game_state/state.lin` | 定义 `Game`、长期不变的状态结构和 Godot 节点句柄。场景中存在的对象只保留运行时引用，落盘时写业务 ID。 |
-| 4 | `fixed/game_bootstrap/main.lin` | 初始化、操作码、快照和数据迁移。其他固定 Lin 文件可放在对应的两个固定目录中，构建时合并到同一源码树，相对路径不能重名。 |
+| 4 | `fixed/game_bootstrap/main.lin` | 初始化、操作码和快照。业务运算放到 `fixed/gameplay/`，存档迁移放到 `fixed/game_state/`。`game_bootstrap` 和 `game_state` 映射到同一源码树，相对路径不能重名。 |
 | 5 | `fixed/game_rules_base/`、`hot/` | 初始规则和各版本覆盖。公共规则函数的名称、参数、类型、返回值在一个基线内保持兼容。 |
 | 6 | `resources/` | 配置、纹理、音频、语言。保持配置结构符合游戏的 `ValidateConfig` 校验函数。 |
 | 7 | `fixed/game_bootstrap/smoke.lin`、`tests/` | 替换起步游戏的断言、触摸坐标、WASM 操作和可选的热更用例。 |
@@ -33,11 +40,11 @@ fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64
 fun ReadView(g: ^Game, kind: I64) -> List[I32]
 ```
 
-- `NewGame` 接收挂在场景根节点下的 `LinHost`。例如 `root.GetLabel("../Score")` 获取同级 Label。`root.GetNode2D("../Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已经释放的对象需要重新绑定。实际接口见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
+- `NewGame` 接收挂在场景根节点下的 `LinHost`。例如 `root.GetLabel("../Score")` 获取同级 Label。`root.GetNode2D("../Field/Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已经释放的对象需要重新绑定。实际接口见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
 - `OnCommand` 接受操作码以及两个整数参数。启动时用 `op=0` 刷新画面，要求返回非负数。模板用 `1` 表示点击，`2` 表示推进一帧。
 - `ReadView` 返回按 `kind` 区分的快照。默认数组依次为横坐标、纵坐标、命中半径、得分、连击、逻辑帧号。
-- 模板在 [NewGame](../framework/templates/starter/fixed/game_bootstrap/main.lin) 中将 `../Target/Hit` 的 `Pressed()` 连接到 `godot.Callable.New(root, 3)`。`op=3` 用 `GetPosition()` 读取实际坐标并复用计分逻辑。宿主重开会清理旧连接。用 `Disconnect` 可提前解除。信号有节点参数时，首个参数是本次会话的节点句柄。
-- [Tower 敌人管理](../examples/tower/fixed/game_bootstrap/enemies.lin)展示了 `ResourceLoader.LoadPackedScene`、`Instantiate`、`Release` 和 `AddChild`。一次成功加载对应一次引用释放。树上的节点可调用 `QueueFree()`，立即回收时先 `RemoveChild` 再 `FreeDetached`。
+- 模板在 [NewGame](../framework/templates/starter/fixed/game_bootstrap/main.lin) 中将 `../Field/Target/Hit` 的 `Pressed()` 连接到 `godot.Callable.New(root, 3)`。`op=3` 用 `GetPosition()` 读取实际坐标并复用计分逻辑。宿主重开会清理旧连接。用 `Disconnect` 可提前解除。信号有节点参数时，首个参数是本次会话的节点句柄。
+- [Tower 敌人管理](../examples/tower/fixed/game_bootstrap/view/enemies.lin)展示了 `ResourceLoader.LoadPackedScene`、`Instantiate`、`Release` 和 `AddChild`。一次成功加载对应一次引用释放。树上的节点可调用 `QueueFree()`，立即回收时先 `RemoveChild` 再 `FreeDetached`。
 - 原生端使用 GDExtension C API，Web 和微信通过 Godot 模块调用 Lin WASM。强类型方法与动态调用共享节点 ID。`godot.V` 只在本次回调内借用。需要跨帧保存时调用 `Keep()`，用完后对返回的 `godot.Retained` 调用一次 `Release()`。
 
 **旧项目迁移**　保留节点操作的 `import godot`，在使用服务的 Lin 文件中添加 `import services`。把 `godot.Log`、`godot.Emit`、`godot.PlaySound`、`godot.ReplyBytes` 等[服务方法](../framework/fixed/lin_services/services.lin)的前缀改为 `services.`。绑定层独立使用无 GC 包，服务和热更新继续由宿主管理。运行 `just build <id>` 重建固定包，再生成匹配的新补丁。
@@ -73,12 +80,12 @@ fun ReadView(g: ^Game, kind: I64) -> List[I32]
 3. 为了同一套规则能生成预置版本，公开接口使用显式类型的普通函数，如 `pub fun Radius(streak: I64) -> I64 { ... }`。可用标量为 `I32`、`I64`、`U32`、`U64`、`Bool`、`F32`、`F64`。避免公开同名函数、`SelectProfile`、泛型或对象引用。状态布局、绑定、场景、启动层、初始规则变更需要重新构建固定包。
 4. 调用 `ApplyProfile(g,2)` 切换内置版本并在 `OnProfile` 更新视图。状态结构与规则分离。切换规则时保留正在进行的游戏，重开游戏与清除存档另行处理。场景替换或升级安装需要由游戏实现存档迁移。
 
-在第一个终端执行 `just run forest_run --watch`。在另一个终端中修改热更模块后按需执行下列命令。测试配置不触发公网发布。
+开发时用 `just dev <id>` 自动预览，或用 `just run <id> --watch` 手动监听。以下在另一个终端操作已有 v1 和 v2 的 Tower。新项目需先添加匹配的版本配置和实际改动。
 
 ```powershell
-just patch forest_run --version 2
-just patch forest_run --version 2 --resources-only
-just patch forest_run --version 0
+just patch tower --version 2
+just patch tower --version 2 --resources-only
+just patch tower --version 0
 ```
 
 保留每次投放对应的固定二进制、`game.linmeta`（原生 LBC 目标）、`identity.json`、`fixed.sha256`、源码提交、编译器和签名材料。不同路径下从相同源码重编的二进制摘要可能不同。补丁应在匹配原版的构建目录内生成，避免在该目录直接覆盖正在维护的基线。私钥另行安全备份，不能放入源码包。
@@ -89,8 +96,8 @@ just patch forest_run --version 0
 
 在 `game.json` 配置 `update_origin` 后，宿主先恢复本地缓存，再按游戏、目标、渠道与固定包摘要自动拼接下载目录。手动模式调用 `services.RestoreUpdate(100)`，收到回复后用 `services.PullUpdate(feedUrl,101)`，传入包含 `current.json` 的完整目录地址。部署及回滚顺序见[签发和恢复](updates.md)。
 
-验证失败时保留现有版本。回滚也要签发更高序号的新指令。开发签名、`local` 渠道、下载域名、缓存配额和平台审核要求见[计划](plans/godot_lin_hot_update.md)。`just updates forest_run` 使用本地回环测试缓存和回滚，`live` 使用临时规则测试运行中更新。接入自己的玩法后要同步维护测试所需的版本、规则函数和数据断言。
+验证失败时保留现有版本。回滚也要签发更高序号的新指令。开发签名、`local` 渠道、下载域名、缓存配额和平台审核要求见[计划](plans/godot_lin_hot_update.md)。`just updates <id>` 使用本地回环测试缓存和回滚，`live` 使用临时规则测试运行中更新。接入自己的玩法后要同步维护测试所需的版本、规则函数和数据断言。
 
 ## 用 Tower 作为可选参考
 
-[战斗代码](../examples/tower/fixed/game_bootstrap/game/)与[地图](../examples/tower/fixed/game_bootstrap/field/)直接保存在示例中。新项目可在自己的 `fixed/game_bootstrap/` 下添加 Lin 子模块。`just verify-tower` 校验本地示例的八波演示记录。
+[战斗代码](../examples/tower/fixed/gameplay/battle/)与[地图](../examples/tower/fixed/gameplay/field/)直接保存在示例中。游戏的 `fixed/gameplay/` 保持纯 Lin。输入、UI 和场景表现各有独立的 `game_bootstrap` 子目录。`just verify-tower` 校验本地示例的八波演示记录。

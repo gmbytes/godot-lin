@@ -54,7 +54,7 @@
     "files.watcherExclude": {
       "bin/**": true,
       "keys/**": true,
-      "**/data/**": true,
+      "data/**": true,
       "**/.godot/**": true
     }
   },
@@ -139,7 +139,48 @@
         "command": "just",
         "args": [
           "new",
-          "${input:newGame}"
+          "${input:newGame}",
+          "--orientation",
+          "${input:orientation}"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "检查场景与资源引用",
+        "type": "process",
+        "command": "just",
+        "args": [
+          "validate",
+          "${input:game}"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "保存时预览配置和规则",
+        "type": "process",
+        "command": "just",
+        "args": [
+          "dev",
+          "${input:game}"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "预览已有工程的迁移",
+        "type": "process",
+        "command": "just",
+        "args": [
+          "migrate",
+          "${input:game}"
         ],
         "options": {
           "cwd": "${workspaceFolder}"
@@ -150,9 +191,18 @@
     "inputs": [
       {
         "id": "game",
-        "type": "promptString",
-        "description": "游戏目录名",
-        "default": "tower"
+        "type": "command",
+        "command": "godot-lin.pickGame"
+      },
+      {
+        "id": "orientation",
+        "type": "pickString",
+        "description": "设计方向（横屏按宽 / 竖屏按高）",
+        "options": [
+          "landscape",
+          "portrait"
+        ],
+        "default": "landscape"
       },
       {
         "id": "newGame",

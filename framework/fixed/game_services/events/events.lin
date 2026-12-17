@@ -1,0 +1,166 @@
+//! Service callbacks are deferred to the VM. Each pump consumes a snapshot
+//! of the two FIFO queues, so listeners cannot dispatch recursively.
+@file:NoGC
+@file:Unsafe
+import godot
+
+struct Listener {
+    owner: I32 = 0
+    key: godot.Retained = godot.Retained{}
+    action: I32 = 0
+    once: Bool = false
+}
+
+struct ClockItem {
+    owner: I32 = 0
+    token: I32 = 0
+    action: I32 = 0
+    due: I64 = 0
+    every: I64 = 0
+}
+
+pub struct Notice {
+    owner: I32 = 0
+    pub action: I32 = 0
+    pub status: I32 = 0
+    pub source: I32 = 0
+    pub payload: godot.Retained = godot.Retained{}
+}
+
+struct Events {
+    listeners: Array[Listener,32] = Array.Zero()
+    timers: Array[ClockItem,32] = Array.Zero()
+    inbox: Array[Notice,64] = Array.Zero()
+    pending: I32 = 0
+    first: I32 = 0
+    dropped: I64 = 0
+    reserved: I32 = 0
+    rejected: I64 = 0
+    peak: I32 = 0
+}
+
+unsafe var timerSerial: I32 = 0
+pub fun Pending() -> I32 { Current().events.pending }
+pub fun Dropped() -> I64 { Current().events.dropped }
+
+// Reserve one terminal response per accepted request. Normal event fan-out
+// cannot use this capacity. Dispatch transfers the credit to the async job.
+pub fun ReservedReplies() -> I32 { Current().events.reserved }
+
+fun NoticeRoom() -> Bool { Pending()+ReservedReplies() < 64 }
+
+fun TrackInbox() {
+    let bus = &Current().events
+    let total = bus.pending+bus.reserved
+    if bus.peak < total { bus.peak = total }
+}
+
+fun ReserveReply() -> Bool {
+    let bus = &Current().events
+    if !NoticeRoom() { bus.rejected += 1; return false }
+    bus.reserved += 1
+    TrackInbox()
+    true
+}
+
+fun ReturnReply() { Current().events.reserved -= 1 }
+
+fun FinalReply(action: I32,status: I32,source: I32,value: godot.V,owner: I32) {
+    if !NotifyOwner(action,status,source,value,owner) && value.Valid() {
+        // Even when the payload cannot be retained, the caller can finish.
+        _ = NotifyOwner(action,-7,source,godot.V{},owner)
+    }
+}
+
+fun Notify(action: I32,status: I32,source: I32,value: godot.V) -> Bool {
+    NotifyOwner(action,status,source,value,0)
+}
+
+fun NotifyOwner(action: I32,status: I32,source: I32,value: godot.V,owner: I32) -> Bool {
+    if action <= 0 || scope == 0 { return false }
+    let bus = &Current().events
+    if !NoticeRoom() { bus.dropped += 1; return false }
+    let data = if value.Valid() { value.Keep() } else { godot.Retained{} }
+    if value.Valid() && data.ticket == 0 { bus.dropped += 1; return false }
+    bus.inbox[(bus.first+bus.pending)%64] = Notice{action:action; status:status; source:source; payload:data; owner:owner}
+    bus.pending += 1
+    TrackInbox()
+    true
+}
+
+pub fun Receive() -> Notice {
+    let bus = &Current().events
+    if bus.pending == 0 { return Notice{} }
+    let item = bus.inbox[bus.first]
+    bus.inbox[bus.first] = Notice{}
+    bus.first = (bus.first+1)%64
+    bus.pending -= 1
+    item
+}
+
+pub fun Listen(topic: String,action: I32,once: Bool) -> Bool {
+    ListenOwner(topic,action,once,0)
+}
+
+pub fun ListenPage(page: String,topic: String,action: I32,once: Bool) -> Bool {
+    let owner = PageOwner(page)
+    owner > 0 && ListenOwner(topic,action,once,owner)
+}
+
+pub fun ListenScene(topic: String,action: I32,once: Bool) -> Bool {
+    let owner = Current().sceneOwner
+    owner > 0 && ListenOwner(topic,action,once,owner)
+}
+
+fun ListenOwner(topic: String,action: I32,once: Bool,owner: I32) -> Bool {
+    if scope == 0 || topic.Len() < 1 || topic.Len() > 128 || action <= 0 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let bus = &Current().events
+    var slot: I32 = -1
+    for i in 0..32 {
+        let item = bus.listeners[i]
+        if item.action == 0 && slot < 0 { slot = i as I32 }
+        if item.action == action && item.key.Read().Is(topic) { return false }
+    }
+    if slot < 0 { return false }
+    let key = godot.Str(topic).Keep()
+    if key.ticket == 0 { return false }
+    bus.listeners[slot] = Listener{key:key; action:action; once:once; owner:owner}
+    true
+}
+
+pub fun Unlisten(topic: String,action: I32) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let bus = &Current().events
+    for i in 0..32 {
+        let item = bus.listeners[i]
+        if item.action == action && item.key.Read().Is(topic) {
+            _ = item.key.Release()
+            bus.listeners[i] = Listener{}
+            return true
+        }
+    }
+    false
+}
+
+fun Publish(topic: godot.V,value: godot.V) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let bus = &Current().events
+    for i in 0..32 {
+        let item = bus.listeners[i]
+        if item.action == 0 || !Same(item.key.Read(),topic) { continue }
+        if NotifyOwner(item.action,1,2,value,item.owner) && item.once {
+            _ = item.key.Release()
+            bus.listeners[i] = Listener{}
+        }
+    }
+}
+
+fun CloseEvents() {
+    for Pending() > 0 { _ = Receive().payload.Release() }
+    for i in 0..32 { _ = Current().events.listeners[i].key.Release() }
+    Current().events = Events{}
+}

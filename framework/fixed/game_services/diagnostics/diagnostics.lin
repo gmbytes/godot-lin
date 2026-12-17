@@ -1,0 +1,105 @@
+//! Bounded logs and snapshots for the in-game inspector and desktop debug console.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub fun LogPolicy(minimum: I32,capacity: I32) -> Bool {
+    if minimum < 0 || minimum > 4 || capacity < 1 || capacity > 256 { return false }
+    Current().logLevel = minimum
+    Current().logLimit = capacity
+    let logs = Sequence("log")
+    for logs.Size() > capacity as I64 { _ = logs.Call("pop_front") }
+    true
+}
+
+fun RecordLog(level: I32,area: godot.V,text: godot.V) -> Bool {
+    let ctx = Current()
+    if scope == 0 || level < ctx.logLevel || level > 4 || area.Type() != 4 || text.Type() != 4 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let logs = Sequence("log")
+    if logs.Type() != 28 || ctx.logLimit < 1 { return false }
+    for logs.Size() >= ctx.logLimit as I64 { _ = logs.Call("pop_front") }
+    let item = Dict()
+    _ = Set(item,"level",godot.Int(level as I64))
+    _ = Set(item,"tick",godot.Int(Ticks()))
+    _ = Set(item,"area",area.Call("left",godot.Int(128)))
+    _ = Set(item,"message",text.Call("left",godot.Int(1024)))
+    _ = logs.Call("push_back",item)
+    Publish(godot.Str("_lin_log"),item)
+    true
+}
+
+pub fun WriteLog(level: I32,area: String,text: String) -> Bool { RecordLog(level,godot.Str(area),godot.Str(text)) }
+pub fun Recent() -> godot.V { Sequence("log").Call("duplicate",godot.Flag(true)) }
+
+pub fun DebugPage(name: String,value: godot.V) -> Bool {
+    let pages = Store("debug")
+    if !SafeName(godot.Str(name)) || (pages.Size() >= 32 && !pages.Get(name).Valid()) { return false }
+    Put(pages,godot.Str(name),value)
+}
+
+fun DescribeArea(r: Bounds) -> godot.V {
+    let area = Dict()
+    _ = Set(area,"x",godot.Real(r.x))
+    _ = Set(area,"y",godot.Real(r.y))
+    _ = Set(area,"width",godot.Real(r.w))
+    _ = Set(area,"height",godot.Real(r.h))
+    area
+}
+
+fun ScreenReport() -> godot.V {
+    let a = Screen()
+    let m = Metrics()
+    let data = Dict()
+    _ = Set(data,"version",godot.Int(a.version))
+    _ = Set(data,"ready",godot.Flag(a.ready))
+    _ = Set(data,"portrait",godot.Flag(a.portrait))
+    _ = Set(data,"mode",godot.Int(a.mode))
+    _ = Set(data,"font_scale",godot.Real(a.fontScale))
+    _ = Set(data,"scale",godot.Real(a.scale))
+    _ = Set(data,"width",godot.Real(a.width))
+    _ = Set(data,"height",godot.Real(a.height))
+    _ = Set(data,"safe",DescribeArea(a.safe))
+    _ = Set(data,"field",DescribeArea(a.field))
+    _ = Set(data,"dock",DescribeArea(a.dock))
+    _ = Set(data,"menu_px",DescribeArea(m.capsule))
+    _ = Set(data,"hinge_px",DescribeArea(m.hinge))
+    _ = Set(data,"keyboard_px",godot.Real(m.keyboard))
+    _ = Set(data,"press_layout",godot.Int(PressLayout()))
+    _ = Set(data,"press_x_px",godot.Real(LastPress().px))
+    _ = Set(data,"press_y_px",godot.Real(LastPress().py))
+    data
+}
+
+pub fun Diagnostics() -> godot.V {
+    let report = Dict()
+    let memory = CacheStats()
+    let pool = PoolStats()
+    _ = Set(report,"screen",ScreenReport())
+    _ = Set(report,"timing_us",TimingReport())
+    _ = Set(report,"update_status",godot.Int(UpdateStatus() as I64))
+    _ = Set(report,"context",godot.Int(scope as I64))
+    _ = Set(report,"profile",godot.Int(Profile()))
+    _ = Set(report,"ticks",godot.Int(Ticks()))
+    _ = Set(report,"paused",godot.Flag(IsPaused()))
+    _ = Set(report,"events_dropped",godot.Int(Dropped()))
+    _ = Set(report,"replies_reserved",godot.Int(ReservedReplies() as I64))
+    _ = Set(report,"inbox_peak",godot.Int(Current().events.peak as I64))
+    _ = Set(report,"replies_rejected",godot.Int(Current().events.rejected))
+    _ = Set(report,"pending",godot.Int(Pending() as I64))
+    _ = Set(report,"network_pending",godot.Int(TransferCount() as I64))
+    _ = Set(report,"network_retries",godot.Int(Current().net.retries))
+    _ = Set(report,"network_timeouts",godot.Int(Current().net.timeouts))
+    _ = Set(report,"open_channels",godot.Int(ChannelCount() as I64))
+    _ = Set(report,"cache_bytes",godot.Int(memory.bytes))
+    _ = Set(report,"cache_hits",godot.Int(memory.hits))
+    _ = Set(report,"cache_misses",godot.Int(memory.misses))
+    _ = Set(report,"asset_leases",godot.Int(memory.leases as I64))
+    _ = Set(report,"entities",godot.Int(pool.busy as I64))
+    _ = Set(report,"idle",godot.Int(pool.idle as I64))
+    _ = Set(report,"flow",Flow())
+    _ = Set(report,"log",Recent())
+    _ = Set(report,"pages",Store("debug").Call("duplicate",godot.Flag(true)))
+    report
+}

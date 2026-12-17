@@ -1,4 +1,6 @@
 import godot
+import services
+import src.gameplay.aim
 
 struct Game {
     best: I64 = 0
@@ -10,12 +12,9 @@ struct Game {
     dirty: Bool = true
     background: godot.Layer = godot.Layer{}
     aim: godot.Layer = godot.Layer{}
-    score: I64 = 0
-    streak: I64 = 0
-    tick: I64 = 0
-    offset: I64 = 0
-    x: I64 = 144
-    y: I64 = 196
+    round: ^aim.Round
+    layout: services.LayoutSnapshot = services.LayoutSnapshot{}
+    world: services.CanvasTransform = services.CanvasTransform{}
     connected: Bool
     target: godot.Node2D
     display: godot.Label

@@ -1,4 +1,0 @@
-pub fun Combo(streak: I64) -> I64 {
-    if streak > 0 && streak % 3 == 0 { return 2 }
-    0
-}

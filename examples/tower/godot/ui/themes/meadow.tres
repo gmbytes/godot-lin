@@ -1,0 +1,29 @@
+[gd_resource type="Theme" format=3]
+
+[ext_resource type="FontFile" path="res://fonts/meadow.ttf" id="1_font"]
+
+[sub_resource type="StyleBoxFlat" id="Card"]
+bg_color = Color(0.078, 0.243, 0.212, 1)
+corner_radius_top_left = 28
+corner_radius_top_right = 28
+corner_radius_bottom_right = 28
+corner_radius_bottom_left = 28
+
+[sub_resource type="StyleBoxFlat" id="Action"]
+bg_color = Color(0.15, 0.33, 0.28, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[resource]
+default_font = ExtResource("1_font")
+default_font_size = 28
+Panel/styles/panel = SubResource("Card")
+Button/styles/normal = SubResource("Action")
+Button/styles/focus = SubResource("Action")
+Button/styles/hover = SubResource("Action")
+Button/styles/pressed = SubResource("Action")
+Label/colors/font_color = Color(0.843, 0.969, 0.706, 1)
+Button/colors/font_color = Color(1, 0.97, 0.85, 1)
+Button/colors/font_focus_color = Color(1, 0.84, 0.42, 1)

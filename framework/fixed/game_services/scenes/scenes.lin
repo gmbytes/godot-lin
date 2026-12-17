@@ -1,0 +1,72 @@
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub fun RegisterScene(key: String,path: String,parent: godot.Node) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if !parent.IsValid() || !SafeName(godot.Str(key)) { return false }
+    let dir = godot.Str(path)
+    if !dir.Call("begins_with",godot.Str("res://")).Boolean() || !dir.Call("ends_with",godot.Str(".tscn")).Boolean() || dir.Call("contains",godot.Str("..")).Boolean() || !Exists(dir) { return false }
+    let scenes = Store("scenes")
+    if scenes.Get(key).Valid() || scenes.Size() >= 64 { return false }
+    let entry = Dict()
+    Set(entry,"path",dir) && Set(entry,"parent",godot.Int(parent.id)) && Set(scenes,key,entry)
+}
+
+// Snapshot the requested roots. A missing or over-budget group leaves the old scene intact.
+pub fun SceneAssets(key: String,keys: godot.V) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let entry = Store("scenes").Get(key)
+    if entry.Type() != 27 || keys.Type() != 28 || keys.Size() < 1 || keys.Size() > 8 { return false }
+    for i in 0..keys.Size() {
+        let id = keys.At(i)
+        if id.Type() != 4 || keys.Call("count",id).Integer() != 1 { return false }
+    }
+    Set(entry,"assets",keys.Call("duplicate"))
+}
+
+pub fun Scene() -> godot.Node {
+    let id = RootData().Get("scene_id").Integer()
+    let scene = godot.Node{id:id}
+    if scene.IsValid() { return scene }
+    godot.Node{}
+}
+
+fun ActivateScene(name: godot.V) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let root = RootData()
+    let old = Scene()
+    if old.id != 0 && Same(root.Get("scene"),name) { return true }
+    let item = Store("scenes").Call("get",name)
+    if item.Type() != 27 { return false }
+    let parent = godot.Node{id:item.Get("parent").Integer()}
+    if !parent.IsValid() || parent.id == old.id || (old.id != 0 && godot.Obj(old.id).Call("is_ancestor_of",godot.Obj(parent.id)).Boolean()) { return false }
+    let owner = NewOwner()
+    if owner <= 0 { return false }
+    defer { if Current().sceneOwner != owner { DropOwner(owner) } }
+    let keys = item.Get("assets")
+    if keys.Valid() && !PreloadOwned(keys,owner).Ready() { return false }
+    let packed = godot.Singleton("ResourceLoader").Call("load",item.Get("path"),godot.Str("PackedScene"))
+    if !packed.Valid() { return false }
+    let child = godot.Node{id:packed.Call("instantiate").Id()}
+    if child.id == 0 { return false }
+    if !parent.AddChild(child) {
+        _ = child.FreeDetached()
+        return false
+    }
+    let previous = Current().sceneOwner
+    if old.id != 0 && !old.GetParent().RemoveChild(old) {
+        _ = child.QueueFree()
+        return false
+    }
+    Current().sceneOwner = owner
+    DropOwner(previous)
+    _ = Set(root,"scene_id",godot.Int(child.id))
+    _ = Set(root,"scene",name)
+    if old.id != 0 { _ = old.FreeDetached() }
+    Publish(godot.Str("scene"),name)
+    true
+}

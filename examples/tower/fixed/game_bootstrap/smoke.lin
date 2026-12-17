@@ -1,7 +1,9 @@
 //! The same fixed-step replay runs on a real Godot scene in native and WASM packages.
 import godot
+import src.ui
+import src.gameplay.field
 import services
-import src.game
+import src.gameplay.battle
 import rules
 import std.strings
 import std.ffi
@@ -49,7 +51,7 @@ fun ReplayKills(c: ^Checks,g: ^Game) {
     let pay: Array[I64,4] = [6,9,12,6]
     let coins: Array[I64,4] = [186,195,207,213]
     let host = services.Host().id
-    let b = g.b
+    let b = g.play.b
     _ = Command(g,44)
     for i in 0..4 {
         let id = if i == 3 { 0 } else { i }
@@ -80,9 +82,9 @@ fun ReplayKills(c: ^Checks,g: ^Game) {
         } else if i == 1 {
             Check(c,services.Manifest().Get("patches").Size() == 0,"preset refuses bytecode")
         }
-        let victim = if g.actorCount > 0 { g.actors[0].lease } else { services.EmptyEntity() }
+        let victim = if g.roster.actorCount > 0 { g.roster.actors[0].lease } else { services.EmptyEntity() }
         _ = Command(g,50)
-        Check(c,g.actorCount == b.mobs.Len() && !victim.Node().IsValid() && !victim.Return(),"enemy lease expires after kill")
+        Check(c,g.roster.actorCount == b.mobCount && !victim.Node().IsValid() && !victim.Return(),"enemy lease expires after kill")
         Check(c,b.tick == ticks[i] && b.lastHit == power[i] && b.lastPay == pay[i] && b.coins == coins[i] && b.kills == i+1,"hit and income "+N(i))
         let mark = godot.Mark()
         Check(c,godot.LabelApi.GetText(godot.Obj(g.coins.id)).Is(N(b.coins)) && godot.LabelApi.GetText(godot.Obj(g.kills.id)).Is(N(b.kills)),"HUD reflects actual kills")
@@ -92,12 +94,12 @@ fun ReplayKills(c: ^Checks,g: ^Game) {
 
 fun ReplayWaves(c: ^Checks,g: ^Game) {
     Restart(g)
-    let wins = g.wins
-    Check(c,OnCommand(g,60,-1,0) == -4 && g.wins == wins,"invalid records rejected")
+    let wins = g.play.wins
+    Check(c,OnCommand(g,60,-1,0) == -4 && g.play.wins == wins,"invalid records rejected")
     let ticks: Array[I64,8] = [419,1030,1738,2948,3945,4885,6071,7726]
     let balances: Array[I64,8] = [117,119,142,162,190,190,207,247]
     let kills: Array[I64,8] = [8,18,30,44,60,78,98,119]
-    let b = g.b
+    let b = g.play.b
     for i in 0..8 {
         _ = Command(g,51)
         Check(c,b.wave == i+1 && b.tick == ticks[i] && b.coins == balances[i] && b.kills == kills[i] &&
@@ -105,15 +107,59 @@ fun ReplayWaves(c: ^Checks,g: ^Game) {
         Check(c,godot.LabelApi.GetText(godot.Obj(g.wave.id)).Is(N(i+1)+" / 8") && godot.LabelApi.GetText(godot.Obj(g.life.id)).Is(N(b.life)),"HUD reflects waves")
         Trace("TOWER_WAVE "+N(b.wave)+" "+N(b.tick)+" "+N(b.life)+" "+N(b.coins)+" "+N(b.kills)+" "+N(b.leaks))
     }
-    Check(c,b.state == game.WON,"victory")
-    Check(c,g.wins == wins+1 && g.bestKills >= 119,"statistics")
-    Check(c,OnCommand(g,61,0,0) == 0 && g.wins == wins+1,"recorded once")
-    Check(c,services.LoadState("results",2).Get("wins").Number() as I64 == g.wins,"saved results")
+    Check(c,b.state == battle.WON,"victory")
+    Trace("TOWER_PEAK mobs="+N(b.peakMobs)+" shots="+N(b.peakShots)+" effects="+N(b.peakEffects)+" dropped="+N(b.droppedEffects))
+    Check(c,b.fault == 0 && b.droppedEffects == 0 && b.peakMobs == 16 && b.peakShots == 6 && b.peakEffects == 26,"bounded eight-wave replay")
+    Check(c,g.play.wins == wins+1 && g.play.bestKills >= 119,"statistics")
+    Check(c,OnCommand(g,61,0,0) == 0 && g.play.wins == wins+1,"recorded once")
+    Check(c,services.LoadState("results",2).Get("wins").Number() as I64 == g.play.wins,"saved results")
     Restart(g)
-    Check(c,g.b.state == game.READY && g.b.coins == 180 && g.b.kills == 0 && g.modal == 0,"restart")
-    g.wins = 0
+    Check(c,g.play.b.state == battle.READY && g.play.b.coins == 180 && g.play.b.kills == 0 && g.modal == 0,"restart")
+    g.play.wins = 0
     Restore(g)
-    Check(c,g.wins == wins+1,"restore after restart")
+    Check(c,g.play.wins == wins+1,"restore after restart")
+}
+
+fun TapButton(g: ^Game,r: services.Bounds) {
+    Pointer(g,r.x+r.w*0.5,r.y+r.h*0.5)
+}
+fun PressCenter(g: ^Game,r: services.Bounds) {
+    let scale = g.layout.scale
+    OnInput(g,services.Input{kind:1; key:1; pressed:true; px:(r.x+r.w*0.5)*scale; py:(r.y+r.h*0.5)*scale})
+}
+
+fun CheckGestures(c: ^Checks,g: ^Game) {
+    let a = g.layout
+    let card = ui.Action(a,0)
+    let p = field.Plot(0)
+    let drop = services.Input{kind:1; key:1; px:g.world.X(p.x as F64)*a.scale; py:g.world.Y(p.y as F64)*a.scale}
+    PressCenter(g,card)
+    Check(c,g.dragging == 0 && g.play.card == 0,"press starts card drag")
+    OnInput(g,services.Input{kind:1; key:1; cancelled:true})
+    OnInput(g,drop)
+    Check(c,g.dragging < 0 && g.play.b.coins == 180 && g.play.b.guards[0].rank == 0,"cancelled drop cannot build")
+    PressCenter(g,card)
+    _ = services.SetTextScale(130)
+    OnInput(g,drop)
+    Check(c,g.layout.version != a.version && g.dragging < 0 && g.play.b.coins == 180,"relayout cancels pending drag")
+    _ = services.SetTextScale(100)
+    ApplyLayout(g)
+
+    // The selection panel must consume both ends of a touch, even on a clear plot.
+    Popup(g,4)
+    services.Pump()
+    let opened = g.modal == 4 && services.TopUI().Is("report")
+    PressCenter(g,ui.ReportBack(g.layout))
+    OnInput(g,drop)
+    Check(c,opened && g.modal == 0 && g.play.b.coins == 180,"dismiss candidate panel without building")
+    Popup(g,4)
+    services.Pump()
+    PressCenter(g,ui.Candidate(g.layout,0))
+    OnInput(g,drop)
+    OnInput(g,drop)
+    Check(c,g.modal == 0 && g.play.b.coins == 120 && g.play.b.guards[0].rank == 1,"candidate commits only once")
+    services.Pump()
+    Restart(g)
 }
 
 fun RunSmoke(g: ^Game) {
@@ -121,52 +167,66 @@ fun RunSmoke(g: ^Game) {
     Check(c,services.Host().GetParent().id != 0,"live host")
     Check(c,ReadView(g,1).Len() == 288,"map shape")
     Check(c,godot.LabelApi.GetText(godot.Obj(g.coins.id)).Is("180") && godot.LabelApi.GetText(godot.Obj(g.life.id)).Is("12"),"HUD")
-    Check(c,g.b.guards[2].rank == 1 && g.b.guards[0].rank == 0,"initial guard")
+    Check(c,g.play.b.guards[2].rank == 1 && g.play.b.guards[0].rank == 0,"initial guard")
     Security(c,g)
     Check(c,Command(g,30) == -6,"no implicit purchase")
-    Pointer(g,130,822)
-    Pointer(g,195,320)
-    Check(c,g.b.coins == 120 && g.b.guards[0].rank == 1 && g.slot == 0,"build by pointer")
-    Pointer(g,119,680)
-    Check(c,g.b.coins == 60 && g.b.guards[0].rank == 2,"upgrade")
-    Check(c,Command(g,40) == -7 && g.b.coins == 60,"insufficient gold")
-    Pointer(g,275,680)
-    Check(c,g.b.coins == 150 && g.b.guards[0].rank == 0 && g.slot == -1,"sell")
+    let layout = g.layout
+    Check(c,layout.ready && layout.width > 1919.99 && layout.width < 1920.01,"landscape tracks viewport width")
+    TapButton(g,ui.HeaderItem(layout,ui.SETTINGS))
+    services.Pump()
+    Check(c,services.TopUI().Is("settings") && services.PageActive(),"shared settings from HUD")
+    TapButton(g,ui.Action(layout,ui.GO))
+    Check(c,g.play.b.state == battle.READY && services.BackUI(),"modal blocked start")
+    _ = Command(g,46)
+    TapButton(g,ui.HeaderItem(layout,ui.SETTINGS))
+    services.Pump()
+    Check(c,services.BackUI() && g.play.paused,"closing settings preserves prior pause")
+    _ = Command(g,46)
+    CheckGestures(c,g)
+    TapButton(g,ui.Action(layout,0))
+    let p = field.Plot(0)
+    Pointer(g,g.world.X(p.x as F64),g.world.Y(p.y as F64))
+    Check(c,g.play.b.coins == 120 && g.play.b.guards[0].rank == 1 && g.play.slot == 0,"build by pointer")
+    TapButton(g,ui.Action(layout,0))
+    Check(c,g.play.b.coins == 60 && g.play.b.guards[0].rank == 2,"upgrade")
+    Check(c,Command(g,40) == -7 && g.play.b.coins == 60,"insufficient gold")
+    TapButton(g,ui.Action(layout,1))
+    Check(c,g.play.b.coins == 150 && g.play.b.guards[0].rank == 0 && g.play.slot == -1,"sell")
     Restart(g)
     Go(g)
     _ = Command(g,46)
     _ = Command(g,11)
-    Check(c,g.paused && g.b.tick == 0,"pause")
+    Check(c,g.play.paused && g.play.b.tick == 0,"pause")
     Go(g)
     PressKey(g,88)
     _ = Command(g,11)
-    Check(c,g.b.tick == 2 && g.b.mobs.Len() == 1,"2x spawn")
-    Check(c,(g.layer.GetChildCount() ?? -1) == g.actorCount && g.actorCount == 1,"enemy nodes")
-    let first = g.layer.GetChild(0)
+    Check(c,g.play.b.tick == 2 && g.play.b.mobCount == 1,"2x spawn")
+    Check(c,(g.roster.layer.GetChildCount() ?? -1) == g.roster.actorCount && g.roster.actorCount == 1,"enemy nodes")
+    let first = g.roster.layer.GetChild(0)
     let start = first.AsNode2D().GetPosition() ?? godot.Vector2{}
-    Check(c,godot.Obj(first.id).Call("get_scene_file_path").Is("res://view/enemy.tscn") && start.x as I64 == g.b.mobs[0].pos.x,"PackedScene spawn")
+    Check(c,godot.Obj(first.id).Call("get_scene_file_path").Is("res://view/enemy.tscn") && start.x as I64 == g.play.b.mobs[0].pos.x,"PackedScene spawn")
     _ = Command(g,11)
     let moved = first.AsNode2D().GetPosition() ?? godot.Vector2{}
-    Check(c,g.layer.GetChild(0).id == first.id && (start.x != moved.x || start.y != moved.y) && moved.x as I64 == g.b.mobs[0].pos.x,"same moving actor")
+    Check(c,g.roster.layer.GetChild(0).id == first.id && (start.x != moved.x || start.y != moved.y) && moved.x as I64 == g.play.b.mobs[0].pos.x,"same moving actor")
     Go(g)
-    Check(c,g.b.skill > 0 && Command(g,44) == -8,"skill cooldown")
+    Check(c,g.play.b.skill > 0 && Command(g,44) == -8,"skill cooldown")
     Restart(g)
-    Check(c,!first.IsValid() && (g.layer.GetChildCount() ?? -1) == 0,"reset releases actors")
+    Check(c,!first.IsValid() && (g.roster.layer.GetChildCount() ?? -1) == 0,"reset releases actors")
     Go(g)
-    for _ in 0..250 { _ = Command(g,11); if g.b.shots.Len() > 0 { break } }
-    Check(c,g.b.shots.Len() > 0 && g.b.lastHit == 0,"shot in flight")
+    for _ in 0..250 { _ = Command(g,11); if g.play.b.shotCount > 0 { break } }
+    Check(c,g.play.b.shotCount > 0 && g.play.b.lastHit == 0,"shot in flight")
     Check(c,Choose(g,1),"first patch")
-    for _ in 0..30 { _ = Command(g,11); if g.b.lastHit > 0 { break } }
-    Check(c,g.b.lastHit == 12 && game.Power(0,1) == 18,"projectile keeps initial damage")
+    for _ in 0..30 { _ = Command(g,11); if g.play.b.lastHit > 0 { break } }
+    Check(c,g.play.b.lastHit == 12 && battle.Power(0,1) == 18,"projectile keeps initial damage")
     Restart(g)
     Check(c,Choose(g,2) && g.radius == 65 && rules.NextSpeed(3) == 4,"cumulative patch")
     Check(c,Choose(g,0) && g.radius == 61 && rules.NextSpeed(3) == 1,"rollback")
     ReplayKills(c,g)
     Check(c,services.PoolStats().reused > 0,"reuse scene instances")
-    let a = services.RentScene("res://view/enemy.tscn",g.layer)
+    let a = services.RentScene("res://view/enemy.tscn",g.roster.layer)
     let previous = a.Node().id
     Check(c,previous != 0 && a.Return(),"return to pool")
-    let next = services.RentScene("res://view/enemy.tscn",g.layer)
+    let next = services.RentScene("res://view/enemy.tscn",g.roster.layer)
     Check(c,!a.Return() && !a.Node().IsValid() && next.Node().id == previous && next.Return(),"stale return cannot release next owner")
     // Android loads the library and executes callbacks on separate threads.
     // Force a collection here even when the replay stays below the size threshold.

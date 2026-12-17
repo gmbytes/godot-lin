@@ -122,13 +122,16 @@ struct Game {
 	purpose: String = ""
 	emulator: Bool = false
 	updateOrigin: String = ""
+	orientation: String = ""
 }
 
 fun LoadGame(id: String, path: String, output: String, keys: String, platform: String) -> Game {
 	SafePath(path)
 	SafePath(output)
 	SafePath(keys)
-	let cfg = Json(path + "/game.json")
+	let cfg = if path == STARTER { json.JsonValue.Parse(Read(path + "/game.json").Replace("@ID@",id)) } else { Json(path + "/game.json") }
+	let orientation = Orientation(cfg)
+	CheckDisplay(path + "/godot",orientation)
 	let title = Field(cfg, "title")
 	let origin = Field(cfg, "update_origin")
 	if cfg.Get("update_origin").Stringify() != "null" {
@@ -165,6 +168,7 @@ fun LoadGame(id: String, path: String, output: String, keys: String, platform: S
 		packages: root + "/packages"
 		profiles: profiles
 		updateOrigin: origin
+		orientation: orientation
 	}
 }
 
@@ -184,14 +188,42 @@ fun Project(id: String, platform: String) -> Game {
 	LoadGame(id, GamePath(id), "bin/games/" + id + "/channels/" + name, "keys/games/" + id, platform)
 }
 
-fun Create(id: String, path: String) {
+// Shared by new and the isolated orientation checks. The latter never publishes a project.
+fun RenderStarter(temp: String,id: String,orientation: String) {
+	let display = DisplaySettings(orientation)
+	Tree(STARTER,temp,[".godot",".lin"])
+	let config = temp + "/game.json"
+	Write(config,Read(config).Replace("@ID@",id).Replace("\"orientation\": \"landscape\"","\"orientation\": " + Quote(orientation)))
+	let project = temp + "/godot/project.godot"
+	Write(project,Read(project).Replace("\r","").Replace("@ID@",id).Replace(DisplaySettings("landscape"),display))
+	Require(Orientation(Json(config)) == orientation, "Starter display mismatch")
+	CheckDisplay(temp+"/godot",orientation)
+}
+
+fun Create(id: String, path: String, orientation: String) {
 	Require(ValidID(id) && !fs.Exists(path), "Game already exists or invalid name: " + id)
-	Tree(STARTER, path, [".godot", ".lin"])
-	for part in ["game.json", "godot/project.godot"] {
-		let file = path + "/" + part
-		Write(file, Read(file).Replace("@ID@", id))
+	CheckGame(STARTER)
+	_ = ServiceSources()
+	_ = GameSources(STARTER)
+	let pkg = "org.godotengine.lin." + id
+	for root in ["examples","games"] {
+		for entry in Entries(root) {
+			let file = root + "/" + entry + "/game.json"
+			if !fs.Exists(file) { continue }
+			SafePath(file)
+			Require(Field(Json(file),"android_id") != pkg,"Duplicate Android ID in " + file)
+		}
 	}
-	Println(Absolute(path))
+	let temp = Temp("bin/games")
+	RenderStarter(temp,id,orientation)
+	let g = LoadGame(id,temp,temp + "/check","keys/tests/" + id,"windows")
+	Require(g.orientation == orientation, "Starter display mismatch")
+	_ = Collect(g,temp)
+	Dir(Parent(path))
+	if path == "games/" + id { PublishGame(id,temp,path) } else { Rename(temp,path,false) }
+	Println(Absolute(path) + " · " + orientation)
+	Println("Edit " + path + "/fixed/gameplay/ or " + path + "/fixed/game_bootstrap/ui/home.lin")
+	Println("just run " + id + "    |    just test " + id + "    |    just debug " + id)
 }
 
 fun ShowPaths(id: String, platform: String) {

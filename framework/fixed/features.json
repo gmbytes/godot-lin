@@ -1,0 +1,96 @@
+{
+  "events": {
+    "version": 1,
+    "checks": [
+      "TestBus",
+      "TestPressure"
+    ]
+  },
+  "preferences": {
+    "version": 1,
+    "checks": [
+      "TestStorage"
+    ]
+  },
+  "audio": {
+    "version": 1,
+    "checks": [
+      "TestStorage"
+    ]
+  },
+  "layout": {
+    "version": 1,
+    "checks": [
+      "TestPages"
+    ]
+  },
+  "navigation": {
+    "requires": [
+      "events",
+      "layout"
+    ],
+    "events": [
+      "ui_open",
+      "ui_close"
+    ],
+    "version": 1,
+    "checks": [
+      "TestWindows",
+      "TestOwnership"
+    ]
+  },
+  "settings": {
+    "requires": [
+      "navigation",
+      "preferences",
+      "audio"
+    ],
+    "events": [
+      "effects_changed"
+    ],
+    "version": 1,
+    "scene": "ui/pages/settings/settings.tscn",
+    "checks": [
+      "TestPages"
+    ]
+  },
+  "confirm": {
+    "requires": [
+      "navigation"
+    ],
+    "events": [
+      "confirmed"
+    ],
+    "version": 1,
+    "scene": "ui/pages/confirm/confirm.tscn",
+    "checks": [
+      "TestDialog"
+    ]
+  },
+  "loading": {
+    "requires": [
+      "navigation"
+    ],
+    "events": [
+      "cancelled"
+    ],
+    "version": 1,
+    "scene": "ui/pages/loading/loading.tscn",
+    "checks": [
+      "TestDialog"
+    ]
+  },
+  "retry": {
+    "requires": [
+      "navigation"
+    ],
+    "events": [
+      "retry_requested"
+    ],
+    "version": 1,
+    "scene": "ui/pages/retry/retry.tscn",
+    "checks": [
+      "TestDialog"
+    ]
+  }
+}

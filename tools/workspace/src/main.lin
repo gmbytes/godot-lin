@@ -3,6 +3,7 @@ import std.os
 import std.strings
 
 struct Options {
+	orientation: String = ""
 	id: String = ""
 	platform: String = ""
 	core: Bool = false
@@ -41,7 +42,8 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		i += 1
 		if arg == "" { continue }
 		if arg == "--help" || arg == "-h" {
-			Println("just setup [--core | game] | just check [--api] [--starter]")
+			Println("just setup [--core | game] | just check [--api] [--starter [--orientation landscape|portrait]]")
+			Println("just new|migrate <game> [--orientation landscape|portrait]")
 			Println("just build|run|test|export|preview|patch|bench|probe <game> [-p platform]")
 			Println("just --list")
 			os.Exit(0)
@@ -62,7 +64,7 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			opt.api = true
 			continue
 		}
-		if arg == "--starter" && cmd == "check" {
+		if arg == "--starter" && Has(["check","validate"],cmd) {
 			opt.starter = true
 			continue
 		}
@@ -94,6 +96,11 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			Require(i < args.Len(), "Unknown or incomplete option: " + arg)
 			let value = args[i]
 			i += 1
+			if arg == "--orientation" && Has(["new","migrate","check"],cmd) {
+				Require(opt.orientation == "" && Has(["landscape", "portrait"],value), "Specify --orientation landscape|portrait once")
+				opt.orientation = value
+				continue
+			}
 			if (arg == "-p" || arg == "--platform") && Has(["paths", "test", "device", "export", "bench", "preview", "probe", "patch", "updates", "stage-update", "bundle", "packages", "check"], cmd) {
 				opt.platform = value
 				continue
@@ -128,11 +135,12 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		Require(opt.id == "" && ValidID(arg), "Invalid game ID or extra argument: " + arg)
 		opt.id = arg
 	}
+	if cmd == "new" && opt.orientation == "" { opt.orientation = "landscape" }
 	if cmd == "setup" {
 		Require(!opt.core || opt.id == "", "just setup [--core | game]")
 	}
 	if cmd == "check" {
-		Require(opt.id == "", "just check [--api] [--starter [-p windows|web|wechat]]")
+		Require(opt.id == "" && (opt.orientation == "" || opt.starter), "just check [--api] [--starter [-p windows|web|wechat] [--orientation landscape|portrait]]")
 	}
 	if opt.platform != "" {
 		if cmd == "check" {
@@ -171,7 +179,7 @@ pub fun Main() -> I64 {
 	if cmd == "unit" {
 		Run(Compiler(), ["test", "tools/workspace"], "", "")
 		Run("node", [BINDING + "/tests/web.mjs"], "", "")
-		Run("node", ["--test", "tests/workspace.mjs", "tests/release.mjs", "tests/platforms/elf.mjs", "tests/platforms/wechat_io.mjs"], "", "")
+		Run("node", ["--test", "tests/editor/tools.mjs", "tests/workspace.mjs", "tests/release.mjs", "tests/platforms/elf.mjs", "tests/platforms/wechat_io.mjs"], "", "")
 		return 0
 	}
 	if cmd == "web-engine" {
@@ -218,9 +226,20 @@ pub fun Main() -> I64 {
 		ShowPaths(opt.id, opt.platform)
 		return 0
 	}
+	if cmd == "migrate" {
+		PreviewMigration(opt.id,opt.orientation)
+		return 0
+	}
 	if cmd == "new" {
-		Create(opt.id, GamePath(opt.id))
-		if fs.Exists("bin/editor/projects.json") { PrepareEditor("") }
+		Create(opt.id, GamePath(opt.id), opt.orientation)
+		return 0
+	}
+	if cmd == "validate" {
+		Require(opt.starter == (opt.id == ""),"just validate <game> | --starter")
+		let g = if opt.starter { LoadGame("starter",STARTER,"bin/games/starter","keys/tests/starter","windows") } else { LocalProject(opt.id,"windows") }
+		CheckGame(g.path)
+		_ = ServiceSources()
+		_ = Collect(g,g.path)
 		return 0
 	}
 	if cmd == "generate" {
@@ -228,13 +247,14 @@ pub fun Main() -> I64 {
 		return 0
 	}
 	if cmd == "check" {
-		CheckWorkspace()
+		if !opt.api && !opt.starter { CheckWorkspace() }
 		if opt.api {
 			Generate("check")
 			CheckApiClasses()
 		}
 		if opt.starter {
-			CheckStarter(opt.platform)
+			CheckGame(STARTER)
+			CheckStarter(opt.platform,opt.orientation)
 		}
 		return 0
 	}
@@ -243,7 +263,7 @@ pub fun Main() -> I64 {
 			_ = Project(opt.id, "windows")
 		}
 		InstallEngine()
-		CheckWorkspace()
+		CheckGame(STARTER)
 		Generate("check")
 		if !opt.core { PrepareEditor(opt.id) }
 		return 0
@@ -294,18 +314,41 @@ pub fun Main() -> I64 {
 		}
 		return 0
 	}
-	let g = if Has(["debug","device","fixture-patch","services","live","updates"],cmd) { LocalProject(opt.id,opt.platform) } else { Project(opt.id,opt.platform) }
+	let template = os.Env("LIN_TEMPLATE_TEST")
+	let g = if cmd == "fixture-patch" && template != "" {
+		Require(opt.id == "starter" && ValidID(template) && template.StartsWith("tmp_"),"Invalid template test output")
+		LoadGame(opt.id,STARTER,"bin/games/"+template+"/products/starter","keys/tests/starter","windows")
+	} else if Has(["debug","native-debug","dev-build","dev-patch","device","fixture-patch","services","live","updates"],cmd) {
+		LocalProject(opt.id,opt.platform)
+	} else { Project(opt.id,opt.platform) }
 	if cmd == "stage-update" {
 		Run("node",["tools/release/feed.mjs",g.root],"","")
 		return 0
 	}
-	if cmd == "debug" {
-		var game = LoadGame(g.id,g.path,g.output + "/debug",g.keys,"windows")
-		game.purpose = "debug"
+	if cmd == "dev-build" || cmd == "dev-patch" {
+		let name = os.Env("LIN_DEV_SESSION")
+		Require(name.StartsWith("tmp_") && ValidID(name.ToLower()) && Channel() == "local", "Use just dev <game>")
+		let session = g.output + "/dev/" + name
+		var game = LoadGame(g.id,session + "/snapshot",session + "/out","keys/tests/dev/" + g.id,"windows")
+		game.purpose = "dev"
+		if cmd == "dev-build" {
+			Compile(game)
+			ImportProject(Materialize(game,false),game.root + "/import.log")
+		} else {
+			Patch(game,Integer(os.Env("LIN_PROFILE")),os.Env("LIN_ONLY_DATA") == "1")
+		}
+		return 0
+	}
+	if cmd == "debug" || cmd == "native-debug" {
+		// Frame and native test builds have dedicated output and test signing keys.
+		// Never mix them with an older debug baseline signed by a game key.
+		let output = if cmd == "debug" { "/debug/frames" } else { "/debug/native" }
+		var game = LoadGame(g.id,g.path,g.output + output,"keys/tests/debug/"+g.id,"windows")
+		game.purpose = cmd
 		Compile(game)
 		let project = Materialize(game,false)
 		ImportProject(project,game.root + "/import.log")
-		Write("bin/editor/debug.json","{\"game\":" + Quote(g.id) + "}\n")
+		if cmd == "debug" { Write("bin/editor/debug.json","{\"game\":" + Quote(g.id) + "}\n") }
 		Println("PASS Lin debug build " + project)
 		return 0
 	}
@@ -332,13 +375,7 @@ pub fun Main() -> I64 {
 		return 0
 	}
 	if Has(["services", "live", "updates"], cmd) {
-		var probe = LoadGame(g.id,g.path,g.output + "/suites",g.keys,"windows")
-		probe.suite = cmd
-		Compile(probe)
-		let project = Materialize(probe,false)
-		if cmd == "services" { Copy("tests/runtime/actor.tscn",project+"/qa_actor.tscn") }
-		ImportProject(project,probe.root + "/import.log")
-		Run("node", ["tests/runtime/suite.mjs", cmd, g.id, g.path, probe.root, g.keys, Compiler()], "", "")
+		RuntimeChecks(g,cmd)
 		return 0
 	}
 	if cmd == "export" || cmd == "preview" || cmd == "test" && (opt.packaged || g.target != WINDOWS) {

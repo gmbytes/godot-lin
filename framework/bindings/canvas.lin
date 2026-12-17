@@ -46,6 +46,12 @@ def Layer {
         result
     }
     pub fun Valid(self) -> Bool { self.item.ticket > 0 }
+    pub fun Place(self,x: F64,y: F64,scale: F64) {
+        let mark = Mark()
+        defer { ReleaseTo(mark) }
+        let t = Transform2D.New(Vector2.New(scale as F32,0.0),Vector2.New(0.0,scale as F32),Vector2.New(x as F32,y as F32))
+        _ = Singleton("RenderingServer").Call("canvas_item_set_transform",self.item.Read(),BoxTransform2D(t))
+    }
     pub fun Open(self) -> Painter {
         let server = Singleton("RenderingServer")
         let item = self.item.Read()

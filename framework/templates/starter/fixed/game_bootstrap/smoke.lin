@@ -1,4 +1,6 @@
 import godot
+import src.gameplay.aim
+import src.ui
 import services
 import std.strings
 
@@ -15,11 +17,29 @@ fun ProfileValues(g: ^Game,expected: List[I64]) -> Bool {
 fun RunSmoke(g: ^Game) {
     let t = box Probes{}
     let a = [2,1,42,0,3,9999]
-    let b = [3,2,50,0,3,9999]
-    let c = [3,2,50,2,4,10000]
-    Expect(t,ProfileValues(g,a),"six initial modules")
-    let levels = services.Parse(services.Asset(godot.Str("config/levels")).Call("get_string_from_utf8"))
-    Expect(t,levels.Get("rows").At(0).Get("label").Is("Warm up"),"table")
+    let layout = g.layout
+    let axis = if layout.portrait { layout.height } else { layout.width }
+    Expect(t,layout.ready && layout.portrait == Portrait() && axis > 1919.99 && axis < 1920.01,"orientation and design axis")
+    let settings = ui.Settings(layout)
+    if services.HasPage("settings") {
+        OnInput(g,services.Input{kind:1;key:1;pressed:true;px:(settings.x+settings.w*0.5)*layout.scale;py:(settings.y+settings.h*0.5)*layout.scale})
+        services.Pump()
+        Expect(t,services.TopUI().Is("settings") && services.BackUI(),"shared settings entry")
+    }
+    Expect(t,ProfileValues(g,a),"baseline rules")
+    let levels = services.Config(godot.Str("config/levels"))
+    Expect(t,services.InstallTables(levels,1) && services.Row("chapters",godot.Int(1)).Get("label").Is("Basics"),"linked tables and integer key")
+    let first = services.Row("levels",godot.Str("first"))
+    _ = services.Set(first,"label",godot.Str("local"))
+    Expect(t,services.Row("levels",godot.Str("first")).Get("label").Is("Warm up"),"row returns a copy")
+    Expect(t,!services.InstallTables(levels,2),"schema mismatch")
+    let records = levels.Get("tables").Get("levels").Get("rows")
+    _ = services.Set(records.At(0),"chapter",godot.Int(2))
+    Expect(t,!services.InstallTables(levels,1) && services.Row("levels",godot.Str("first")).Get("chapter").Number() == 1.0,"invalid foreign key keeps old tables")
+    _ = services.Set(records.At(0),"chapter",godot.Int(1))
+    _ = services.Set(records.At(1),"id",godot.Str("first"))
+    Expect(t,!services.InstallTables(levels,1) && !services.IndexRows("levels",records,"id") &&
+        services.Row("levels",godot.Str("second")).Get("label").Is("Quick step"),"duplicate in a linked table preserves all tables")
     Expect(t,g.hint == "Tap the moving star","localization")
     Expect(t,!services.Language("missing") && services.Text("not_found","fallback").Is("fallback"),"language fallback")
     let rows = services.Parse(godot.Str("[{\"id\":\"a\",\"v\":3},{\"id\":\"b\",\"v\":4}]"))
@@ -41,28 +61,26 @@ fun RunSmoke(g: ^Game) {
     let missing = services.Parse(godot.Str("{\"a\":{\"dependencies\":[\"missing\"]}}"))
     Expect(t,!services.ValidDependencies(missing),"reject missing dependency")
     let root = services.Host()
-    Expect(t,godot.Obj(root.GetNode("../Target/Core").id).Call("get_texture").Id() != 0,"texture")
+    Expect(t,godot.Obj(root.GetNode("../Field/Target/Core").id).Call("get_texture").Id() != 0,"texture")
     let audio = services.PlayWave(services.Asset(godot.Str("audio/point")),1,0.5)
     Expect(t,audio != 0 && services.StopSound(audio),"sound")
-    Expect(t,ApplyProfile(g,1) && ProfileValues(g,b),"first patch")
-    Expect(t,ApplyProfile(g,0) && ProfileValues(g,a),"revert")
-    let hit = root.GetButton("../Target/Hit")
+    let profiles = services.Manifest().Get("profiles")
+    Expect(t,profiles.Get("0").Get("patch").Integer() == 0,"v0 has no patch")
+    Expect(t,!ApplyProfile(g,2147483648) && ProfileValues(g,a),"undeclared profile rejected")
+    let hit = root.GetButton("../Field/Target/Hit")
     let action = godot.Callable.New(root,3)
     Expect(t,g.connected && hit.Pressed().IsConnected(action) && !hit.Pressed().Connect(action),"one listener")
-    Expect(t,Contains(g,g.x,g.y) && !Contains(g,g.x+40,g.y+40),"circular hit test")
+    Expect(t,aim.Contains(g.round,g.round.x,g.round.y) && !aim.Contains(g.round,g.round.x+40,g.round.y+40),"circular hit test")
     let pos = g.target.GetPosition() ?? godot.Vector2{}
-    Expect(t,pos.x as I64 == g.x && pos.y as I64 == g.y,"position")
+    Expect(t,pos.x as I64 == g.round.x && pos.y as I64 == g.round.y,"position")
     _ = godot.Obj(hit.id).Call("emit_signal",godot.Key("pressed"))
-    Expect(t,g.score == 2,"signal delivery")
-    Expect(t,ApplyProfile(g,2) && ProfileValues(g,c),"six cumulative modules")
-    Expect(t,g.score == 2,"score retained")
-    Expect(t,services.Manifest().Get("profiles").Get("2").Get("modules").Size() == 6,"manifest")
-    Expect(t,OnCommand(g,1,g.x,g.y) == 5,"V2 reward")
-    Expect(t,ApplyProfile(g,0) && g.score == 5,"rollback")
+    Expect(t,g.round.score == 2,"signal delivery")
+    Expect(t,OnCommand(g,1,g.round.x,g.round.y) == 4,"second hit")
+    Expect(t,ApplyProfile(g,0) && g.round.score == 4,"reapply keeps score")
     Restart(g)
-    Expect(t,g.score == 0 && hit.Pressed().IsConnected(action),"restart")
+    Expect(t,g.round.score == 0 && hit.Pressed().IsConnected(action),"restart")
     _ = godot.Obj(hit.id).Call("emit_signal",godot.Key("pressed"))
-    Expect(t,g.score == 2,"one callback after reset")
+    Expect(t,g.round.score == 2,"one callback after reset")
     Trace("STARTER_RESULT "+(if t.failed == 0 { "PASS" } else { "FAIL" })+" checks="+I64ToString(t.count)+" code="+(RuleMode()=="lbc").ToString())
     if TargetId() != "wasm32-none" { services.EndTest(t.failed) }
 }

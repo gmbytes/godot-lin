@@ -1,0 +1,88 @@
+// No project or Godot runtime. Compile production Lin files for two independent targets.
+import path from 'node:path'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {paths} from '../../tools/editor/preview.mjs'
+import {read,write,save,run,temporary,inside,json} from '../../tools/shared/host.mjs'
+import {resolveTap} from '../platforms/touch.mjs'
+
+const id=(process.env.LIN_ARGS||'').trim()
+const lin=path.resolve(process.argv[2])
+const sizes=[[1080,2340],[1080,2392],[1080,2400],[1280,2772],[1440,3120],[1440,3200],
+    [1170,2532],[1206,2622],[1320,2868],[1080,1920],[1536,2048],[1800,2520],[1960,1960],
+    [900,1440],[540,960],[1440,3440]].flatMap(([w,h])=>w===h?[[w,h]]:[[h,w],[w,h]])
+const samples=sizes.length*24
+assert.equal(samples,744)
+const tmp=temporary('bin/reports','layout_')
+try {
+    const out=tmp.dir
+    const put=(file,body)=>write(out+'/'+file,body)
+    const source=(file,name)=>put(name,read(file))
+    put('services/lin.toml','[package]\nname="services"\nversion="0.1.0"\nentry="."\nbare=true\n')
+    put('lin.toml','[package]\nname="layout_checks"\nversion="0.1.0"\nentry="src"\n[dependencies]\nservices={path="./services"}\n')
+    for (const file of ['layout','transform','safe_area']) source('framework/fixed/ui/layout/'+file+'.lin','services/'+file+'.lin')
+    let points=0, expected=0
+    if (id) {
+        const game=paths(id)
+        const recipe=json(inside(game,game+'/tests/layout.json'))
+        for (const file of recipe.sources) {
+            assert(/^(?:game_bootstrap|gameplay)\/(?:[a-z0-9_]+\/)*[a-z0-9_]+\.lin$/.test(file))
+            source(inside(game,game+'/fixed/'+file),'src/'+file.replace(/^game_bootstrap\//,''))
+        }
+        source(inside(game,game+'/tests/layout/check.lin'),'src/game_check.lin')
+        points=recipe.points; expected=recipe.assisted
+        assert(Number.isInteger(points) && points>=0 && Number.isInteger(expected))
+    } else put('src/game_check.lin','@file:NoGC\nimport services\nfun GameLayout(a:services.LayoutSnapshot,portrait:Bool) -> I64 { 0 }\n')
+    source('tests/layout/probe.lin','src/probe.lin')
+    put('src/windows.lin','@file:NoGC\n'+['Width','Height'].map((name,axis)=>'fun '+name+'(i:I64) -> F64 { let values:Array[I64,'+sizes.length+']=['+sizes.map(s=>s[axis]).join(',')+']; values[i] as F64 }').join('\n')+'\n')
+    // Game-owned modules may create persistent state at startup. The shared
+    // layout, in contrast, must link with no Lin managed runtime at all.
+    const bare=id?[]:['--bare']
+    if(!id) run(lin,['build','--bare','--no-cache','--shared','--target','x86_64-windows','-o','layout.dll'],{cwd:out})
+    run(lin,['build',...bare,'--no-cache','--shared','--target','wasm32-none','-o','probe.wasm'],{cwd:out})
+    const module=await WebAssembly.compile(readFileSync(out+'/probe.wasm'))
+    assert.deepEqual(WebAssembly.Module.imports(module),[],'layout must not depend on the host')
+    const instance=await WebAssembly.instantiate(module,{})
+    if (!id) console.log('PASS --bare x86_64-windows link and wasm32-none (no imports)')
+    assert.equal(Number(instance.exports.transitions()),12,'WASM layout transitions')
+    put('src/main.lin','import std.strings\npub fun Main() -> I64 {\n    Println(I64ToString(Transitions()))\n    for i in 0..'+samples+' {\n        for q in 0..4 { Println(I64ToString(Sample(i as I32,q as I32))) }\n    }\n    0\n}\n')
+    run(lin,['build','--no-cache','-o','probe.exe'],{cwd:out})
+    const native=run(out+'/probe.exe',[]).trim().split(/\s+/).map(Number)
+    assert.equal(native.shift(),12,'Native layout transitions')
+    assert.equal(native.length,samples*4)
+    const report={game:id||null,bare:!id,samples,transitions:12,landscape:0,portrait:0,rotated:0,points:0,gamePoints:0,assisted:0,mode:{1:0,2:0,3:0}}
+    const failures=new Map()
+    for(let k=0;k<samples;k++) {
+        const [w,h]=sizes[Math.floor(k/24)]
+        const portrait=!!(k%2),scale=(portrait?h:w)/1920
+        const result=native.slice(k*4,k*4+4)
+        const wasm=result.map((_,q)=>Number(instance.exports.sample(k,q)))
+        assert.deepEqual(wasm,result,'native vs wasm at '+k)
+        const [status,width,height,ratio]=result
+        assert(Math.abs(width/10000-w/scale)<0.000051 && Math.abs(height/10000-h/scale)<0.000051)
+        assert(Math.abs(ratio/1e6-scale)<0.00000051)
+        if (status<0) {
+            const info=failures.get(status) || {first:{k,w,h,portrait},count:0}
+            info.count++
+            failures.set(status,info)
+            continue
+        }
+        const rotated=portrait?w>h:h>w
+        assert.equal(status===0,rotated)
+        if(rotated) { report.rotated++; continue }
+        report[portrait?'portrait':'landscape']++
+        report.mode[Math.floor(status/10)]++
+        report.points+=8
+        report.gamePoints+=points
+        report.assisted+=status%10
+    }
+    assert.equal(failures.size,0,JSON.stringify(Object.fromEntries(failures)))
+    assert.deepEqual([report.landscape,report.portrait,report.rotated,report.points],[192,192,360,3072])
+    assert.equal(report.assisted,expected)
+    assert.deepEqual(resolveTap({target:'go'},'UI_TARGET go 10 20 90 60\nUI_TARGET go 13 60 100 70',200,140),[26,120])
+    assert.deepEqual(resolveTap([40,20],'',200,80,80,40),[100,40])
+    assert.throws(()=>resolveTap({target:'go'},'UI_TARGET go 100 20 100 80',100,80))
+    assert.throws(()=>resolveTap({target:'go'},'UI_TARGET go 20 20 100 80',80,100))
+    save('bin/reports/'+(id?id+'_':'')+'layout.json',report)
+    console.log('PASS native and WASM screen matrix',report)
+} finally { tmp.close() }

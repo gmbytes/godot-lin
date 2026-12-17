@@ -21,7 +21,7 @@ fun Restore(g: ^Game) {
         let best = if value.Call("has",godot.Str("best_kills")).Boolean() { value.Get("best_kills") } else { value.Get("best") }
         if services.IntRange(wins,0,1000000) && services.IntRange(best,0,1000000) {
             _ = OnCommand(g,60,wins.Number() as I64,best.Number() as I64)
-            if record.Get("schema").Number() == 1.0 { _ = services.Migrate("results",1,Record(g.wins,g.bestKills)) }
+            if record.Get("schema").Number() == 1.0 { _ = services.Migrate("results",1,Record(g.play.wins,g.play.bestKills)) }
         }
     }
     if DeviceTest() {
@@ -48,5 +48,5 @@ fun DeviceCue(g: ^Game) {
 fun SaveResults(g: ^Game) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
-    services.SaveState("results",Record(g.wins,g.bestKills),2)
+    services.SaveState("results",Record(g.play.wins,g.play.bestKills),2)
 }

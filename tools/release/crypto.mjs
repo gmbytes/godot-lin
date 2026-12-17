@@ -4,6 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import assert from "node:assert/strict";
 import {selection} from "./selection.mjs";
+import {validateConfig} from "../shared/tables.mjs";
 
 const [action, root, folder, keys, selected] = process.argv.slice(2);
 assert(["baseline", "verify", "release"].includes(action));
@@ -43,6 +44,9 @@ if (action === "verify") {
         assert.equal(entry.file.split(".")[0], id);
         if (entry.file.endsWith(".json")) {
             const data = json(path.join(folder, "resources", entry.file));
+            if (id.startsWith("config/")) {
+                try { validateConfig(data); } catch (e) { throw Error(entry.file + " " + e.message); }
+            }
             assert(data && typeof data === "object" && !Array.isArray(data), "Expected a JSON object: " + entry.file);
         }
     }
@@ -54,7 +58,7 @@ if (action === "verify") {
     const key = crypto.createPrivateKey(read(priv));
     const publicKey = crypto.createPublicKey(key);
     const exportPem = k => k.export({format:"pem",type:"spki"});
-    if (fs.existsSync(pub)) assert.equal(exportPem(crypto.createPublicKey(read(pub))), exportPem(publicKey), "Signing key mismatch");
+    if (fs.existsSync(pub)) assert(exportPem(crypto.createPublicKey(read(pub))) === exportPem(publicKey), "Signing key mismatch. Restore the key that signed this baseline.");
     else assert.equal(action, "baseline");
     const sign = data => {
         const proof = crypto.sign("sha256", data, key);

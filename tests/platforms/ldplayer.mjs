@@ -1,3 +1,4 @@
+import { resolveTap } from './touch.mjs'
 // Run against the explicitly selected LDPlayer instance with no ADB bridge.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -89,17 +90,15 @@ async function play() {
     const settings = read(src+'/godot/project.godot')
     const w = +settings.match(/viewport_width=(\d+)/)[1], h = +settings.match(/viewport_height=(\d+)/)[1]
     assert.equal(width>height,w>h)
-    const scale = Math.min(width/w,height/h)
     const recipe = json(src+'/tests/touch.json')
     for (const step of recipe.steps) {
         if (typeof step==='string') {assert(/^\w+$/.test(step)); capture(step)}
         else if (Number.isInteger(step)) await delay(step)
         else if (step.wait) await wait(()=>logs().includes(step.wait),'Missing acknowledgement '+step.wait)
         else {
-            const [x,y] = step
-            assert(x>=0 && x<w && y>=0 && y<h)
+            const [x,y] = resolveTap(step,logs(),width,height,w,h)
             foreground()
-            device('input','tap',String(Math.round(width/2+(x-w/2)*scale)),String(Math.round(height/2+(y-h/2)*scale)))
+            device('input','tap',String(x),String(y))
             await delay(240)
         }
     }

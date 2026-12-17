@@ -17,7 +17,11 @@ const params = ['--headless','--path',project,'--','--service-suite']
 const tmp = temporary(base)
 const dir = slash(path.relative(process.cwd(),tmp.dir))
 const fixture = dir+'/sources', product = dir+'/out/windows_x86_64'
-const profiles = json(src+'/game.json').profiles
+const template=src==='framework/templates/starter'
+const configSource=JSON.parse(read(src+'/game.json').replaceAll('@ID@',id))
+const profiles = configSource.profiles
+const baselineOnly=profiles.length===1
+const plan=baselineOnly && exists(src+'/tests/first_update.json') ? json(src+'/tests/first_update.json') : null
 const server = http.createServer()
 const url = () => 'http://127.0.0.1:'+server.address().port
 async function listen() {
@@ -45,13 +49,33 @@ async function verify(session,marker) {
     return output
 }
 function prepare() {
+    for (const part of ['fixed','hot','resources','game.json','godot/project.godot']) fs.cpSync(src+'/'+part,fixture+'/'+part,{recursive:true})
+    if (baselineOnly) {
+        assert(plan,'Provide tests/first_update.json for this game or use a three-version test setup')
+        assert.match(plan.module,/^game_[a-z_]+$/)
+        const base=read(fixture+'/fixed/game_rules_base/'+plan.module+'.lin')
+        assert.equal(base.split(plan.expression).length,2,'Update the test expression to match the current rule')
+        assert.equal(plan.versions.length,2)
+        const original = json(fixture+config(0))
+        for (const [i,value] of plan.versions.entries()) {
+            const version=i+1
+            const data='fixture_v'+version
+            const file=fixture+'/hot/'+plan.module+'/v000'+version+'.lin'
+            assert(!exists(file))
+            write(file,base.replace(plan.expression,()=>value))
+            profiles.push({version,data})
+            save(fixture+config(version),{...original})
+        }
+        save(fixture+'/game.json',configSource)
+        console.log('Testing first rule updates in a disposable copy of baseline v0')
+    }
     assert.deepEqual(profiles.slice(0,3).map(p=>p.version),[0,1,2])
-    for (const part of ['fixed','hot','resources','game.json']) fs.cpSync(src+'/'+part,fixture+'/'+part,{recursive:true})
     fs.mkdirSync(product,{recursive:true})
     for (const name of ['game.linmeta','game.dll','identity.json','public.txt','fixed.sha256']) fs.copyFileSync(root+'/'+name,product+'/'+name)
 }
 function patch(version,onlyData=false) {
-    run('bin/tools/workspace.exe',['fixture-patch'],{env:{...process.env,LIN_ARGS:id,LIN_SUITE:cmd,LIN_FIXTURE:path.basename(tmp.dir),
+    run('bin/tools/workspace.exe',['fixture-patch'],{env:{...process.env,LIN_ARGS:id,LIN_SUITE:cmd,
+        LIN_TEMPLATE_TEST:template?dir.split('/')[2]:'',LIN_FIXTURE:path.basename(tmp.dir),
         LIN_PROFILE:String(version),LIN_ONLY_DATA:onlyData?'1':'0'}})
     const key = json(product+'/feed/current.json').release
     return product+'/feed/updates/'+key
@@ -76,7 +100,7 @@ function incompatible() {
 async function live() {
     incompatible()
     const hash = digest(dll)
-    const spec = exists(src+'/tests/live.json') ? json(src+'/tests/live.json') : {}
+    const spec = plan ?? (exists(src+'/tests/live.json') ? json(src+'/tests/live.json') : {})
     save(product+'/probe.json',spec)
     const session = game([slash(path.resolve(product))],'live_test.log')
     async function wait(i) {
@@ -196,7 +220,14 @@ async function updates() {
     assert.deepEqual(rollback.sort(),['current.json',prefix+'manifest.json',prefix+'manifest.sig'].sort())
 }
 async function services() {
+    let transient=0, timeout=0
     server.on('request',(req,res)=>{
+        if (req.url==='/flaky') {
+            transient++
+            if (transient===1) return res.writeHead(503,{'Content-Length':0}).end()
+            return res.writeHead(200,{'Content-Length':2}).end('ok')
+        }
+        if (req.url==='/slow') { timeout++; return }
         if (req.url==='/large') return res.writeHead(200,{'Content-Length':16777217}).end('too large')
         if (req.url!=='/fixture') return res.writeHead(404).end()
         res.writeHead(200,{'Content-Length':14,'Content-Type':'text/plain'}).end('lin-local-test')
@@ -221,6 +252,7 @@ async function services() {
     })
     await listen()
     await verify(game([String(server.address().port)],'services.log'),'SERVICES_RESULT')
+    assert.deepEqual([transient,timeout],[2,1],'Only idempotent opt-in requests should be retried')
 }
 try {
     if (cmd==='services') await services()

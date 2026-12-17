@@ -1,3 +1,0 @@
-pub fun Stride(streak: I64) -> I64 {
-    4 + streak / 10
-}

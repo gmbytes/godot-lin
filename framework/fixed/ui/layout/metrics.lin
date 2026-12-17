@@ -1,0 +1,43 @@
+//! Screen measurement belongs to the active game context. No game-specific coordinates.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub fun Screen() -> LayoutSnapshot { Current().layout }
+pub fun Metrics() -> ScreenMetrics { Current().metrics }
+
+// Hosts can supply a larger system scale. The game may additionally request
+// larger dialog text without changing the reference frame or pointer units.
+pub fun SetTextScale(percent: I64) -> Bool {
+    let ctx = Current()
+    if scope == 0 || percent < 100 || percent > 160 || ctx.layout.version == 0 { return false }
+    if ctx.fontPercent == percent { return true }
+    ctx.fontPercent = percent
+    RefreshScreen(ctx.layout.portrait,true)
+}
+
+pub fun RefreshScreen(portrait: Bool,force: Bool) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let ctx = Current()
+    let rect = godot.Obj(Host().id).Call("get_viewport_rect").AsRect2() ?? godot.Rect2{}
+    var w = rect.size.x as F64
+    var h = rect.size.y as F64
+    // The headless display driver has no usable game window. Use the configured
+    // preview only in test sessions. A real minimized window must suspend input.
+    if ctx.testing && (w < 228.0 || h < 204.0) && godot.Singleton("DisplayServer").Call("get_name").Is("headless") {
+        let config = godot.Singleton("ProjectSettings")
+        w = config.Call("get_setting",godot.Str("display/window/size/window_width_override")).Integer() as F64
+        h = config.Call("get_setting",godot.Str("display/window/size/window_height_override")).Integer() as F64
+    }
+    if !force && w == ctx.metrics.width && h == ctx.metrics.height && ctx.ticks%12 != 0 { return false }
+    var m = MeasureWindow(w,h)
+    m.fontScale = Larger(m.fontScale,ctx.fontPercent as F64/100.0)
+    if !force && SameMetrics(m,ctx.metrics) && ctx.layout.portrait == portrait { return false }
+    ctx.metrics = m
+    ctx.layout = ComputeLayout(m,portrait,ctx.layout.version+1,ctx.layout.mode)
+    ctx.pointer = -1
+    LayoutPages()
+    _ = Host().AsNode2D().QueueRedraw()
+    true
+}

@@ -1,0 +1,37 @@
+@file:NoGC
+import services
+import src.gameplay.field
+
+pub fun PlotHit(a: services.LayoutSnapshot,world: services.CanvasTransform,x: F64,y: F64,radius: I64) -> I64 {
+    if !a.ready || !a.field.HasPoint(x,y) || world.scale <= 0.0 { return -1 }
+    let u = world.LocalX(x)
+    let v = world.LocalY(y)
+    if u < 0.0 || u >= 1440.0 || v < 100.0 || v >= 740.0 { return -1 }
+    let reach = services.Larger(radius as F64,a.touch*0.5/world.scale)
+    var found: I64 = -1
+    for i in 0..field.PLOTS {
+        let p = field.Plot(i)
+        let dx = u-p.x as F64
+        let dy = v-p.y as F64
+        if dx*dx+dy*dy <= reach*reach {
+            if found >= 0 { return -2 }
+            found = i
+        }
+    }
+    if found >= 0 && NeedsAssist(a,world,found) { return -2 }
+    found
+}
+
+pub fun NeedsAssist(a: services.LayoutSnapshot,world: services.CanvasTransform,index: I64) -> Bool {
+    let center = field.Plot(index)
+    let gap = a.touch/world.scale
+    if center.x as F64 < gap*0.5 || center.x as F64 > 1440.0-gap*0.5 || center.y as F64 < 100.0+gap*0.5 || center.y as F64 > 740.0-gap*0.5 { return true }
+    for i in 0..field.PLOTS {
+        if i == index { continue }
+        let other = field.Plot(i)
+        let dx = (center.x-other.x) as F64
+        let dy = (center.y-other.y) as F64
+        if dx*dx+dy*dy < gap*gap { return true }
+    }
+    false
+}

@@ -1,0 +1,7 @@
+{
+  "source": "screen.lin",
+  "gameplay": "aim.Contains",
+  "hover": "rules.Radius",
+  "completion": "godot.ImageApi.LoadPngFromBuffer",
+  "watch": {"score": 0, "streak": 0}
+}

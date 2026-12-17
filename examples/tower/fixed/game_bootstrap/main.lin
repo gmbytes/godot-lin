@@ -1,15 +1,18 @@
 //! 战斗状态独立于引擎。表现层同步场景节点并提供整型快照。
 import godot
-import src.game
+import services
+import src.gameplay.session
+import src.view
+import src.gameplay.building
+import src.gameplay.battle
 import rules
-import src.field
+import src.gameplay.field
 
 fun NewGame(root: godot.Node) -> ^Game {
     let data: List[I32] = []
     box Game{
-        b: game.NewBattle()
-        layer: PrepareEnemies(root)
-        actors: []
+        play: box session.Session{b:battle.NewBattle()}
+        roster: box view.Roster{layer:view.PrepareEnemies(root)}
         coins: root.GetLabel("../Coins")
         life: root.GetLabel("../Life")
         wave: root.GetLabel("../Wave")
@@ -19,10 +22,10 @@ fun NewGame(root: godot.Node) -> ^Game {
 }
 
 fun Present(t: ^Game) -> Bool {
-    let b = t.b
+    let b = t.play.b
     if t.shownCoins != b.coins && !t.coins.SetText(I64ToString(b.coins)) { return false }
     if t.shownLife != b.life && !t.life.SetText(I64ToString(b.life)) { return false }
-    if t.shownWave != b.wave && !t.wave.SetText(I64ToString(b.wave) + " / " + I64ToString(game.WAVES)) { return false }
+    if t.shownWave != b.wave && !t.wave.SetText(I64ToString(b.wave) + " / " + I64ToString(battle.WAVES)) { return false }
     if t.shownKills != b.kills && !t.kills.SetText(I64ToString(b.kills)) { return false }
     t.shownCoins = b.coins
     t.shownLife = b.life
@@ -31,95 +34,12 @@ fun Present(t: ^Game) -> Bool {
     true
 }
 
-fun BotStep(b: ^game.Battle) {
-    if b.state == game.READY {
-        for game.Invest(b) {}
-        _ = game.Start(b)
-    }
-    game.Step(b)
-    if b.skill == 0 && b.mobs.Len() > 5 { _ = game.Starfall(b) }
-}
-
-fun Tick(t: ^Game) {
-    if t.autoPlay { BotStep(t.b) } else { game.Step(t.b) }
-}
-
 fun OnCommand(t: ^Game, op: I64, param1: I64, param2: I64) -> I64 {
-    let b = t.b
-    if op == 60 {
-        if b.tick != 0 || param1 < 0 || param1 > 1000000 || param2 < 0 || param2 > 1000000 { return -4 }
-        t.wins = param1
-        t.bestKills = param2
-        return 1
-    }
-    if op == 61 {
-        if !game.Finished(b) || t.recorded { return 0 }
-        t.recorded = true
-        if b.state == game.WON && t.wins < 1000000 { t.wins += 1 }
-        if b.kills > t.bestKills { t.bestKills = b.kills }
-        return 1
-    }
-    if op == 6 { return b.coins }
-    if op == 7 { return b.kills }
-    if op == 11 {
-        if !t.paused && !game.Finished(b) {
-            for _ in 0..t.speed { Tick(t) }
-        }
-    } else if op >= 20 && op < 23 {
-        t.autoPlay = false
-        t.card = op - 20
-        t.slot = -1
-    } else if op >= 30 && op < 30 + field.PLOTS {
-        t.autoPlay = false
-        let slot = op - 30
-        if b.guards[slot].rank == 0 {
-            if t.card < 0 { return -6 }
-            if !game.Build(b, slot, t.card) { return -7 }
-        }
-        t.slot = slot
-        t.card = -1
-    } else if op == 40 {
-        if !game.Upgrade(b, t.slot) { return -7 }
-    } else if op == 41 {
-        if !game.Sell(b, t.slot) { return -7 }
-        t.slot = -1
-    } else if op == 42 {
-        t.autoPlay = !t.autoPlay
-        t.paused = false
-        t.card = -1
-        t.slot = -1
-    } else if op == 43 {
-        t.autoPlay = false
-        t.card = -1
-        t.slot = -1
-    } else if op == 44 {
-        t.autoPlay = false
-        t.paused = false
-        if b.state == game.READY {
-            if !game.Start(b) { return -7 }
-        } else if !game.Starfall(b) { return -8 }
-    } else if op == 45 {
-        t.speed = rules.NextSpeed(t.speed)
-    } else if op == 46 {
-        t.paused = !t.paused
-    } else if op == 50 {
-        // Validation uses real simulation steps and stops at the next kill.
-        let previous = b.kills
-        for _ in 0..1000 {
-            game.Step(b)
-            if b.kills != previous || b.state != game.RUNNING { break }
-        }
-    } else if op == 51 {
-        // Run the same investment policy as the automatic demonstration.
-        for _ in 0..4000 {
-            BotStep(b)
-            if b.state != game.RUNNING { break }
-        }
-    } else if op >= 101 && op <= 700 {
-        for _ in 0..(op - 100) { Tick(t) }
-    } else if op != 0 { return -1 }
-    if !Present(t) || !PresentEnemies(t) { return -2 }
-    b.coins
+    if DebugBuild() { EditorCommand(op) }
+    let result = session.Dispatch(t.play,op,param1,param2)
+    if result < 0 || op == 6 || op == 7 || op == 60 || op == 61 { return result }
+    if !Present(t) || !view.PresentEnemies(t.roster,t.play.b) { return -2 }
+    result
 }
 
 fun Layout(t: ^Game) {
@@ -130,14 +50,14 @@ fun Layout(t: ^Game) {
         out.Push(v.y as I32)
     }
     var index = 0
-    for v in t.b.lane.points {
+    for v in t.play.b.lane.points {
         if index % 4 == 0 {
             out.Push(v.x as I32)
             out.Push(v.y as I32)
         }
         index += 1
     }
-    let end = field.At(t.b.lane, t.b.lane.length)
+    let end = field.At(t.play.b.lane, t.play.b.lane.length)
     out.Push(end.x as I32)
     out.Push(end.y as I32)
 }
@@ -147,8 +67,8 @@ fun ReadView(t: ^Game, kind: I64) -> List[I32] {
     let out = t.frame
     out.Clear()
     if kind == 3 {
-        out.Push(t.wins as I32)
-        out.Push(t.bestKills as I32)
+        out.Push(t.play.wins as I32)
+        out.Push(t.play.bestKills as I32)
         return out
     }
     if kind == 2 {
@@ -160,22 +80,32 @@ fun ReadView(t: ^Game, kind: I64) -> List[I32] {
         Layout(t)
         return out
     }
-    let b = t.b
-    for value in [b.state, b.tick, b.wave, b.life, b.coins, b.kills, b.leaks, b.skill, b.lastHit, b.lastPay, t.card, t.slot, t.speed, game.Power(game.WIND,1), game.Payout(game.SLIME), b.mobs.Len(), b.shots.Len(), b.fx.Len()] {
+    let b = t.play.b
+    if DebugBuild() {
+        let stats = services.Dict()
+        _ = services.Set(stats,"peak_enemies",godot.Int(b.peakMobs))
+        _ = services.Set(stats,"peak_shots",godot.Int(b.peakShots))
+        _ = services.Set(stats,"peak_effects",godot.Int(b.peakEffects))
+        _ = services.Set(stats,"dropped_effects",godot.Int(b.droppedEffects))
+        _ = services.Set(stats,"fault",godot.Int(b.fault))
+        _ = services.DebugPage("battle",stats)
+    }
+    for value in [b.state, b.tick, b.wave, b.life, b.coins, b.kills, b.leaks, b.skill, b.lastHit, b.lastPay, t.play.card, t.play.slot, t.play.speed, battle.Power(battle.WIND,1), battle.Payout(battle.SLIME), b.mobCount, b.shotCount, b.fxCount] {
         out.Push(value as I32)
     }
-    out.Push(if t.paused { 1 as I32 } else { 0 as I32 })
-    out.Push(if t.autoPlay { 1 as I32 } else { 0 as I32 })
+    out.Push(if t.play.paused { 1 as I32 } else { 0 as I32 })
+    out.Push(if t.play.autoPlay { 1 as I32 } else { 0 as I32 })
     for g in b.guards {
         out.Push(g.kind as I32)
         out.Push(g.rank as I32)
         out.Push(g.pop as I32)
         out.Push((g.face * 100.0) as I32)
-        out.Push(game.Radius(g.kind, g.rank) as I32)
-        out.Push(game.UpgradeCost(g) as I32)
-        out.Push(game.Refund(g) as I32)
+        out.Push(battle.Radius(g.kind, g.rank) as I32)
+        out.Push(building.UpgradeCost(g) as I32)
+        out.Push(building.Refund(g) as I32)
     }
-    for m in b.mobs {
+    for idx in 0..b.mobCount {
+        let m = b.mobs[idx]
         out.Push(m.kind as I32)
         out.Push(m.pos.x as I32)
         out.Push(m.pos.y as I32)
@@ -185,15 +115,17 @@ fun ReadView(t: ^Game, kind: I64) -> List[I32] {
         out.Push(m.flash as I32)
         out.Push(m.id as I32)
     }
-    for shot in b.shots {
-        let v = field.Mix(shot.from, shot.target.pos, shot.age as F64 / shot.duration as F64)
+    for idx in 0..b.shotCount {
+        let shot = b.shots[idx]
+        let v = field.Mix(shot.from, shot.aim, shot.age as F64 / shot.duration as F64)
         out.Push(shot.kind as I32)
         out.Push(v.x as I32)
         out.Push(v.y as I32)
         out.Push(shot.age as I32)
         out.Push(shot.duration as I32)
     }
-    for fx in b.fx {
+    for idx in 0..b.fxCount {
+        let fx = b.fx[idx]
         out.Push(fx.kind as I32)
         out.Push(fx.pos.x as I32)
         out.Push(fx.pos.y as I32)
@@ -201,6 +133,6 @@ fun ReadView(t: ^Game, kind: I64) -> List[I32] {
         out.Push(fx.age as I32)
         out.Push(fx.duration as I32)
     }
-    for i in 0..3 { out.Push(game.Cost(i) as I32) }
+    for i in 0..3 { out.Push(building.Cost(i) as I32) }
     out
 }

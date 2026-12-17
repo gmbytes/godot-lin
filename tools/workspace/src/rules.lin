@@ -104,6 +104,9 @@ fun CompilePatches(g: Game, work: String, compiler: String, versions: List[RuleS
 			Clean(candidate)
 			Tree(work, candidate, [".lin"])
 			InstallRules(rules, candidate + "/rules")
+			let pairs: List[String] = []
+			MapRules(g,Parent(work),rules,"rules",pairs)
+			Write(Parent(work)+"/candidate_map.json","["+String.Join(pairs,",")+"]\n")
 			let file = packages + "/" + PatchFile(v)
 			Dir(Parent(file))
 			let log = Parent(work) + "/patch_" + v.ToString() + ".log"

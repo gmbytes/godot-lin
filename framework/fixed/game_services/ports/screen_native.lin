@@ -1,0 +1,24 @@
+@file:NoGC
+@file:When(BuildTarget.ARCH != .Wasm32)
+import godot
+
+fun MeasureWindow(w: F64,h: F64) -> ScreenMetrics {
+    var m = ScreenMetrics{width:w;height:h}
+    let os = godot.Singleton("OS")
+    if !os.Call("has_feature",godot.Str("android")).Boolean() && !os.Call("has_feature",godot.Str("ios")).Boolean() { return m }
+    let display = godot.Singleton("DisplayServer")
+    let bounds = display.Call("get_display_safe_area").AsRect2i() ?? godot.Rect2i{}
+    let pos = display.Call("window_get_position").AsVector2i() ?? godot.Vector2i{}
+    let dpi = display.Call("screen_get_dpi").Integer()
+    if dpi > 0 { m.density = Larger(1.0,Smaller(5.0,dpi as F64/160.0)) }
+    if bounds.size.x > 0 && bounds.size.y > 0 {
+        let x = (bounds.position.x-pos.x) as F64
+        let y = (bounds.position.y-pos.y) as F64
+        m.left = Larger(0.0,x)
+        m.top = Larger(0.0,y)
+        m.right = Larger(0.0,w-x-bounds.size.x as F64)
+        m.bottom = Larger(0.0,h-y-bounds.size.y as F64)
+    }
+    m.keyboard = Larger(0.0,display.Call("virtual_keyboard_get_height").Integer() as F64)
+    m
+}

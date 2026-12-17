@@ -35,7 +35,8 @@ fun Generate(mode: String) {
 fun CheckApiClasses() {
     let work = Temp(API_ROOT)
     StageBinding(work,false,[],true)
-    StageServices(work)
+    StageServices(work,ServiceSources())
+    StageFeatures(work,Features(STARTER),false)
     Run(Compiler(),["check",work + "/godot","--deny-warnings"],"",API_ROOT + "/classes.log")
     Run(Compiler(),["check",work + "/services","--deny-warnings"],"",API_ROOT + "/services.log")
     Run("node",["tests/nogc.mjs",Absolute(Compiler()),work],"","")
@@ -46,15 +47,20 @@ fun CheckApiClasses() {
 fun CheckScenes() {
 	let tmp = Temp("bin/games")
 	let id = "binding_check"
-	let folder = tmp + "/games/" + id
-	Create(id,folder)
+	// Binding regression uses only a temporary engine fixture, no project scaffolding.
+	let folder = tmp + "/fixture"
 	let editor = folder + "/godot"
+	for sub in ["fixed/game_rules_base","resources","hot"] {
+		Tree(STARTER + "/" + sub, folder + "/" + sub, [".godot",".lin"])
+	}
+	for file in ["game.json","godot/project.godot"] {
+		Write(folder + "/" + file, Read(STARTER + "/" + file).Replace("@ID@", id))
+	}
 	Write(editor + "/main.tscn", Read("tests/runtime/bindings.tscn"))
 	for file in ["enemy.tscn","stage_3d.tscn","paint.tres","cube.tres","tone.tres"] {
 		Copy(BINDING + "/tests/project/" + file,editor + "/" + file)
 	}
 	let actions = folder + "/tests"
-	Clean(actions)
 	Write(actions + "/touch.json","{\"steps\":[{\"wait\":\"BINDING_RESULT PASS\"}],\"expect\":[\"BINDING_RESULT PASS\"]}")
 	let output = tmp + "/products/" + id
 	for platform in ["windows","web","wechat"] {
@@ -82,13 +88,27 @@ fun CheckScenes() {
 	RemoveTree(tmp)
 }
 
-fun CheckStarter(platform: String) {
+fun RuntimeChecks(g: Game,cmd: String) {
+	var probe = LoadGame(g.id,g.path,g.output + "/suites",g.keys,"windows")
+	probe.suite = cmd
+	Compile(probe)
+	let project = Materialize(probe,false)
+	if cmd == "services" { Copy("tests/runtime/actor.tscn",project+"/qa_actor.tscn") }
+	ImportProject(project,probe.root + "/import.log")
+	Run("node", ["tests/runtime/suite.mjs", cmd, g.id, g.path, probe.root, g.keys, Compiler()], "", "")
+}
+
+fun CheckStarter(platform: String,orientation: String) {
 	let tmp = Temp("bin/games")
-	let id = "port_check"
-	let folder = tmp + "/games/" + id
-	Create(id, folder)
-	let g = LoadGame(id, folder, tmp + "/products/" + id, "keys/tests/" + id, platform)
-	Require(Field(Json(folder + "/game.json"), "android_id") == "org.godotengine.lin." + id, "Unexpected starter")
+	let id = "starter"
+	let rendered = orientation != ""
+	let folder = if rendered { tmp + "/template" } else { STARTER }
+	if rendered {
+		RenderStarter(folder,id,orientation)
+		CheckGame(folder)
+	}
+	var g = LoadGame(id,folder,tmp + "/products/" + id, "keys/tests/" + id,platform)
+	Require(g.profiles.Len() == 1 && g.orientation == (if rendered { orientation } else { "landscape" }), "Unexpected starter orientation or baseline")
 	if g.target == WEB {
 		ExportGame(g, true)
 		if g.platform == "wechat" {
@@ -98,11 +118,17 @@ fun CheckStarter(platform: String) {
 			Run("node", ["tests/platforms/web.mjs", "fixture", g.id, g.path, "web", g.root], "", "")
 		}
 	} else {
-		WindowsBuild(g)
-		Smoke(g, 1)
+		Compile(g)
+		g.editor = Materialize(g,false)
+		ImportProject(g.editor,g.root + "/import.log")
+		Smoke(g,1)
+		Require(Files(g.packages + "/hot",[]).Len() == 0,"Starter contains an unexpected patch")
+		if platform == "windows" && !rendered {
+			for suite in ["services","live","updates"] { RuntimeChecks(g,suite) }
+		}
 	}
 	RemoveTree(tmp)
-	Println("PASS isolated starter")
+	Println("PASS starter v0 " + g.orientation + (if rendered { " (new template rendering)" } else { " (template only)" }))
 }
 
 fun IsExact(p: String) -> Bool {
@@ -116,6 +142,10 @@ fun IsExact(p: String) -> Bool {
 }
 
 fun CheckGame(folder: String) {
+	Run("node",["tools/editor/validate.mjs",folder],"","")
+	CheckDisplay(folder + "/godot",Orientation(Json(folder + "/game.json")))
+	_ = GameSources(folder)
+	let features = Features(folder)
 	for item in ["game.json", "fixed/game_bootstrap/main.lin", "fixed/game_state/state.lin", "fixed/game_rules_base", "godot/main.tscn", "godot/project.godot", "fixed/game_bootstrap/smoke.lin", "fixed/game_bootstrap/screen.lin"] {
 		Require(IsExact(folder + "/" + item), "Missing " + folder + "/" + item)
 	}
@@ -140,6 +170,9 @@ fun CheckGame(folder: String) {
 				continue
 			}
 			let ref = item.Slice(6, item.Len())
+			if ref.StartsWith("framework/") {
+				Require(Has(features.assets,ref.Slice(10,ref.Len())),"Undeclared shared scene: " + ref)
+			}
 			let dest = if ref.StartsWith("framework/") { FIXED + "/" + ref.Slice(10, ref.Len()) } else { editor + "/" + ref }
 			Require(IsExact(dest), "Case or path mismatch: " + file + " -> " + item)
 		}
@@ -175,9 +208,11 @@ fun SourceFiles() -> List[String] {
 }
 
 fun CheckWorkspace() {
+	CheckFeatureContracts()
 	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/web.lin", "src/codes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml"] {
 		Require(IsExact(BINDING + "/" + part), "Missing Godot.Lin binding: " + part)
 	}
+	_ = ServiceSources()
 	let ids = Games()
 	let packages: Set[String] = Set.New()
 	let skip: List[String] = [".godot", ".lin"]

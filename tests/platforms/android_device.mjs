@@ -1,3 +1,4 @@
+import { resolveTap } from './touch.mjs'
 // Explicit opt-in only. Target a single serial, never guess a connected device.
 // The QA app owns a separate package. Don't clear storage or capture user screens.
 import assert from 'node:assert/strict'
@@ -45,11 +46,23 @@ assert(shell('getprop','ro.product.cpu.abilist').split(',').includes('arm64-v8a'
 const settings=read(src+'/godot/project.godot')
 assert.equal(cfg.product || id,id)
 const w=+settings.match(/viewport_width=(\d+)/)[1],h=+settings.match(/viewport_height=(\d+)/)[1]
-assert(w>h && settings.includes('window/stretch/aspect="keep"'))
-const [x,y]=recipe.tap
-assert(Number.isInteger(x) && Number.isInteger(y) && x>0 && x<w && y>0 && y<h)
-const size=[...shell('wm','size').matchAll(/(\d+)x(\d+)/g)].at(-1).slice(1).map(Number)
-const width=Math.max(...size),height=Math.min(...size),scale=Math.min(width/w,height/h)
+assert(recipe.tap?.target || settings.includes('window/stretch/aspect="keep"'))
+function tap(step,text) {
+    // Android's wm size reports natural panel dimensions even after rotation.
+    // Query the current display and the game window, keeping the reported axis order.
+    const current=shell('dumpsys','window','displays').match(/\bcur=(\d+)x(\d+)/)
+    assert(current,'No active Android display geometry')
+    const [width,height]=current.slice(1).map(Number)
+    assert.equal(width>height,w>h,'App orientation does not match the project')
+    const frame=shell('dumpsys','window','windows').split(/\n\s*Window #\d+ /).find(v=>
+        v.split('\n',1)[0].includes(pkg+'/') && /\bm?Frame=\[|\bframe=\[/.test(v))
+    const match=frame?.match(/\b(?:mFrame|frame)=\[(\d+),(\d+)\]\[(\d+),(\d+)\]/)
+    const [left,top,right,bottom]=match?match.slice(1).map(Number):[0,0,width,height]
+    assert(left<right && top<bottom && right<=width && bottom<=height,'Invalid app bounds')
+    const [x,y]=resolveTap(step,text,right-left,bottom-top,w,h)
+    foreground()
+    shell('input','tap',String(left+x),String(top+y))
+}
 const focus=()=>shell('dumpsys','window').split('\n').some(s=>s.includes('mCurrentFocus=') && s.includes(pkg+'/'))
 function foreground() { assert(focus(),'QA game lost focus. No further input sent.') }
 const launch=()=>shell('am','start','-W','-n',pkg+'/com.godot.game.GodotAppLauncher')
@@ -76,7 +89,7 @@ async function start(round) {
     assert(/^\d+$/.test(pid))
     function logs() {
         const text=adb('logcat','-d','--pid='+pid,'-s','godot:I','AndroidRuntime:E')
-        const lines=text.split('\n').filter(line=>/LIN_GAME_|DEVICE_|ERROR:|FATAL EXCEPTION|Fatal signal/i.test(line) ||
+        const lines=text.split('\n').filter(line=>/LIN_GAME_|DEVICE_|UI_TARGET |ERROR:|FATAL EXCEPTION|Fatal signal/i.test(line) ||
             (recipe.expect && line.includes(recipe.expect)) || (recipe.after && line.includes(recipe.after))).join('\n')
         write(out+'/start_'+round+'.log',lines+'\n')
         assert(!/ERROR:|FATAL EXCEPTION|Fatal signal/i.test(lines),lines)
@@ -89,8 +102,7 @@ async function start(round) {
     const before=Number(logs().match(/DEVICE_RESTORE round=(\d+)/)?.[1])
     assert(Number.isSafeInteger(before),'No restore acknowledgement')
     console.log('Cold launch',round,'restored',before)
-    foreground()
-    shell('input','tap',String(Math.round(width/2+(x-w/2)*scale)),String(Math.round(height/2+(y-h/2)*scale)))
+    tap(recipe.tap,logs())
     const cue=await wait(()=>logs().match(/DEVICE_TOUCH n=(\d+) voice=(\d+) active=(\w+) saved=(\w+) round=(\d+)/),'No touch response')
     assert.equal(Number(cue[1]),1)
     assert(Number(cue[2])>0 && cue[3]==='true' && cue[4]==='true',cue[0])
@@ -117,9 +129,7 @@ console.log('PASS paused and resumed',...states[1].slice(2))
 await delay(900)
 foreground()
 if (recipe.resume_tap && recipe.after) {
-    const [ax,ay]=recipe.resume_tap
-    assert(Number.isInteger(ax) && Number.isInteger(ay) && ax>0 && ax<w && ay>0 && ay<h)
-    shell('input','tap',String(Math.round(width/2+(ax-w/2)*scale)),String(Math.round(height/2+(ay-h/2)*scale)))
+    tap(recipe.resume_tap,first.logs())
     await wait(()=>first.logs().split('hidden=false resumes=1').at(-1).includes(recipe.after),'No input after resume')
     foreground()
 }

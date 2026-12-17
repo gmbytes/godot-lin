@@ -1,0 +1,6 @@
+@file:NoGC
+import godot
+
+fun AcceptRetry() {
+    Publish(godot.Str("retry_requested"),godot.Int(PageOwner("retry") as I64))
+}

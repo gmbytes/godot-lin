@@ -15,7 +15,7 @@ struct Cached {
     deps: Array[I32,8] = Array.Zero()
 }
 
-struct Reader { token: I32 = 0; index: I32 = 0 }
+struct Reader { owner: I32 = 0; token: I32 = 0; index: I32 = 0 }
 struct Cache {
     items: Array[Cached,32] = Array.Zero()
     readers: Array[Reader,64] = Array.Zero()
@@ -172,8 +172,23 @@ fun PinAsset(key: godot.V,depth: I32) -> I32 {
     index
 }
 
-pub fun AcquireAsset(key: godot.V) -> AssetLease {
+pub fun AcquireAsset(key: godot.V) -> AssetLease { AcquireOwned(key,0) }
+
+fun DropReaders(owner: I32) {
+    let cache = &Current().cache
+    for i in 0..64 {
+        let reader = cache.readers[i]
+        if reader.owner == owner && reader.token > 0 {
+            let lease = AssetLease{token:reader.token;context:scope}
+            _ = lease.Release()
+        }
+    }
+}
+
+fun AcquireOwned(key: godot.V,owner: I32) -> AssetLease {
     if scope == 0 { return AssetLease{} }
+    let start = TimingStart()
+    defer { TimingEnd(TIME_ASSET,start) }
     let c = &Current().cache
     for _ in 0..64 {
         if assetSerial == 2147483647 { break }
@@ -182,7 +197,7 @@ pub fun AcquireAsset(key: godot.V) -> AssetLease {
         if c.readers[slot].token != 0 { continue }
         let index = PinAsset(key,0)
         if index < 0 { break }
-        c.readers[slot] = Reader{token:assetSerial; index:index}
+        c.readers[slot] = Reader{owner:owner; token:assetSerial; index:index}
         return AssetLease{token:assetSerial; context:scope}
     }
     AssetLease{}

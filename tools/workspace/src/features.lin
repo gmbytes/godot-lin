@@ -1,0 +1,140 @@
+//! Resolve opt-in shared pages and their resource closure before replacing generated files.
+import std.json
+import std.strings
+
+struct FeaturePlan {
+	order: List[String]
+	assets: List[String]
+}
+
+fun ResolveFeature(spec: ^json.JsonValue,key: String,stack: Set[String],order: List[String]) {
+	Require(ValidID(key) && !stack.Has(key),"Invalid or cyclic framework feature: " + key)
+	if Has(order,key) { return }
+	let entry = spec.Get(key)
+	Require(Number(entry,"version") == 1,"Unknown framework feature or unsupported version: " + key)
+	stack.Add(key)
+	let dependencies = entry.Get("requires")
+	Require(dependencies.Stringify() == "null" || dependencies.Stringify().StartsWith("["),"Invalid feature dependencies: " + key)
+	let unique: Set[String] = Set.New()
+	for dep in Items(dependencies) {
+		let name = Text(dep)
+		Require(!unique.Has(name),"Repeated feature dependency: " + key + " -> " + name)
+		unique.Add(name)
+		ResolveFeature(spec,name,stack,order)
+	}
+	_ = stack.Delete(key)
+	order.Push(key)
+}
+
+fun IncludeAsset(relative: String,files: List[String],seen: Set[String]) {
+	Require(relative.StartsWith("ui/") && (relative.EndsWith(".tscn") || relative.EndsWith(".tres")), "Unsupported shared resource: " + relative)
+	let path = FIXED + "/" + relative
+	SafePath(path)
+	Require(!seen.Has(relative),"Cyclic shared resource: " + relative)
+	if Has(files,relative) { return }
+	Require(IsExact(path),"Missing or mismatched resource: " + path)
+	seen.Add(relative)
+	for ref in Read(path).Split("\"") {
+		if !ref.StartsWith("res://") { continue }
+		Require(ref.StartsWith("res://framework/"),"Shared resource depends on game: " + path + " -> " + ref)
+		IncludeAsset(ref.Slice(16,ref.Len()),files,seen)
+	}
+	_ = seen.Delete(relative)
+	files.Push(relative)
+}
+
+fun Features(folder: String) -> FeaturePlan {
+	let spec = Json(FIXED + "/features.json")
+	let cfg = Json(folder + "/game.json")
+	let list = cfg.Get("features")
+	let result = FeaturePlan{order:[]; assets:[]}
+	if list.Stringify() == "null" { return result }
+	Require(list.Stringify().StartsWith("["),"Expected features array in " + folder + "/game.json")
+	let requested: Set[String] = Set.New()
+	let active: Set[String] = Set.New()
+	for item in Items(list) {
+		let key = Text(item)
+		Require(!requested.Has(key),"Repeated framework feature: " + key)
+		requested.Add(key)
+		ResolveFeature(spec,key,active,result.order)
+	}
+	let eventNames: Set[String] = Set.New()
+	let scenes: Set[String] = Set.New()
+	for name in result.order {
+		let entry = spec.Get(name)
+		let events = entry.Get("events")
+		Require(events.Stringify() == "null" || events.Stringify().StartsWith("["),"Invalid event list: " + name)
+		for item in Items(events) {
+			let event = Text(item)
+			Require(ValidID(event) && !eventNames.Has(event),"Invalid or duplicate shared event: " + event)
+			eventNames.Add(event)
+		}
+		let scene = Field(entry,"scene")
+		if entry.Get("scene").Stringify() != "null" {
+			Require(scene != "" && !scenes.Has(scene),"Invalid or duplicate shared page: " + name)
+			scenes.Add(scene)
+			IncludeAsset(scene,result.assets,active)
+		}
+	}
+	result
+}
+
+fun StageFeatures(work: String,plan: FeaturePlan,preview: Bool) {
+	let spec = Json(FIXED + "/features.json")
+	let source = StringBuilder.New()
+	source.Append("@file:NoGC\npub fun InitializePages() -> Bool {\n")
+	for name in plan.order {
+		let scene = Field(spec.Get(name),"scene")
+		if scene != "" {
+			source.Append("    if !RegisterPage(" + Quote(name) + "," + Quote("res://framework/" + scene) + ") { return false }\n")
+		}
+	}
+	if preview && Has(plan.assets,"ui/pages/dialog.tscn") {
+		source.Append("    if !RegisterPage(\"network_probe\",\"res://framework/ui/pages/dialog.tscn\") { return false }\n")
+	}
+	source.Append("    true\n}\n")
+	Write(work + "/services/_features.lin",source.Build())
+}
+
+// Coverage declarations are checked on the framework, without touching game files.
+fun CheckFeatureContracts() {
+	let spec = Json(FIXED + "/features.json")
+	let suite = Read("tests/runtime/services.lin")
+	let invoked: Set[String] = Set.New()
+	for line in suite.Split("\n") {
+		let code = line.Trim()
+		if code.StartsWith("Test") && code.Contains("(t") { invoked.Add(code.Split("(")[0]) }
+	}
+	let checks: Set[String] = Set.New()
+	for entry in Members(spec) {
+		let names = Items(entry.val.Get("checks"))
+		Require(names.Len() > 0,"Feature has no regression check: " + entry.key)
+		for item in names {
+			let name = Text(item)
+			Require(name.StartsWith("Test") && suite.Contains("fun " + name + "(") && invoked.Has(name),"Missing service check " + entry.key + " " + name)
+			let key = entry.key + "/" + name
+			Require(!checks.Has(key),"Repeated check " + key)
+			checks.Add(key)
+		}
+	}
+}
+
+// Build evidence lives outside of the fixed package and its signature.
+fun FeatureReport(root: String, plan: FeaturePlan, services: List[SourceFile]) {
+    let spec = Json(FIXED+"/features.json")
+    let entries: List[String] = []
+    let hashes: List[String] = []
+    let order: List[String] = []
+    for feature in plan.order {
+        order.Push(Quote(feature))
+        entries.Push(Quote(feature)+":"+spec.Get(feature).Stringify())
+    }
+    for entry in services {
+        hashes.Push(Quote(entry.source)+":"+Quote(Digest(entry.source)))
+    }
+    for path in plan.assets {
+        let file = FIXED+"/"+path
+        hashes.Push(Quote(file)+":"+Quote(Digest(file)))
+    }
+    Write(root+"/features.json","{\"order\":["+String.Join(order,",")+"],\"features\":{"+String.Join(entries,",\n")+"},\"sha256\":{"+String.Join(hashes,",\n")+"}}\n")
+}

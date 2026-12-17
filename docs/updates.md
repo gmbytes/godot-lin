@@ -51,9 +51,15 @@ just packages tower -p windows --require-feed
 
 ## 客户端恢复
 
-[版本决策](../framework/fixed/game_resources/selection.lin)和[下载状态机](../framework/fixed/game_resources/updates.lin)分开验证。远端过期、灰度未命中、签名或内容不符时保留当前版本。客户端复用通过校验的文件，下载中断后可再次请求。激活前写入未确认标记，健康运行 120 个逻辑帧后确认。进程异常退出时隔离未确认的决策，优先恢复上一个可用版本，否则使用随包基线。
+[版本决策](../framework/fixed/game_resources/updates/selection.lin)和[下载状态机](../framework/fixed/game_resources/updates/updates.lin)分开验证。远端过期、灰度未命中、签名或内容不符时保留当前版本。客户端复用通过校验的文件，下载中断后可再次请求。激活前写入未确认标记，健康运行 120 个逻辑帧后确认。进程异常退出时隔离未确认的决策，优先恢复上一个可用版本，否则使用随包基线。
 
 常用状态包括 `EXPIRED`（-2）、`OUTSIDE_ROLLOUT`（-4）、`STALE_UPDATE`（-5）、`BAD_SIGNATURE`（-7）、`BAD_PAYLOAD`（-8）、`NO_RECEIPT`（-11）和 `QUARANTINED`（-15）。业务存档使用独立的双副本。迁移时先检查旧版字段，再写入新结构，可参考 [Tower 的版本 1 到版本 2 迁移](../examples/tower/fixed/game_state/progress.lin)。
+
+### 浏览器的健康标记
+
+原生端和微信在健康检查通过后删除本次标记。浏览器的 Godot IDBFS 异步写入可能已列出目录，但仍在读取其中的文件。为避免同步中途丢失路径，浏览器将 `pending.json` 或 `fallback.json` 写成校验过的空对象 `{}`。读取时只有签名决定能触发隔离、回退和版本水位变化。
+
+`just updates tower -p web` 和 `just updates tower -p web-2d` 各执行一次在线安装及两次离线冷启动。测试要求 IndexedDB 中已持久化本轮健康结果、清单和当前指针，每次重启都先恢复版本，再模拟 HTTP 503 和重试。测试仅使用本机服务。
 
 ## 可重复的验收
 

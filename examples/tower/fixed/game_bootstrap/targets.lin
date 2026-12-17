@@ -1,0 +1,29 @@
+//! QA uses the same action names on native, browser and mini-game backends.
+import services
+import src.ui
+import src.gameplay.field
+
+fun TracePoint(a: services.LayoutSnapshot,name: String,x: F64,y: F64) {
+    Trace("UI_TARGET "+name+" "+N((x*a.scale+0.5) as I64)+" "+N((y*a.scale+0.5) as I64)+" "+N((a.width*a.scale+0.5) as I64)+" "+N((a.height*a.scale+0.5) as I64))
+}
+fun TraceButton(a: services.LayoutSnapshot,name: String,r: services.Bounds) {
+    TracePoint(a,name,r.x+r.w*0.5,r.y+r.h*0.5)
+}
+fun TraceTargets(g: ^Game) {
+    let a = g.layout
+    Trace("UI_LAYOUT version="+N(a.version)+" width="+N(a.width as I64)+" height="+N(a.height as I64)+" mode="+N(a.mode))
+    TraceButton(a,"card",ui.Action(a,0))
+    TraceButton(a,"upgrade",ui.Action(a,0))
+    TraceButton(a,"sell",ui.Action(a,1))
+    TraceButton(a,"go",ui.Action(a,ui.GO))
+    TraceButton(a,"pause",ui.HeaderItem(a,46))
+    TraceButton(a,"settings",ui.HeaderItem(a,ui.SETTINGS))
+    TraceButton(a,"settings_toggle",services.BoxAt(a.dialog.x,a.dialog.y+a.dialog.h*0.54,a.dialog.w,0.0))
+    TraceButton(a,"settings_back",services.BoxAt(a.dialog.x,a.dialog.y+a.dialog.h*0.80,a.dialog.w,0.0))
+    for i in 0..3 { TraceButton(a,"rule"+N(i),ui.Action(a,ui.RULE+i)) }
+    for i in 0..field.PLOTS {
+        let p = field.Plot(i)
+        TracePoint(a,"plot"+N(i),g.world.X(p.x as F64),g.world.Y(p.y as F64))
+        TraceButton(a,"candidate"+N(i),ui.Candidate(a,i))
+    }
+}

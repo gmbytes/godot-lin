@@ -1,0 +1,163 @@
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub fun TransferCount() -> I32 {
+    var count: I32 = 0
+    for i in 0..8 { if Current().net.queue[i].id != 0 { count += 1 } }
+    count
+}
+
+fun RemoveTransfer(index: I32) {
+    let net = &Current().net
+    let task = net.queue[index]
+    if task.reply > 0 { ReturnReply() }
+    _ = task.url.Release()
+    _ = task.file.Release()
+    _ = task.hash.Release()
+    if net.index == index { CloseHttp(&net.job); net.index = -1 }
+    net.queue[index] = Transfer{}
+}
+
+pub fun Enqueue(url: godot.V,name: godot.V,hash: godot.V,priority: I32,reply: I32) -> I32 {
+    EnqueueGet(url,name,hash,priority,reply,15000,0)
+}
+
+// Only explicitly opted-in idempotent GETs are retried. No automatic replay of game commands.
+pub fun Retryable(status: I32) -> Bool {
+    status == -1 || status == -2 || status == 408 || status == 429 ||
+    status == 500 || status == 502 || status == 503 || status == 504
+}
+
+pub fun EnqueueGet(url: godot.V,name: godot.V,hash: godot.V,priority: I32,reply: I32,timeout: I64,retries: I32) -> I32 {
+    if retries < 0 || retries > 3 || timeout < 1 || timeout > 60000 { return 0 }
+    if scope == 0 || reply <= 0 || !AllowedURL(url,false) || transferSerial == 2147483647 { return 0 }
+    let save = name.Valid() && !name.Is("")
+    if save && (!SafeName(name) || !Hex(hash)) { return 0 }
+    let net = &Current().net
+    for i in 0..8 {
+        let t = &net.queue[i]
+        if t.id != 0 { continue }
+        if !ReserveReply() { return 0 }
+        transferSerial += 1
+        *t = Transfer{id:transferSerial;timeout:timeout;retries:retries}
+        t.url = url.Keep()
+        if save {
+            t.file = name.Keep()
+            t.hash = hash.Keep()
+        }
+        if t.url.ticket == 0 || (save && (t.file.ticket == 0 || t.hash.ticket == 0)) { RemoveTransfer(i as I32); return 0 }
+        t.priority = priority
+        t.reply = reply
+        return t.id
+    }
+    0
+}
+
+pub fun FetchPage(page: String,url: godot.V,action: I32) -> I32 {
+    FetchPageGet(page,url,action,15000,0)
+}
+
+pub fun FetchScene(url: godot.V,action: I32) -> I32 {
+    FetchOwner(Current().sceneOwner,url,action,15000,0)
+}
+
+pub fun FetchPageGet(page: String,url: godot.V,action: I32,timeout: I64,retries: I32) -> I32 {
+    FetchOwner(PageOwner(page),url,action,timeout,retries)
+}
+
+fun FetchOwner(owner: I32,url: godot.V,action: I32,timeout: I64,retries: I32) -> I32 {
+    if owner <= 0 { return 0 }
+    let id = EnqueueGet(url,godot.V{},godot.V{},0,action,timeout,retries)
+    if id > 0 {
+        for i in 0..8 {
+            if Current().net.queue[i].id == id { Current().net.queue[i].owner = owner; break }
+        }
+    }
+    id
+}
+
+pub fun CancelTransfer(id: I32) -> Bool {
+    if id <= 0 { return false }
+    for i in 0..8 {
+        let task = Current().net.queue[i]
+        if task.id == id {
+            RemoveTransfer(i as I32)
+            _ = NotifyOwner(task.reply,-4,task.id,godot.V{},task.owner)
+            return true
+        }
+    }
+    false
+}
+
+fun NextTransfer() -> I32 {
+    let net = &Current().net
+    var index: I32 = -1
+    for i in 0..8 {
+        let task = net.queue[i]
+        if task.id == 0 || task.eligible > Milliseconds() { continue }
+        if index < 0 || task.priority > net.queue[index].priority || (task.priority == net.queue[index].priority && task.id < net.queue[index].id) { index = i as I32 }
+    }
+    index
+}
+
+pub fun AtomicFile(path: godot.V,data: godot.V) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let temp = Join(path,godot.Str(".part"))
+    let old = Join(path,godot.Str(".bak"))
+    if !WriteChecked(temp,data) { _ = DeleteFile(temp); return false }
+    if Exists(path) && (!DeleteFile(old) || !RenameFile(path,old)) { _ = DeleteFile(temp); return false }
+    if RenameFile(temp,path) { return true }
+    if Exists(old) && !Exists(path) { _ = RenameFile(old,path) }
+    _ = DeleteFile(temp)
+    false
+}
+
+fun CompleteTransfer(status: I32,value: godot.V) {
+    let net = &Current().net
+    let index = net.index
+    let task = &net.queue[index]
+    if status == -2 { net.timeouts += 1 }
+    if task.retries > 0 && Retryable(status) {
+        task.eligible = Milliseconds()+task.delay
+        task.delay *= 2
+        task.retries -= 1
+        net.retries += 1
+        CloseHttp(&net.job)
+        net.index = -1
+        return
+    }
+    ReturnReply()
+    FinalReply(task.reply,status,task.id,value,task.owner)
+    task.reply = 0
+    RemoveTransfer(index)
+}
+
+fun TickTransfer() {
+    let net = &Current().net
+    if net.index < 0 { net.index = NextTransfer() }
+    if net.index < 0 { return }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let task = net.queue[net.index]
+    if !net.job.active && !BeginHttp(&net.job,task.url.Read(),16777216,task.timeout) {
+        CompleteTransfer(-1,godot.V{})
+        return
+    }
+    let result = PollHttp(&net.job)
+    if result == 0 { return }
+    var status = net.job.status
+    var value = godot.V{}
+    if result > 0 {
+        let bytes = HttpBytes(&net.job)
+        if task.file.ticket == 0 { value = bytes } else if !Same(Digest(bytes),task.hash.Read()) {
+            status = -5
+        } else {
+            let dir = Join(Folder(),godot.Str("download/"))
+            let path = Join(dir,task.file.Read())
+            if EnsureDir(dir) && AtomicFile(path,bytes) { value = path } else { status = -6 }
+        }
+    } else if status == 0 || status == 200 { status = result }
+    CompleteTransfer(status,value)
+}

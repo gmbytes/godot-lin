@@ -1,0 +1,42 @@
+//! Access to internals is restricted to this test build.
+@file:NoGC
+import src.gameplay.field
+
+pub fun Stress(b:^Battle) -> I32 {
+    // A spawn at capacity must fail before consuming the next monster.
+    let remaining = b.remaining
+    b.delay = 0
+    b.mobCount = b.mobs.Len()
+    Spawn(b)
+    if b.fault != 1 || b.remaining != remaining || b.serial != 0 { return 11 }
+    b.fault = 0
+    b.mobCount = 0
+    Spawn(b)
+    let p = field.Plot(0)
+    b.mobs[0].pos = p
+    b.shotCount = b.shots.Len()
+    Fire(b)
+    if b.fault != 2 || b.guards[0].reload != 0 { return 12 }
+    b.fault = 0
+    b.shotCount = 0
+    Fire(b)
+    if b.shotCount < 1 { return 13 }
+    // Fire captured the old tuning. Swapping the table must not change the hit.
+    b.shotCount = 1
+    let damage = b.shots[0].damage
+    let hp = b.mobs[0].hp
+    b.shots[0].age = b.shots[0].duration-1
+    b.tuning.damage[2] = 9999
+    ResolveShots(b)
+    if b.lastHit != damage || b.mobs[0].hp != hp-damage { return 14 }
+    // Same array slot, different entity id. A stale projectile cannot award damage or gold.
+    b.shotCount = 1
+    b.mobs[0].id += 1
+    b.mobs[0].hp = hp
+    ResolveShots(b)
+    if b.shotCount != 0 || b.mobs[0].hp != hp { return 15 }
+    b.fxCount = b.fx.Len()
+    EffectAt(b,Effect{pos:p;kind:1;amount:1})
+    if b.droppedEffects != 1 || b.fxCount != b.fx.Len() { return 16 }
+    0
+}

@@ -1,19 +1,20 @@
 import godot
 import services
-import src.game
-
-struct EnemyView {
-    serial: I64
-    node: godot.Node2D
-    lease: services.Entity
-}
+import src.gameplay.session
+import src.view
 
 struct Game {
+    play: ^session.Session
     landscape: godot.Layer = godot.Layer{}
     players: godot.Layer = godot.Layer{}
+    layout: services.LayoutSnapshot = services.LayoutSnapshot{}
+    world: services.CanvasTransform = services.CanvasTransform{}
+    report: godot.Layer = godot.Layer{}
     hud: godot.Layer = godot.Layer{}
     profile: I64 = 0
     radius: I64 = 61
+    settingsOpen: Bool = false
+    hadSound: Bool = true
     modal: I64 = 0
     tip: String = ""
     flash: I64 = 0
@@ -27,23 +28,12 @@ struct Game {
     writeOk: Bool = false
     lastSave: I64 = 0
     battlePreview: Bool = false
-    b: ^game.Battle
-    layer: godot.Node
-    actors: List[EnemyView]
-    actorCount: I64 = 0
+    roster: ^view.Roster
     coins: godot.Label
     life: godot.Label
     wave: godot.Label
     kills: godot.Label
     frame: List[I32]
-    card: I64 = -1
-    slot: I64 = -1
-    speed: I64 = 1
-    paused: Bool = false
-    autoPlay: Bool = false
-    wins: I64 = 0
-    bestKills: I64 = 0
-    recorded: Bool = false
     shownCoins: I64 = -1
     shownLife: I64 = -1
     shownWave: I64 = -1

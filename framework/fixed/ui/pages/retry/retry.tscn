@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://framework/ui/pages/dialog.tscn" id="1_dialog"]
+
+[node name="Connection" instance=ExtResource("1_dialog")]
+
+[node name="Title" parent="Card" index="0"]
+text = "Connection lost"
+
+[node name="Body" parent="Card" index="1"]
+text = "Check your network and try again."
+
+[node name="Primary" parent="Card" index="2"]
+text = "Retry"

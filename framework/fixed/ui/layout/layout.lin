@@ -1,0 +1,97 @@
+//! One snapshot per layout revision. Drawing and hit testing use the very same rectangles.
+@file:NoGC
+
+pub const DOCK_BOTTOM = 1
+pub const DOCK_SIDE = 2
+pub const DOCK_DOUBLE = 3
+
+pub struct LayoutSnapshot {
+    pub version: I64 = 0
+    pub portrait: Bool = false
+    pub rotated: Bool = false
+    pub ready: Bool = false
+    pub scale: F64 = 0.0
+    pub width: F64 = 0.0
+    pub height: F64 = 0.0
+    pub touch: F64 = 0.0
+    pub gap: F64 = 0.0
+    pub fontScale: F64 = 1.0
+    pub mode: I64 = 0
+    pub safe: Bounds = Bounds{}
+    pub header: Bounds = Bounds{}
+    pub field: Bounds = Bounds{}
+    pub dock: Bounds = Bounds{}
+    pub dialog: Bounds = Bounds{}
+}
+
+def LayoutSnapshot {
+    pub fun Action(self,index: I64,count: I64) -> Bounds {
+        if !self.ready || index < 0 || index >= count { return Bounds{} }
+        let d = self.dock
+        if self.mode == DOCK_SIDE {
+            let step = (d.h+self.gap)/count as F64
+            return BoxAt(d.x,d.y+step*index as F64,d.w,step-self.gap)
+        }
+        if self.mode == DOCK_DOUBLE {
+            let first = (count+1)/2
+            let h = (d.h-self.gap)*0.5
+            if index < first { return BoxAt(d.x,d.y,d.w,h).Cell(index,first,self.gap) }
+            return BoxAt(d.x,d.y+h+self.gap,d.w,h).Cell(index-first,count-first,self.gap)
+        }
+        d.Cell(index,count,self.gap)
+    }
+}
+
+pub fun ComputeLayout(m: ScreenMetrics,portrait: Bool,version: I64,previous: I64) -> LayoutSnapshot {
+    var a = LayoutSnapshot{portrait:portrait;version:version}
+    if !(m.width > 0.0 && m.height > 0.0 && m.density > 0.0) { return a }
+    a.scale = (if portrait { m.height } else { m.width }) / 1920.0
+    let s = a.scale
+    a.width = m.width/s
+    a.height = m.height/s
+    a.fontScale = Larger(1.0,Smaller(m.fontScale,1.6))
+    a.rotated = if portrait { m.width > m.height } else { m.height > m.width }
+    let dp = m.density/s
+    a.touch = 44.0*dp
+    a.gap = Larger(6.0,4.0*dp)
+    a.safe = SafeBounds(m,s).Inset(Larger(12.0,6.0*dp))
+    let r = a.safe
+    if a.rotated || r.w < 228.0*dp || r.h < 204.0*dp { return a }
+    let w = r.w/dp
+    let h = r.h/dp
+    let ratio = w/h
+    let side = if previous == DOCK_SIDE { 1.86 } else { 1.90 }
+    let narrow = if previous == DOCK_DOUBLE { 1.21 } else { 1.18 }
+    a.mode = if !portrait && ratio >= side && w >= 660.0 && h >= 294.0 {
+        DOCK_SIDE
+    } else if portrait || ratio < narrow || w < 540.0 || r.w < 12.0*a.touch+7.0*a.gap { DOCK_DOUBLE } else { DOCK_BOTTOM }
+    let head = Larger(80.0,a.touch)
+    var headerWidth = r.w
+    let cap = m.capsule
+    if cap.w > 0.0 && cap.h > 0.0 && cap.y/s < r.y+head && (cap.y+cap.h)/s > r.y && cap.x/s < r.x+r.w && (cap.x+cap.w)/s > r.x {
+        headerWidth = Smaller(headerWidth,cap.x/s-r.x-a.gap)
+    }
+    a.header = BoxAt(r.x,r.y,headerWidth,head)
+    let top = Larger(r.y+head,if headerWidth < r.w { (cap.y+cap.h)/s } else { 0.0 }) + a.gap
+    let remain = r.y+r.h-top
+    if headerWidth < 3.0*a.touch || remain < 3.0*a.touch { return a }
+    if a.mode == DOCK_SIDE {
+        let width = Smaller(r.w*0.26,Larger(288.0,3.0*a.touch+a.gap))
+        a.dock = BoxAt(r.x+r.w-width,top,width,remain)
+        a.field = BoxAt(r.x,top,r.w-width-a.gap,remain)
+    } else {
+        var height = Larger(a.touch,100.0)
+        if a.mode == DOCK_DOUBLE { height = 2.0*height+a.gap }
+        a.dock = BoxAt(r.x,r.y+r.h-height,r.w,height)
+        a.field = BoxAt(r.x,top,r.w,remain-height-a.gap)
+    }
+    // Let narrow cards wrap instead of shrinking the controls below a touch target.
+    let card = Larger(1.0,dp*0.62)
+    let cardW = Smaller(r.w-2.0*a.gap,640.0*card)
+    let avoid = if headerWidth < r.w { Larger(0.0,(cap.y+cap.h)/s+a.gap-r.y) } else { 0.0 }
+    let cardH = Smaller(r.h-Larger(a.gap,avoid)-a.gap,388.0*card)
+    let cardY = Larger(r.y+avoid,r.y+(r.h-cardH)*0.5)
+    a.dialog = BoxAt(r.x+(r.w-cardW)*0.5,cardY,cardW,cardH)
+    a.ready = a.field.w > 0.0 && a.field.h > 0.0
+    a
+}

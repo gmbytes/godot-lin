@@ -1,0 +1,40 @@
+@file:NoGC
+@file:Unsafe
+import godot
+
+fun ValidPath(key: godot.V) -> Bool {
+    if key.Type() != 4 || key.Call("length").Integer() > 255 { return false }
+    let parts = key.Call("split",godot.Str("/"))
+    if parts.Size() == 0 || parts.Size() > 16 { return false }
+    for i in 0..parts.Size() { if !SafeName(parts.At(i)) { return false } }
+    true
+}
+
+pub fun PutValue(path: String,value: godot.V) -> Bool {
+    let key = godot.Str(path)
+    let data = Store("values")
+    if !ValidPath(key) || (data.Size() >= 1024 && !data.Call("has",key).Boolean()) { return false }
+    Put(data,key,value)
+}
+
+pub fun Value(path: String) -> godot.V { Store("values").Get(path) }
+
+pub fun RemoveBranch(path: String) -> I64 {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let key = godot.Str(path)
+    if !ValidPath(key) { return 0 }
+    let prefix = Join(key,godot.Str("/"))
+    let values = Store("values")
+    let keys = values.Call("keys")
+    var count: I64 = 0
+    for i in 0..keys.Size() {
+        let base = godot.Mark()
+        let k = keys.At(i)
+        if Same(k,key) || k.Call("begins_with",prefix).Boolean() {
+            if values.Call("erase",k).Boolean() { count += 1 }
+        }
+        godot.ReleaseTo(base)
+    }
+    count
+}

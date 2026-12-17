@@ -1,0 +1,18 @@
+@file:NoGC
+import services
+import src.ui
+
+pub fun Hit(a: services.LayoutSnapshot,x: F64,y: F64,selected: Bool) -> I64 {
+    if !a.ready { return -1 }
+    let buttons: Array[I64,6] = [ui.SETTINGS,46,45,42,ui.HELP,ui.REPORT]
+    for id in buttons { if ui.HeaderItem(a,id).HasPoint(x,y) { return id } }
+    for i in 0..3 {
+        if ui.Action(a,i).HasPoint(x,y) {
+            if selected { return if i == 2 { 43 } else { 40+i } }
+            return 20+i
+        }
+        if ui.Action(a,ui.RULE+i).HasPoint(x,y) { return ui.RULE+i }
+    }
+    if ui.Action(a,ui.GO).HasPoint(x,y) { return ui.GO }
+    -1
+}

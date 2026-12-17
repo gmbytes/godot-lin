@@ -1,6 +1,6 @@
 {
-  "tap": [1240, 824],
+  "tap": {"target":"go"},
   "expect": "TOWER_INPUT op=44",
-  "resume_tap": [1250, 51],
+  "resume_tap": {"target":"pause"},
   "after": "TOWER_INPUT op=46"
 }

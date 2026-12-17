@@ -1,0 +1,207 @@
+//! Dense, ordered storage. Target IDs are generation numbers and never recycled in a round.
+@file:NoGC
+import src.gameplay.field
+
+fun EffectAt(b: ^Battle,value: Effect) {
+    if b.fxCount >= b.fx.Len() { b.droppedEffects += 1; return }
+    b.fx[b.fxCount] = value
+    b.fxCount += 1
+    if b.fxCount > b.peakEffects { b.peakEffects = b.fxCount }
+}
+
+fun Spawn(b: ^Battle) {
+	if b.remaining == 0 { return }
+	if b.delay > 0 {
+		b.delay -= 1
+		return
+	}
+	if b.mobCount >= b.mobs.Len() { b.fault = 1; return }
+	b.serial += 1
+	b.remaining -= 1
+	b.delay = 48 - b.wave * 3
+	var kind = SLIME
+	if b.remaining == 0 && b.wave % 4 == 0 {
+		kind = 3
+	} else if b.wave >= 3 && b.serial % 4 == 0 {
+		kind = 2
+	} else if b.wave >= 2 && b.serial % 3 == 0 {
+		kind = 1
+	}
+	let weights: Array[I64,4] = [10, 7, 16, 48]
+	let hp = (29 + 5 * b.wave * b.wave) * weights[kind] / 10
+	b.mobs[b.mobCount] = Mob{
+		id: b.serial
+		kind: kind
+		hp: hp
+		maxHp: hp
+		pos: field.At(b.lane, 0)
+	}
+	b.mobCount += 1
+	if b.mobCount > b.peakMobs { b.peakMobs = b.mobCount }
+}
+
+fun Hit(b: ^Battle, index: I64, damage: I64, kind: I64) {
+	if b.mobs[index].hp <= 0 { return }
+	b.mobs[index].hp -= damage
+	b.mobs[index].flash = 6
+	b.lastHit = damage
+	if kind == 1 {
+		b.mobs[index].slow = 68
+	}
+	EffectAt(b,Effect{ pos: b.mobs[index].pos; amount: damage; kind: kind })
+	if b.mobs[index].hp <= 0 {
+		b.kills += 1
+		b.lastPay = b.tuning.reward[b.mobs[index].kind]
+		b.coins += b.lastPay
+		EffectAt(b,Effect{ pos: b.mobs[index].pos; amount: b.lastPay; kind: 4 })
+	}
+}
+
+pub fun Starfall(b: ^Battle) -> Bool {
+	if b.state != RUNNING || b.mobCount == 0 || b.skill != 0 { return false }
+	b.skill = 600
+	for i in 0..b.mobCount {
+		Hit(b, i, 32 + 10 * b.wave, 3)
+	}
+	true
+}
+
+fun Fire(b: ^Battle) {
+	let reloads: Array[I64,3] = [24, 38, 54]
+	for slot in 0..field.PLOTS {
+		var guard = b.guards[slot]
+		if guard.rank == 0 { continue }
+		if guard.pop > 0 {
+			guard.pop -= 1
+		}
+		if guard.reload > 0 {
+			guard.reload -= 1
+			b.guards[slot] = guard
+			continue
+		}
+		let origin = field.Plot(slot)
+		var best = -1
+		var farthest = -1
+		for index in 0..b.mobCount {
+			let mob = b.mobs[index]
+			if mob.hp > 0 && mob.distance > farthest && field.Near(origin, mob.pos, Radius(guard.kind, guard.rank)) {
+				best = index
+				farthest = mob.distance
+			}
+		}
+		if best < 0 { b.guards[slot] = guard; continue }
+		if b.shotCount >= b.shots.Len() { b.fault = 2; return }
+		let target = b.mobs[best]
+		guard.face = if target.pos.x > origin.x { 1.0 } else { -1.0 }
+		guard.reload = reloads[guard.kind] - guard.rank
+		guard.pop = 10
+		// Capture damage when firing. A rule switch cannot alter a shot mid-flight.
+		b.guards[slot] = guard
+		b.shots[b.shotCount] = Shot{
+			kind: guard.kind
+			from: origin
+			target: target.id
+			aim: target.pos
+			duration: 10 + 2 * guard.kind
+			damage: b.tuning.damage[guard.kind*4+guard.rank]
+		}
+		b.shotCount += 1
+		if b.shotCount > b.peakShots { b.peakShots = b.shotCount }
+	}
+}
+
+pub fun TargetIndex(b: ^Battle,id: I64) -> I64 {
+	for index in 0..b.mobCount {
+		if b.mobs[index].id == id { return index }
+	}
+	-1
+}
+
+fun ResolveShots(b: ^Battle) {
+	var pending: I64 = 0
+	for read in 0..b.shotCount {
+		var shot = b.shots[read]
+		let index = TargetIndex(b,shot.target)
+		if index < 0 || b.mobs[index].hp <= 0 { continue }
+		shot.age += 1
+		shot.aim = b.mobs[index].pos
+		if shot.age < shot.duration {
+			b.shots[pending] = shot
+			pending += 1
+			continue
+		}
+		Hit(b,index,shot.damage,shot.kind)
+		if shot.kind == 2 {
+			for other in 0..b.mobCount {
+				if other != index && field.Near(b.mobs[other].pos,shot.aim,98) {
+					Hit(b,other,shot.damage / 2,2)
+				}
+			}
+		}
+	}
+	b.shotCount = pending
+}
+
+pub fun Step(b: ^Battle) {
+	if b.state != RUNNING || b.fault != 0 { return }
+	b.tick += 1
+	if b.skill > 0 {
+		b.skill -= 1
+	}
+	var effects: I64 = 0
+	for read in 0..b.fxCount {
+		var effect = b.fx[read]
+		effect.age += 1
+		if effect.age < effect.duration {
+			b.fx[effects] = effect
+			effects += 1
+		}
+	}
+	b.fxCount = effects
+	Spawn(b)
+	if b.fault != 0 { return }
+	ResolveShots(b)
+	var active: I64 = 0
+	let speeds: Array[I64,4] = [8, 13, 7, 6]
+	for read in 0..b.mobCount {
+		var mob = b.mobs[read]
+		if mob.hp <= 0 { continue }
+		if mob.flash > 0 {
+			mob.flash -= 1
+		}
+		let stride = speeds[mob.kind]
+		mob.distance += if mob.slow > 0 { stride * 3 / 5 } else { stride }
+		if mob.slow > 0 {
+			mob.slow -= 1
+		}
+		mob.pos = field.At(b.lane, mob.distance)
+		if mob.distance >= b.lane.length {
+			let loss = if mob.kind == 3 { 5 } else { 1 }
+			b.leaks += 1
+			b.life -= loss
+			mob.hp = 0
+			EffectAt(b,Effect{ pos: mob.pos; kind: 5; amount: loss })
+		} else {
+			b.mobs[active] = mob
+			active += 1
+		}
+	}
+	b.mobCount = active
+	for i in 0..b.shotCount {
+		let ix = TargetIndex(b,b.shots[i].target)
+		if ix >= 0 { b.shots[i].aim = b.mobs[ix].pos }
+	}
+	if b.life <= 0 {
+		b.life = 0
+		b.state = 3
+		return
+	}
+	if b.remaining == 0 && active == 0 {
+		b.coins += 20 + 4 * b.wave
+		b.shotCount = 0
+		b.fxCount = 0
+		b.state = if b.wave == WAVES { WON } else { READY }
+		return
+	}
+	Fire(b)
+}

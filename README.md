@@ -40,11 +40,13 @@ just run tower
 <details>
 <summary>查看 Windows 和 Android 运行截图</summary>
 
-![Tower 在 Windows 上运行，第一波战斗中切换至花期规则](docs/images/tower_windows.png)
+![Tower 横屏战场，状态栏在顶部，操作栏靠右](docs/images/tower_windows.png)
 
-*历史版本的 Windows 截图，当前示例的路线和波次节奏已更新。切换至「花期」后，风羽枭的伤害变为 18。*
+![共用设置页在 Tower 中使用游戏自有主题](docs/images/tower_settings.png)
 
-![Tower 在雷电 Android x86_64 模拟器中切换至盛放规则](docs/images/tower_android.png)
+宽屏时操作栏靠右，较窄的窗口改为底部单排或双排。打开设置可以切换音效，返回后继续原来的战斗。
+
+![Tower 在雷电 Android x86_64 模拟器中运行，高密度横屏采用底部双排操作栏](docs/images/tower_android.png)
 
 </details>
 
@@ -97,13 +99,27 @@ just wechat-targets tower
 
 ## 创建自己的游戏
 
+在 PowerShell 中输入项目 ID，按[命名规范](docs/naming.md)使用小写字母、数字和下划线。默认横屏，设计宽度 1920，高度 1080。要创建竖屏项目，在建项命令末尾添加 `--orientation portrait`，按 1080 × 1920 的高度适配。
+
 ```powershell
-just new forest_run
-just test forest_run
-just run forest_run
+$id = Read-Host '游戏 ID'
+just new $id
+just validate $id
+just test $id
+just run $id
 ```
 
-新项目来自[起步模板](framework/templates/starter/)，写入 `games/forest_run/`。点击移动的星星即可得分。按[移植指南](docs/porting.md)修改 `game.json` 中的标题和包名，在 `fixed/game_bootstrap/main.lin` 写游戏逻辑，在 `godot/main.tscn` 编辑场景。项目拥有独立的状态、资源、测试和签名密钥。
+[起步模板](framework/templates/starter/)提供点击星星的首版玩法和设置入口。游戏写入 `games/<id>/`，业务放到 `fixed/gameplay/`，界面放到 `fixed/game_bootstrap/ui/`，场景放到 `godot/`。初始版本为 v0，六个 `hot/` 目录仅有占位文件。已有游戏先运行 `just migrate <id>` 查看差异，保留原工程与存档。
+
+Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置、弹窗、输入、事件、存档、资源和网络。修改共享源码后重新构建即可同步。游戏自己的主题、页面和规则保留在项目内。独立仓库可以[锁定版本并验证升级](docs/framework.md#独立仓库)。
+
+| 日常任务 | 入口 |
+|---|---|
+| 运行时预览配置或规则修改 | `just dev tower`，详见[编辑与调试](docs/editor.md) |
+| 验证 UI 和资源 | `just test-layout tower`、`just validate tower`、`just services tower` |
+| 回放八波并核对每一波 | `just replay tower` |
+| 验证模板 v0 及首次更新 | `just check --starter` |
+| 接入自己的玩法 | [移植指南](docs/porting.md) · [目录规划](docs/plans/framework_directories.md) · [适配策略](docs/plans/adaptive_ui.md) |
 
 ## 目录说明
 
@@ -127,7 +143,7 @@ just run forest_run
 
 游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。基础绑定覆盖 39 个类、296 个 Godot 方法签名、86 组读写属性和 26 个信号。可在游戏的 `game.json` 中设置 `api_classes`，按需生成 `godot.ImageApi` 一类的调用。`just check --api` 还会对 985 个运行时类、15,214 个方法做生成与类型检查。具体功能受目标模板支持范围限制。六份生成的 Lin 源码全部使用 `@file:NoGC`。`just unit` 会移除测试副本中的手写字符串适配，强制用 `--bare` 链接每个生成的场景入口和数学类型构造器。离线生成器、游戏状态、Godot 和 JS 宿主有各自的内存管理。详见[绑定使用说明](plugins/godot-lin-binding/README.md)。
 
-[起步模板](framework/templates/starter/fixed/game_bootstrap/main.lin)通过 `Pressed().Connect(...)` 接收点击，用 `GetPosition()` 读取移动目标的位置。[Tower](examples/tower/fixed/game_bootstrap/enemies.lin)加载 `PackedScene`、生成敌人、逐帧移动，并把离场节点归还给对象池。[场景测试](tests/runtime/bindings.lin)涵盖节点与信号、资源管理、数学类型和频繁调用。
+[起步模板](framework/templates/starter/fixed/game_bootstrap/main.lin)通过 `Pressed().Connect(...)` 接收点击，用 `GetPosition()` 读取移动目标的位置。[Tower](examples/tower/fixed/game_bootstrap/view/enemies.lin)加载 `PackedScene`、生成敌人、逐帧移动，并把离场节点归还给对象池。[场景测试](tests/runtime/bindings.lin)涵盖节点与信号、资源管理、数学类型和频繁调用。
 
 ```powershell
 just binding                 # 检查绑定包，编译 Windows 和 WASM 验证程序

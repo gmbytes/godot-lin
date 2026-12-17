@@ -11,17 +11,67 @@ code godot_lin.code-workspace
 ## 改动源码
 
 - 在 `examples/tower/` 或 `games/<id>/` 编辑原始 Lin 文件。`bin/editor/` 的内容由工具生成。改动单个源码文件时，语言服务会接收尚未保存的内容。
-- 新增、删除文件或修改 `game.json` 后，运行 `just editor` 更新映射。只准备单个游戏时用 `just editor tower`。重载窗口可使 VS Code 重启语言服务。
-- 需要调用其他 Godot 类时，先在 `game.json` 的 `api_classes` 中加入类名，重新生成编辑工程，再构建目标。使用 F12 查看定义、悬停看签名、Ctrl+Space 补全。
+- 在工作区安装调试扩展后，增删或重命名 Lin 文件、修改 `game.json` 或共享功能清单会触发编辑索引刷新。只刷新一个游戏用 `just index <id>`。其他游戏映射和当前未保存的文本会保留。
+- 打开游戏内文件后执行工作区任务，扩展按文件选择游戏。编辑公共文件时用“Godot + Lin · 选择共享源码与规则版本”切换，选择保存在 `bin/editor/selection.json`。没有预选项目时从已有游戏中选择。
+- 需要调用其他 Godot 类时，先在 `game.json` 的 `api_classes` 中加入类名，重新生成编辑工程，再构建目标。使用 F12 查看定义、悬停看签名、Ctrl+Space 补全。对明确导入的 `godot.ImageApi.` 等生成类，编辑器可直接从生成源码列出方法和签名。接收者不明确时转交 Lin 语言服务。
 - 只有 [godot_lin.code-workspace](../godot_lin.code-workspace) 会设置仓库内的 `bin/tools/lin_editor.exe`。语言服务经[路径映射](../tools/editor/language.mjs)访问真实 SDK。不要手改生成副本。
 
 ## 调试游戏帧
 
 1. 选择「Lin · 调试游戏帧」，在源码中找到 `OnTick` 函数声明。可设置该入口的行断点或 `OnTick` 函数断点。
-2. 按 F5，输入游戏 ID。启动任务用 `just debug <id>` 生成独立的 Windows 工程。默认在入口暂停。
+2. 按 F5，确认游戏 ID。启动任务用 `just debug <id>` 生成独立的 Windows 工程。默认在入口暂停。
 3. 用 F10 推进下一个逻辑帧，用 F5 继续。变量和监视窗口显示游戏快照。`debug_view` 数组的字段顺序要和游戏导出的快照一致。
 4. 停止调试后重新构建即可。调试器支持帧边界暂停、读取快照和只读监视，暂不支持任意 Lin 语句断点、修改变量或执行表达式。
 
+### 条件断点与诊断页
+
+在 `OnTick` 入口添加条件断点。可比较 `Game` 的快照整数、`Services.ticks` 或 `Services.command`。例如 `Services.ticks >= 7`、`Game.life < 5` 或 `Services.command == 20`。命令断点记录命中命令，在下一帧边界停止。监视路径支持 `Game`、`Services`、`Pages` 与 `Log`，不能执行任意代码。游戏的 `OnCommand` 入口按模板保留 `if DebugBuild() { EditorCommand(op) }`。
+
+调试窗口按 F3 显示或隐藏安全区、世界与操作区、最后触点和缓存等信息。停止时仍可看到布局。`just native-debug tower OnCommand` 通过可用的 LLDB 调试 Windows 固定 DLL，`just native-debug tower --check` 做一次函数入口和调用栈检查。可用 `LIN_LLDB` 指定本机 LLDB。当前工具链的函数体行表不足以保证语句单步，LBC 和 WASM 也没有在这个流程下验证源码单步。
+
+### 读懂调试耗时
+
+`just debug` 的调试会话开启计时。F3 显示 P95，监视 `Services.timing_us.game.p95` 可读微秒值。各项分别保留最近 120 次采样的数据，`count` 为窗口样本数，`p50`、`p95`、`p99` 为最近秩分位数，`peak` 为启用以来的峰值。无样本时省略分位数。关闭再开启会清空历史。
+
+| 字段 | 计时区间 |
+|---|---|
+| `layout` | 物理帧内屏幕测量与必要的重排 |
+| `game` | 游戏的 `OnTick` 回调 |
+| `network` | 传输队列与 WebSocket 轮询 |
+| `updates` | 更新事务的轮询 |
+| `asset` | 每次资源租用，含依赖和命中缓存的路径 |
+
+这些计时会包含调用的子操作，不能相加估算整帧时长。它们没有统计 GPU、异步等待全程或单独的 GC 暂停。发行配置默认关闭计时。仅在检查快照或刷新诊断页时计算分位数。
+
+## 保存后预览
+
+```powershell
+just dev tower
+just dev tower --version 1
+just dev tower --check
+```
+
+一次运行一条命令。`just dev` 为该会话生成隔离的 Windows 开发包和本机更新目录。修改 `resources/` 或 `hot/` 后连续保存会合并。单独修改一份配置时自动选对应版本，热规则默认使用最后一个版本，`--version` 可锁定。游戏确认激活后终端才显示耗时。编译失败或更早的构建已过期时保留原对局，配置更新只复用运行中游戏已经确认的规则。
+
+- 固定源码、共享页面、场景和绑定变化需要重建，在终端输入 `r` 回车。输入 `q` 回车结束。开发会话独立于正式存档和 `bin/dist/`。
+- 在有共享弹窗的项目中按 F4 开启本地网络检查。关闭页面即可取消。`--check` 也会运行同样一组请求，核对成功、超时、503 后重试、取消，再验证规则和资源激活。
+- `just validate <id>` 检查静态资源路径、场景引用、依赖图与语言键。`just validate --starter` 只检查起步模板。
+
 ## 升级后复查
 
-`just test-editor` 会启动真实 LSP 和 Godot 进程，验证版本、诊断、未保存编辑、撤销、补全、跳转、断点、单步、继续、暂停与退出。若提示编译器版本不符，先执行 `just lin version` 与 `just editor`，再检查 VS Code 是否打开了工作区文件。
+`just test-editor <id>` 会启动真实 LSP 和 Godot 进程，验证版本、诊断、未保存编辑、撤销、补全、跳转、断点、单步、继续、暂停与退出。若提示编译器版本不符，先执行 `just lin version` 与 `just editor`，再检查 VS Code 是否打开了工作区文件。
+
+不传 ID 时，交互式终端会提示选择游戏。每个项目用 `tests/editor.json` 描述自己的源码、符号、监视值与可选的命令回放。`just bench-editor <id>` 分别对补全、诊断和配置保存做一次预热及 50 次测量。声明 `preview_rule` 的游戏额外测量规则保存。用例修改隔离副本，实际预览终点为运行进程确认激活。`bin/reports/<id>_*.json` 保留原始毫秒值、失败数和各分位数。若出现未确认的更新则停止该项，避免把后续样本混入统计。
+
+### 本机实测
+
+2026-12-18 在 Windows x86_64、Godot 4.8 Standard、Lin 0.12.0 上执行 `just bench-editor tower`。每项先预热一次，再取 50 次，表中时间单位为毫秒。
+
+| 操作 | P50 | P95 | P99 | P95 目标 | 失败 |
+|---|---:|---:|---:|---:|---:|
+| `godot.ImageApi` 静态方法补全 | 0.41 | 0.55 | 0.72 | 300 | 0 |
+| 编辑缓冲区诊断 | 17.07 | 657.95 | 719.85 | 1,000 | 0 |
+| 配置写入至游戏确认 | 1,539.41 | 1,570.13 | 1,572.86 | 2,000 | 0 |
+| 可热更规则写入至游戏确认 | 4,104.15 | 4,600.68 | 4,633.48 | 5,000 | 0 |
+
+补全测试计入语言协议请求和响应。完整列表、前缀与方法签名已和原版 Lin 语言服务比对，当前类有 78 个方法。其他符号、悬停或冷启动耗时需另测。配置用例修改同一份文件的空白字符以触发资源摘要变化，规则用例交替修改和还原指定公式。两者包含文件事件、合并保存、构建、签名和运行中进程确认。所有数字只描述这次本机运行。

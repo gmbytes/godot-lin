@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>@TITLE@</title>
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
 <style>
 * { box-sizing: border-box; }
 body { margin:0; background:#103d35; color:#d8f4ff; font:18px system-ui; display:grid; place-items:center; height:100dvh; }
-canvas { width:min(100vw,@RATIO_W@dvh); height:min(@RATIO_H@vw,100dvh); outline:0; touch-action:none; }
+canvas { @CANVAS_SIZE@ outline:0; touch-action:none; --safe-top:env(safe-area-inset-top); --safe-left:env(safe-area-inset-left); --safe-right:env(safe-area-inset-right); --safe-bottom:env(safe-area-inset-bottom); }
 #status { position:fixed; inset:auto; }
 </style>
 </head>
@@ -29,7 +29,7 @@ canvas { width:min(100vw,@RATIO_W@dvh); height:min(@RATIO_H@vw,100dvh); outline:
     globalThis.linLog = log;
     try {
         const canvas = document.getElementById('canvas');
-        const engine = new Engine({executable:"godot",canvas,canvasResizePolicy:0,
+        const engine = new Engine({executable:"godot",canvas,canvasResizePolicy:@RESIZE@,
             onPrint:log,onPrintError:log});
         const decoder = new TextDecoder();
         const loadLin = async () => {

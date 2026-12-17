@@ -1,0 +1,36 @@
+import godot
+import services
+import src.gameplay.battle
+
+pub fun Report(c: godot.Painter,g: Status) {
+    let b = g.b
+    let a = g.layout
+    if !a.ready || g.modal == 0 { return }
+    let r = ReportBox(a)
+    let s = r.w/860.0
+    c.Rect(0,0,a.width as I64,a.height as I64,0x990e271c)
+    Panel(c,r,BASE)
+    let title = if g.modal == 1 { "玩法说明" } else if g.modal == 2 { "对局战报" } else if g.modal == 4 { "选择建造位置" } else if b.state == battle.WON { "胜利" } else { "防线失守" }
+    Caption(c,services.BoxAt(r.x,r.y+12.0*s,r.w,78.0*s),title,PALE,38.0*s)
+    if g.modal == 4 {
+        for i in 0..8 {
+            let label = N(i+1)+(if b.guards[i].rank == 0 { " 空地" } else { " 守卫" })
+            Chip(c,Candidate(a,i),label,TRAY,WHITE,23.0*s)
+        }
+    } else {
+        let help = g.modal == 1
+        let line1 = if help { "选择守卫，点击空地建造。点击已有守卫可升级或出售。" } else {
+            "当前规则  "+RuleName(g.profile)+"      波次  "+N(b.wave)+" / "+N(battle.WAVES)+"      击败  "+N(b.kills)
+        }
+        let line2 = if help { "开始新一波后，点击「释放星落」可以攻击全场敌人。" } else {
+            "剩余生命  "+N(b.life)+"      漏怪  "+N(b.leaks)+"      金币  "+N(b.coins)
+        }
+        let line3 = if help { "规则可在战斗中切换，保留当前波次、金币和守卫。" } else {
+            "通关  "+N(g.wins)+" 次      最高击败  "+N(g.bestKills)+" 只"
+        }
+        Caption(c,services.BoxAt(r.x,r.y+104.0*s,r.w,64.0*s),line1,WHITE,24.0*s)
+        Caption(c,services.BoxAt(r.x,r.y+172.0*s,r.w,64.0*s),line2,WHITE,24.0*s)
+        Caption(c,services.BoxAt(r.x,r.y+240.0*s,r.w,64.0*s),line3,GOLD,24.0*s)
+    }
+    Chip(c,ReportBack(a),if g.modal == 3 { "重新开局" } else { "返回战场" },GOLD,INK,26.0*s)
+}

@@ -1,0 +1,41 @@
+//! Value storage lives in Godot containers, rooted by one handle per game.
+//! Game callbacks receive borrowed values. Caches are scoped to a catalog generation.
+@file:NoGC
+@file:Unsafe
+import godot
+
+fun RootData() -> godot.V {
+    if scope == 0 { return godot.V{} }
+    let ctx = Current()
+    if ctx.data.ticket == 0 { ctx.data = Dict().Keep() }
+    ctx.data.Read()
+}
+
+fun Store(id: String) -> godot.V {
+    let root = RootData()
+    let value = root.Get(id)
+    if value.Type() == 27 { return value }
+    let next = Dict()
+    if Set(root,id,next) { return next }
+    godot.V{}
+}
+
+fun Sequence(id: String) -> godot.V {
+    let root = RootData()
+    let value = root.Get(id)
+    if value.Type() == 28 { return value }
+    let next = Parse(godot.Str("[]"))
+    if Set(root,id,next) { return next }
+    godot.V{}
+}
+
+fun Put(map: godot.V,key: godot.V,value: godot.V) -> Bool {
+    if map.Type() != 27 || !key.Valid() { return false }
+    if !value.Valid() { return map.Call("erase",key).Boolean() }
+    map.Call("set",key,value).Boolean()
+}
+
+fun CloseData() {
+    _ = Current().data.Release()
+    Current().data = godot.Retained{}
+}

@@ -10,11 +10,13 @@ offset_bottom = 72.0
 theme_override_font_sizes/font_size = 36
 horizontal_alignment = 2
 
-[node name="Target" type="Node2D" parent="."]
+[node name="Field" type="Node2D" parent="."]
 
-[node name="Core" type="Sprite2D" parent="Target"]
+[node name="Target" type="Node2D" parent="Field"]
 
-[node name="Hit" type="Button" parent="Target"]
+[node name="Core" type="Sprite2D" parent="Field/Target"]
+
+[node name="Hit" type="Button" parent="Field/Target"]
 focus_mode = 0
 mouse_filter = 2
 flat = true

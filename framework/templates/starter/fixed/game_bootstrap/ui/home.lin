@@ -1,0 +1,30 @@
+import godot
+import services
+
+pub fun Settings(a: services.LayoutSnapshot) -> services.Bounds {
+    let r = a.dock
+    let width = if a.mode == services.DOCK_SIDE { r.w } else { services.Smaller(r.w*0.48,services.Larger(290.0,a.touch*3.0)) }
+    return services.BoxAt(r.x+r.w-width,r.y+r.h*0.5-services.Larger(90.0,a.touch)*0.5,width,services.Larger(90.0,a.touch))
+}
+
+pub fun Home(c: godot.Painter,a: services.LayoutSnapshot,title: String,hint: String,record: String,accent: I64) {
+    c.Rect(0,0,a.width as I64,a.height as I64,0x091521)
+    if !a.ready {
+        let text = if !a.rotated { "Enlarge the window" } else if a.portrait { "Rotate to portrait" } else { "Rotate to landscape" }
+        c.Text(text,0,(a.height*0.5) as I64,a.width as I64,50,accent)
+        return
+    }
+    let r = a.header
+    let line = (r.y+r.h*0.72) as I64
+    c.Text(title,r.x as I64,line,(r.w*0.45) as I64,50,accent)
+    c.Text(hint,a.field.x as I64,(a.field.y+56.0) as I64,a.field.w as I64,38,0xc5d9ef)
+    let d = a.dock
+    let button = Settings(a)
+    let label = if a.mode == services.DOCK_SIDE { button.y-38.0 } else { button.y+button.h*0.65 }
+    let width = if a.mode == services.DOCK_SIDE { d.w } else { d.w-button.w }
+    c.Text(record,d.x as I64,label as I64,width as I64,34,0xc5d9ef)
+    if services.HasPage("settings") {
+        c.Panel(button.x as I64,button.y as I64,button.w as I64,button.h as I64,20,0x1b394c)
+        c.Text("Settings",button.x as I64,(button.y+button.h*0.5+12.0) as I64,button.w as I64,services.Smaller(36.0,button.w/5.0) as I64,accent)
+    }
+}

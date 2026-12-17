@@ -1,0 +1,19 @@
+@file:NoGC
+@file:Unsafe
+import godot
+
+fun NetworkMessage(message: Message,key: godot.V,value: godot.V) -> Bool {
+    let action = message.action
+    if action == 8 || action == 9 {
+        return Enqueue(key,value,message.extra.Read(),0,message.reply) > 0
+    }
+    if action == 10 { return OpenSocket(key,value,message.reply) }
+    let index = FindChannel(key)
+    if index < 0 { return false }
+    if action == 11 {
+        let sent = Current().net.channels[index].peer.Read().Call("send_text",value)
+        return sent.Type() == 2 && sent.Integer() == 0
+    }
+    if action == 12 { DropChannel(index,true); return true }
+    false
+}

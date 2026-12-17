@@ -324,7 +324,7 @@ fun RunProcess(program: String, args: List[String], cwd: String, log: String, di
 	let status = os.RunCmd(cmd)
 	if status != 0 {
 		if log != "" && fs.Exists(log) {
-			Println(Read(log))
+			Println(MapDiagnostic(cwd,Read(log)))
 		}
 		Println("Failed: " + command)
 		os.Exit(status)

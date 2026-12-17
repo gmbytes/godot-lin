@@ -28,7 +28,9 @@ export function ignored(name) {
 export function* sources() {
     for (const name of ['.gitignore','.gitattributes','.gitmodules','LICENSE','README.md','justfile','godot_lin.code-workspace'])
         yield [name,name]
-    for (const dir of ['docs','examples','games','framework','tools','tests','plugins/third-party']) {
+    // Public sources are an allowlist. Local games may be excluded only in .git/info/exclude.
+    for (const dir of ['docs','examples','framework','tools','tests','plugins/third-party']) {
+        if (dir==='examples' && !exists(dir)) continue
         for (const [name,file] of files(dir,p=>ignored(dir+'/'+p))) yield [dir+'/'+name,file]
     }
     // 源码 ZIP 没有主仓库的 Git 元数据，必须自带固定版本的绑定。

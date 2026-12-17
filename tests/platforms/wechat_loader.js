@@ -12,7 +12,7 @@ const digest = crypto.createHash("sha256").update(bytes).digest("hex");
 const moduleBytes = new WebAssembly.Module(bytes);
 for (const item of WebAssembly.Module.imports(moduleBytes)) {
   assert.equal(item.module,"env");
-  assert.match(item.name,/^gd_(frame|log|test|build|top|pop|type|put|get|callv|keep|drop|signal|command|mobile|storage|audio|request|files)$/);
+  assert.match(item.name,/^gd_(frame|log|test|build|top|pop|type|put|get|callv|keep|drop|signal|command|mobile|screen|storage|audio|request|files)$/);
 }
 const exportsList = WebAssembly.Module.exports(moduleBytes).map(x=>x.name);
 for (const name of ["lin_notify","lin_command","lin_frame","memory"]) assert(exportsList.includes(name),name);

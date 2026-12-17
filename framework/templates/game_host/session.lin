@@ -115,7 +115,7 @@ fun ServiceTick(game: ^Game) {
     for _ in 0..n {
         let mark = godot.Mark()
         let response = services.Receive()
-        if response.action > 0 {
+        if response.action > 0 && !EditorNotice(response) {
             services.SetReply(response.payload.Read())
             _ = OnCommand(game,response.action as I64,response.status as I64,response.source as I64)
             services.ClearReply()
@@ -133,8 +133,11 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
     if what == 13 {
         if godot.Singleton("Engine").Call("is_editor_hint").Boolean() { return }
         if !services.Boot(test || SuiteBuild()) { Trace("ERROR: Lin context unavailable"); return }
+        if DebugBuild() { services.EnableTimings(true) }
         let mounted = services.Mount(GameId(),TargetId(),RuleMode(),Fingerprint())
         if mounted != 0 { Trace("ERROR: Signed package rejected at check " + I64ToString(mounted)); services.Quit(1); return }
+        if Adaptive() { _ = services.RefreshScreen(Portrait(),true) }
+        if !services.InitializePages() { Trace("ERROR: Shared page initialization failed"); services.Quit(1); return }
         let game = NewGame(vm.node)
         vm.game = .Some(game)
         let rc = OnCommand(game,0,0,0)
@@ -152,25 +155,38 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
     } else if let .Some(game) = vm.game {
         if (what == 16 && EditorBreak(game)) || (what == -1 && EditorStopped()) { return }
         if what == 16 && services.Advance() {
+            if Adaptive() {
+                let start = services.TimingStart()
+                _ = services.RefreshScreen(Portrait(),false)
+                services.TimingEnd(services.TIME_LAYOUT,start)
+            }
             if SuiteBuild() { RunSuite(game); return }
             ServiceTick(game)
             if services.IsTesting() {
                 if services.Ticks() == 1 { RunSmoke(game) } else { services.FinishTest() }
-            } else { OnTick(game) }
+            } else {
+                let start = services.TimingStart()
+                OnTick(game)
+                services.TimingEnd(services.TIME_GAME,start)
+            }
         } else if what == 30 {
             OnDraw(game)
             if services.FirstDraw() { Trace("LIN_GAME_DRAWN game="+GameId()+" target="+TargetId()+" time_ms="+I64ToString(services.Milliseconds())) }
         } else if what == -1 {
             let input = services.ReadInput(event)
-            if input.kind > 0 { OnInput(game,input) }
+            if input.kind > 0 && !EditorInput(input) && !services.PageInput(input) && (!Adaptive() || services.Screen().ready) { OnInput(game,input) }
         } else if what == 11 {
+            EditorRelease()
             OnStop(game)
             godot.ResetConnections(vm.node)
             services.Drain()
             vm.game = .None
         } else if what >= 2014 && what <= 2017 {
             let hidden = what == 2015 || what == 2017
-            if services.Suspend(hidden) { OnPause(game,hidden) }
+            if services.Suspend(hidden) {
+                if !hidden && Adaptive() { _ = services.RefreshScreen(Portrait(),true) }
+                OnPause(game,hidden)
+            }
         }
     }
 }

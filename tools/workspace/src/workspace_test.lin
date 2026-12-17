@@ -110,11 +110,24 @@ fun TestTargetLayout(t: ^testing.Test) {
 
 @Test
 fun TestOptions(t: ^testing.Test) {
+	t.Equal(Parse("new",["demo"]).orientation,"landscape")
+	t.Equal(Parse("new",["demo","--orientation","landscape"]).orientation,"landscape")
+	t.Equal(Parse("new",["demo","--orientation","portrait"]).orientation,"portrait")
+	t.Assert(DisplaySettings("portrait").Contains("viewport_height=1920"),"portrait")
+	t.Assert(DisplaySettings("landscape").Contains("viewport_width=1920"),"landscape")
+	t.Equal(Orientation(json.JsonValue.Parse("{}")),"")
+	t.Equal(Parse("migrate",["demo"]).orientation,"")
+	t.Equal(Parse("migrate",["demo","--orientation","portrait"]).orientation,"portrait")
+	t.Equal(DisplayDiff(DisplaySettings("landscape"),"landscape"),"")
+	t.Assert(DisplayDiff(DisplaySettings("landscape"),"portrait").Contains("- window/handheld/orientation=0\n+ window/handheld/orientation=1"),"orientation change")
+	t.Assert(DisplayDiff("","landscape").Contains("+ window/size/viewport_width=1920"),"missing display")
+
 	t.Assert(Parse("device", ["demo","-p","wechat","--fresh"]).fresh,"fresh WeChat import")
 	t.Assert(!Parse("device", ["demo","-p","wechat"]).fresh,"regular export keeps settings")
 	let opts = Parse("test", ["demo", "--skip-build", "--repeat", "2"])
 	t.Equal(opts.platform, "windows")
 	t.Equal(Parse("check", ["--starter","-p","web"]).platform, "web")
+	t.Equal(Parse("check", ["--starter","--orientation","portrait","-p","wechat"]).orientation, "portrait")
 	t.Equal(opts.repeat, 2)
 	t.Assert(opts.skip, "Skip build")
 	t.Equal(Parse("packages", ["demo"]).platform, "all")

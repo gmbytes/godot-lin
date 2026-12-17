@@ -37,14 +37,14 @@ godot-lin/
 
 ## 文件应该改在哪里
 
-下表的游戏根目录指示例 `examples/tower/` 或自建游戏 `games/<id>/`。
+下表的游戏根目录指示例 `examples/tower/` 或自建游戏 `games/<id>/`。表内列的是当前源码位置。共享模块如何启用和升级见[框架手册](framework.md)，文件划分和迁移顺序见[框架能力目录与 Tower 迁移计划](plans/framework_directories.md)。
 
 | 工作 | 源码位置 | 修改后怎么检查 |
 |---|---|---|
-| 改游戏初始规则、局内状态 | 游戏目录下的 `fixed/` | `just test <id>` |
+| 改玩法和局内状态 | `fixed/gameplay/` 写纯 Lin 业务，`fixed/game_state/` 定义状态和存档，`fixed/game_rules_base/` 放初始可替换规则 | `just test <id>`，有检查点时运行 `just replay <id>` |
 | 增加一版规则、配置或贴图 | 游戏目录下的 `hot/`、`resources/` 和 `game.json` | [版本和发布](porting.md) |
-| 改一个游戏的界面 | 游戏目录下的 `godot/` 存放场景，`fixed/game_bootstrap/screen.lin` 处理输入和绘制，`fixed/game_rules_base/game_ui.lin` 负责初始行为 | `just run <id>` |
-| 改所有游戏的 UI、日志、事件、网络、下载或调试 | [game_services/](../framework/fixed/game_services/) 与 [Lin 服务接口](../framework/fixed/lin_services/services.lin) | `just services <id>` |
+| 改一个游戏的界面 | 游戏目录下的 `godot/` 存放场景，`fixed/game_bootstrap/screen.lin` 组织回调，`input/` 转换操作，`ui/` 处理页面，`view/` 负责场景绘制 | `just run <id>` |
+| 改所有游戏的 UI、日志、事件、网络、下载或调试 | [ui/](../framework/fixed/ui/) · [game_services/](../framework/fixed/game_services/) 与 [Lin 服务接口](../framework/fixed/lin_services/services.lin) | `just services <id>` |
 | 改启动、版本、资源或存档 | [game_bootstrap/](../framework/fixed/game_bootstrap/) · [game_resources/](../framework/fixed/game_resources/) · [game_state/](../framework/fixed/game_state/) | `just live <id>` 和 `just updates <id>` |
 | 添加 Godot API | [生成配置](../plugins/godot-lin-binding/tools/bindgen/profile.lin)、[原生调用](../plugins/godot-lin-binding/src/nodes.lin)、[WASM 绑定生成](../tools/workspace/src/bindings.lin)与[Godot 宿主](../framework/platforms/web/lin_host/) | `just generate`、`just check --api`、`just binding-all`、`just binding-scenes` |
 | 处理微信宿主差异 | [平台脚本](https://github.com/gmbytes/godot-lin-for-mini-game)、[导出适配](../tools/exporters/wechat/) | `just test <id> -p wechat`，再用[开发者工具](wechat.md)验证 |

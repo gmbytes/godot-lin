@@ -1,0 +1,133 @@
+//! The HUD receives a read-only presentation snapshot and issues no gameplay mutations.
+import godot
+import services
+import src.gameplay.battle
+import src.gameplay.building
+import src.view
+
+pub struct Status {
+    pub b: ^battle.Battle
+    pub layout: services.LayoutSnapshot
+    pub profile: I64
+    pub slot: I64
+    pub card: I64
+    pub speed: I64
+    pub wins: I64
+    pub bestKills: I64
+    pub paused: Bool
+    pub autoPlay: Bool
+    pub modal: I64
+    pub message: String
+    pub device: String
+}
+
+const INK = 0x103d35
+const BASE = 0x143e36
+const WHITE = 0xfff9db
+const GOLD = 0xffd66b
+const PALE = 0xd7f7b4
+const TRAY = 0x275448
+const HINT = 0xb3d2b3
+
+fun Title(i: I64) -> String { if i == 0 { "风羽枭" } else if i == 1 { "霜花灵" } else { "焰尾狸" } }
+fun TraitName(i: I64) -> String { if i == 0 { "迅捷连射" } else if i == 1 { "冰霜减速" } else { "范围灼击" } }
+pub fun RuleName(i: I64) -> String { if i == 0 { "初始" } else if i == 1 { "花期" } else { "盛放" } }
+fun N(i: I64) -> String { I64ToString(i) }
+
+fun Panel(c: godot.Painter,r: services.Bounds,bg: I64) {
+    if r.w <= 0.0 || r.h <= 0.0 { return }
+    c.Panel(r.x as I64,r.y as I64,r.w as I64,r.h as I64,16,bg)
+}
+
+fun Caption(c: godot.Painter,r: services.Bounds,label: String,fg: I64,pts: F64) {
+    let size = services.Smaller(pts,r.h*0.65)
+    c.Text(label,r.x as I64,(r.y+r.h*0.5+size*0.36) as I64,r.w as I64,size as I64,fg)
+}
+
+fun Chip(c: godot.Painter,r: services.Bounds,label: String,bg: I64,fg: I64,pts: F64) {
+    if r.w <= 0.0 || r.h <= 0.0 { return }
+    Panel(c,r,bg)
+    Caption(c,r,label,fg,services.Smaller(pts,r.w*0.41))
+}
+
+fun Header(c: godot.Painter,g: Status) {
+    let b = g.b
+    let a = g.layout
+    let r = HeaderItem(a,REPORT)
+    let size = services.Larger(28.0,a.touch*0.32)*a.fontScale
+    let pts = services.Smaller(size,r.w/27.0)
+    Panel(c,a.header.Inset(-a.gap*0.65),BASE)
+    if r.w > size*30.0 {
+        let head = r.Cell(0,5,0.0)
+        Caption(c,head,"苔光防线",PALE,pts*1.3)
+        Caption(c,r.Cell(1,5,0.0),"波次  "+N(b.wave)+" / 8",WHITE,pts)
+        Caption(c,r.Cell(2,5,0.0),"生命  "+N(b.life),0xffad97,pts)
+        Caption(c,r.Cell(3,5,0.0),"金币  "+N(b.coins),GOLD,pts)
+        Caption(c,r.Cell(4,5,0.0),"击败  "+N(b.kills),WHITE,pts)
+    } else {
+        let text = "波 "+N(b.wave)+"   生命 "+N(b.life)+"   金 "+N(b.coins)
+        Caption(c,r,text,GOLD,services.Smaller(size,r.w/14.0))
+    }
+    Chip(c,HeaderItem(a,HELP),"?",TRAY,WHITE,size)
+    Chip(c,HeaderItem(a,42),if g.autoPlay { "接管" } else { "演示" },TRAY,WHITE,size)
+    Chip(c,HeaderItem(a,45),N(g.speed)+"×",TRAY,WHITE,size)
+    Chip(c,HeaderItem(a,46),if g.paused { "继续" } else { "暂停" },TRAY,WHITE,size)
+    Chip(c,HeaderItem(a,SETTINGS),"设置",TRAY,PALE,size)
+}
+
+fun Primary(g: Status) -> String {
+    let b = g.b
+    if battle.Finished(b) { return "重新开局" }
+    if g.paused { return "继续战斗" }
+    if b.state == battle.READY { return "开始第 "+N(b.wave+1)+" 波" }
+    if b.skill > 0 { return "星落冷却  "+N((b.skill+59)/60)+" s" }
+    "释放星落"
+}
+
+
+fun Footer(c: godot.Painter,g: Status) {
+    let a = g.layout
+    let pts = services.Larger(26.0,a.touch*0.29)*a.fontScale
+    Panel(c,a.dock.Inset(-a.gap*0.75),BASE)
+    for i in 0..3 {
+        let r = Action(a,i)
+        if g.slot >= 0 {
+            let unit = g.b.guards[g.slot]
+            let upgrade = if unit.rank >= 3 { "已满级" } else { "升级 "+N(building.UpgradeCost(unit))+" 金" }
+            let text = if i == 0 { upgrade } else if i == 1 { "出售 "+N(building.Refund(unit))+" 金" } else { "取消" }
+            Chip(c,r,text,if i == 0 { PALE } else { TRAY },if i == 0 { INK } else { WHITE },services.Smaller(pts,r.w/7.0))
+        } else {
+            if g.card == i { Panel(c,r.Inset(-4.0),WHITE) }
+            let title = Title(i)+"   "+N(building.Cost(i))+" 金"
+            let size = services.Smaller(pts,r.w/8.0)
+            Panel(c,r,view.GuardColor(i))
+            if r.h > size*2.9 {
+                Caption(c,services.BoxAt(r.x,r.y+r.h*0.07,r.w,r.h*0.49),title,INK,size)
+                Caption(c,services.BoxAt(r.x,r.y+r.h*0.52,r.w,r.h*0.38),TraitName(i),TRAY,size*0.78)
+            } else { Caption(c,r,title,INK,size) }
+        }
+        let selected = g.profile == i
+        Chip(c,Action(a,RULE+i),RuleName(i),if selected { PALE } else { TRAY },if selected { INK } else { WHITE },pts)
+    }
+    let go = Action(a,GO)
+    Chip(c,go,Primary(g),GOLD,INK,services.Smaller(pts*1.25,go.w/8.0))
+}
+
+pub fun Hud(c: godot.Painter,g: Status) {
+    let a = g.layout
+    if !a.ready {
+        let full = services.BoxAt(0.0,0.0,a.width,a.height)
+        Panel(c,full,BASE)
+        Caption(c,full,if a.rotated { "请横屏" } else { "请放大窗口" },WHITE,54.0)
+        return
+    }
+    Header(c,g)
+    Footer(c,g)
+    if g.message != "" || g.device != "" {
+        let text = if g.device != "" { g.device } else { g.message }
+        let space = a.field
+        let w = services.Smaller(space.w,if g.device != "" { 1160.0 } else { 760.0 })
+        let r = services.BoxAt(space.x+(space.w-w)*0.5,space.y+9.0,w,60.0)
+        Chip(c,r,text,0xf0143e36,WHITE,services.Smaller(28.0,w/34.0))
+    }
+}

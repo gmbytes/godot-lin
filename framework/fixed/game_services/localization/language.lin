@@ -1,0 +1,36 @@
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub fun Language(locale: String) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let name = godot.Str(locale)
+    if !SafeName(name) { return false }
+    let bytes = Asset(Join(godot.Str("localization/"),name))
+    if bytes.Type() != 29 || bytes.Size() > 262144 { return false }
+    let strings = Parse(bytes.Call("get_string_from_utf8"))
+    if strings.Type() != 27 { return false }
+    let root = RootData()
+    Set(root,"strings",strings) && Set(root,"locale",name) && Set(root,"locale_generation",godot.Int(Generation()))
+}
+
+fun TranslateKey(key: godot.V) -> godot.V {
+    let root = RootData()
+    if root.Get("locale_generation").Integer() != Generation() {
+        let locale = root.Get("locale")
+        if locale.Type() == 4 {
+            let bytes = Asset(Join(godot.Str("localization/"),locale))
+            if bytes.Type() != 29 { return godot.V{} }
+            let strings = Parse(bytes.Call("get_string_from_utf8"))
+            if strings.Type() != 27 || !Set(root,"strings",strings) || !Set(root,"locale_generation",godot.Int(Generation())) { return godot.V{} }
+        } else if !Language("en") { return godot.V{} }
+    }
+    root.Get("strings").Call("get",key)
+}
+
+pub fun Text(key: String,fallback: String) -> godot.V {
+    let translated = TranslateKey(godot.Str(key))
+    if translated.Type() == 4 { return translated }
+    godot.Str(fallback)
+}

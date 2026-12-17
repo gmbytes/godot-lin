@@ -1,3 +1,4 @@
+import {id,cfg,recipe,source as origin} from './project.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import {spawn} from 'node:child_process'
@@ -33,20 +34,29 @@ const read=expression=>send('evaluate',{expression}).then(result=>result.result)
 try {
     const caps=await send('initialize',{adapterID:'godot-lin',linesStartAt1:true})
     assert(caps.supportsConfigurationDoneRequest)
-    await send('launch',{cwd:root,headless:true})
+    await send('launch',{cwd:root,game:id,headless:true,testCommand:recipe.command_test?.op})
     await event('initialized')
     await send('configurationDone')
     assert.equal((await event('stopped')).reason,'entry')
     const frame0=(await send('stackTrace',{threadId:1})).stackFrames[0]
     assert.equal(frame0.name,'OnTick')
-    assert.equal(path.basename(frame0.source.path),'screen.lin')
+    assert.equal(path.resolve(frame0.source.path),path.resolve(origin))
     const scopes=(await send('scopes',{frameId:1})).scopes
     const vars=(await send('variables',{variablesReference:scopes[0].variablesReference})).variables
-    assert(vars.some(v=>v.name==='life' && v.value==='12'))
-    assert.equal(await read('Game.coins'),'180')
+    assert(cfg.debug_view.length>0)
+    for (const name of cfg.debug_view) assert(vars.some(v=>v.name===name),name)
+    for (const [name,value] of Object.entries(recipe.watch ?? {})) {
+        assert.equal(await read('Game.'+name),String(value))
+    }
+    if (cfg.display) {
+        assert(Number(await read('Services.screen.version'))>=1)
+        assert(Number(await read('Services.screen.scale'))>0)
+        assert.equal(Number(await read('Services.screen.press_layout')),0)
+    }
+    for (const [key,value] of Object.entries(recipe.inspect ?? {})) assert.equal(await read(key),String(value))
     assert.equal(await read('Services.ticks'),'0')
     assert(Number(await read('Services.cache_bytes'))>0)
-    await send('evaluate',{expression:'Game.coins = 999'},false)
+    await send('evaluate',{expression:'Game.'+cfg.debug_view[0]+' = 999'},false)
     console.log('PASS Godot debug entry, source, scopes, locals and read-only watches')
     const source=frame0.source
     const result=await send('setBreakpoints',{source,breakpoints:[{line:frame0.line},{line:1}]})
@@ -59,6 +69,40 @@ try {
     assert.equal((await event('stopped')).reason,'step')
     assert.equal(await read('Services.ticks'),'2')
     console.log('PASS OnTick breakpoint and next tick')
+    const bp=condition=>send('setBreakpoints',{source,breakpoints:[{line:frame0.line,condition}]})
+    assert.equal((await bp('Game.invalid()')).breakpoints[0].verified,false)
+    assert.equal((await bp('Services.ticks >= 7')).breakpoints[0].verified,true)
+    await send('continue',{threadId:1})
+    assert.equal((await event('stopped')).reason,'breakpoint')
+    assert.equal(await read('Services.ticks'),'7')
+    assert.equal(await read('Services.timing_us.enabled'),'true')
+    const stages=['game','network','updates']
+    if (cfg.display) stages.push('layout')
+    for(const name of stages) {
+        const metric='Services.timing_us.'+name+'.'
+        assert.equal(await read(metric+'count'),'7')
+        const values=[]
+        for(const key of ['p50','p95','p99','peak']) values.push(Number(await read(metric+key)))
+        assert(values.every((v,i)=>v>=0 && (!i || v>=values[i-1])))
+    }
+    console.log('PASS frame timing windows, monotonic percentiles and high water marks')
+    const field=cfg.debug_view[0]
+    assert.equal((await bp('Game.'+field+' == '+await read('Game.'+field))).breakpoints[0].verified,true)
+    await send('continue',{threadId:1})
+    assert.equal((await event('stopped')).reason,'breakpoint')
+    assert.equal(await read('Services.ticks'),'8')
+    if (recipe.command_test) {
+        const {op,expect}=recipe.command_test
+        assert.equal((await bp('Services.command == '+op)).breakpoints[0].verified,true)
+        await send('continue',{threadId:1})
+        assert.equal((await event('stopped')).reason,'breakpoint')
+        assert.equal(await read('Services.command'),String(op))
+        assert.equal(await read('Services.ticks'),'10')
+        for (const [key,value] of Object.entries(expect)) assert.equal(await read('Game.'+key),String(value))
+        console.log('PASS game command breakpoint and resulting state',op)
+    }
+    await send('setBreakpoints',{source,breakpoints:[]})
+    console.log('PASS conditional tick and game-state breakpoints, invalid expression refused')
     await send('continue',{threadId:1})
     await new Promise(resolve=>setTimeout(resolve,320))
     await send('pause',{threadId:1})

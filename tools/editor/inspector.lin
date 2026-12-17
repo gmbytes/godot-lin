@@ -3,17 +3,62 @@
 import godot
 import services
 import std.ffi
+import std.strings
 
 unsafe var debuggerPaused = false
 unsafe var debuggerFirst = true
 unsafe var debuggerStep = false
 
+// A condition contains a field number and two integers. No source is evaluated.
+unsafe var debugField: I64 = -3
+unsafe var debugTest: I64 = 0
+unsafe var debugValue: I64 = 0
+unsafe var debugCommand: I64 = 0
+unsafe var commandHit = false
+
+fun TestValue(n: I64) -> Bool {
+    match debugTest {
+        0 => n == debugValue
+        1 => n != debugValue
+        2 => n > debugValue
+        3 => n >= debugValue
+        4 => n < debugValue
+        5 => n <= debugValue
+        _ => false
+    }
+}
+
+fun EditorCommand(op: I64) {
+    if op <= 0 || commandHit { return }
+    debugCommand = op
+    if debugField == -2 && TestValue(op) { commandHit = true }
+}
+
+fun MatchTick(game: ^Game) -> Bool {
+    if debugField == -3 { return false }
+    if debugField == -2 { return commandHit }
+    if debugField == -1 { return TestValue(services.Ticks()) }
+    let words = ReadView(game,0)
+    debugField >= 0 && debugField < words.Len() && TestValue(words[debugField] as I64)
+}
+
+fun SetCondition(action: godot.V) -> Bool {
+    if action.Type() != 4 || !action.Call("begins_with",godot.Str("{")).Boolean() { return false }
+    let data = services.Parse(action)
+    if data.Type() != 27 || !services.IntRange(data.Get("field"),-2,1023) ||
+       !services.IntRange(data.Get("op"),0,5) || !services.IntRange(data.Get("value"),-2147483648,2147483647) { return false }
+    debugField = data.Get("field").Number() as I64
+    debugTest = data.Get("op").Number() as I64
+    debugValue = data.Get("value").Number() as I64
+    true
+}
+
 fun EditorStopped() -> Bool { debuggerPaused }
 
 fun EditorSnapshot(game: ^Game, reason: String) {
-    let report = services.Diagnostics()
     let view = services.Parse(godot.Str("[]"))
     let words = ReadView(game,0)
+    let report = services.Diagnostics()
     for i in 0..words.Len() {
         if i >= 1024 { break }
         let mark = godot.Mark()
@@ -21,6 +66,7 @@ fun EditorSnapshot(game: ^Game, reason: String) {
         godot.ReleaseTo(mark)
     }
     _ = services.Set(report,"view",view)
+    _ = services.Set(report,"command",godot.Int(debugCommand))
     _ = services.Set(report,"reason",godot.Str(reason))
     let data = VmBytes(services.Json(report).Call("to_utf8_buffer"),262144)
     if data.Len() > 0 {
@@ -32,18 +78,24 @@ fun EditorBreak(game: ^Game) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let file = godot.Str("res://.godot/lin_control")
-    let bytes = services.ReadBytes(file,32)
+    let bytes = services.ReadBytes(file,128)
     var action = godot.V{}
     if bytes.Type() == 29 && services.DeleteFile(file) { action = bytes.Call("get_string_from_utf8") }
     if action.Is("exit") { services.Quit(0); return true }
     var reason = ""
     if debuggerFirst {
         debuggerFirst = false
+        // The headless DAP regression asks for a game-owned command through the
+        // real timer -> notice -> OnCommand route. Normal launches always set 0.
+        let test = godot.Singleton("OS").Call("get_environment",godot.Str("LIN_DEBUG_TEST_COMMAND")).Call("to_int").Integer()
+        if test > 0 && test <= 2147483647 { _ = services.Schedule(10,0,test as I32) }
         _ = godot.Obj(services.Host().id).Call("set_process_mode",godot.Int(3))
         reason = "entry"
     } else if debuggerStep { debuggerStep = false; reason = "step" }
     if action.Is("pause") { reason = "pause" }
-    if action.Is("continue") || action.Is("next") {
+    if reason == "" && !debuggerPaused && action.Type() != 4 && MatchTick(game) { reason = "breakpoint" }
+    if action.Type() == 4 { debugField = -3; commandHit = false }
+    if action.Is("continue") || action.Is("next") || SetCondition(action) {
         debuggerStep = action.Is("next")
         debuggerPaused = false
         _ = godot.Obj(services.Host().id).Call("get_tree").Call("set_pause",godot.Flag(false))
@@ -52,5 +104,92 @@ fun EditorBreak(game: ^Game) -> Bool {
         _ = godot.Obj(services.Host().id).Call("get_tree").Call("set_pause",godot.Flag(true))
         EditorSnapshot(game,reason)
     }
+    if reason != "" || (debuggerVisible && !debuggerPaused && services.Ticks()%6 == 0) { EditorOverlay() }
+    if !debuggerVisible && !debuggerPaused && debuggerLayer.Valid() { debuggerLayer.Close(); debuggerLayer = godot.Layer{} }
     debuggerPaused
+}
+
+unsafe var debuggerVisible = false
+unsafe var timingLine = ""
+unsafe var timingTick: I64 = -30
+unsafe var debuggerLayer = godot.Layer{}
+
+fun EditorRelease() {
+    if debuggerLayer.Valid() { debuggerLayer.Close(); debuggerLayer = godot.Layer{} }
+    debuggerVisible = false
+    timingLine = ""
+    timingTick = -30
+    debuggerPaused = false
+    debuggerFirst = true
+    debuggerStep = false
+    debugField = -3
+    commandHit = false
+    debugCommand = 0
+}
+
+fun EditorInput(input: services.Input) -> Bool {
+    if input.kind != 2 || input.key != 4194334 { return false }
+    if input.pressed {
+        debuggerVisible = !debuggerVisible
+        if debuggerVisible { EditorOverlay() } else if debuggerLayer.Valid() { _ = debuggerLayer.Open() }
+    }
+    true
+}
+
+fun Outline(p: godot.Painter,r: services.Bounds,s: F64,tint: I64) {
+    if r.w <= 0.0 || r.h <= 0.0 { return }
+    let x = (r.x*s) as I64
+    let y = (r.y*s) as I64
+    let w = (r.w*s) as I64
+    let h = (r.h*s) as I64
+    p.Rect(x,y,w,2,tint)
+    p.Rect(x,y+h-2,w,2,tint)
+    p.Rect(x,y,2,h,tint)
+    p.Rect(x+w-2,y,2,h,tint)
+}
+
+fun EditorOverlay() {
+    if !debuggerVisible && !debuggerPaused {
+        if debuggerLayer.Valid() { _ = debuggerLayer.Open() }
+        return
+    }
+    let a = services.Screen()
+    if !debuggerLayer.Valid() {
+        let font = godot.Singleton("ThemeDB").Call("get_fallback_font")
+        debuggerLayer = godot.Layer.New(services.Host(),4095,font,godot.V{})
+    }
+    if !debuggerLayer.Valid() { return }
+    let p = debuggerLayer.Open()
+    if !a.ready { return }
+    let s = a.scale
+    let m = services.Metrics()
+    Outline(p,a.safe,s,0x48ffad)
+    Outline(p,a.header,s,0xfbd476)
+    Outline(p,a.field,s,0x8ccfff)
+    Outline(p,a.dock,s,0xfbd476)
+    Outline(p,m.hinge,1.0,0xff607c)
+    Outline(p,m.capsule,1.0,0xff607c)
+    if services.PressLayout() == a.version {
+        let last = services.LastPress()
+        p.Rect(last.x-10,last.y-1,20,3,0xff607c)
+        p.Rect(last.x-1,last.y-10,3,20,0xff607c)
+    }
+    let cache = services.CacheStats()
+    let w = services.Smaller(436.0,a.field.w*s) as I64
+    let x = (a.field.x*s) as I64+2
+    let y = (a.field.y*s) as I64+2
+    let top = (if debuggerPaused { "PAUSED" } else { "F3" }) + "  " + I64ToString(m.width as I64) + " x " + I64ToString(m.height as I64) + "    layout " + I64ToString(a.version) + "    tick " + I64ToString(services.Ticks()) + "    v" + I64ToString(services.Profile())
+    let bottom = "events " + I64ToString(services.Pending() as I64) + "    network " + I64ToString(services.TransferCount() as I64) + "    cache " + I64ToString(cache.bytes/1024) + " KiB"
+    if services.Ticks()-timingTick >= 30 || (debuggerPaused && services.Ticks() != timingTick) {
+        timingTick = services.Ticks()
+        let report = services.TimingReport()
+        timingLine = "P95 us    layout " + I64ToString(report.Get("layout").Get("p95").Integer()) +
+            "    game " + I64ToString(report.Get("game").Get("p95").Integer()) +
+            "    net " + I64ToString(report.Get("network").Get("p95").Integer()) +
+            "    update " + I64ToString(report.Get("updates").Get("p95").Integer())
+    }
+    p.Rect(x,y,w,74,0xe3122130)
+    p.Text(top,x,y+20,w,14,0xb8edff)
+    p.Text(bottom,x,y+41,w,14,0xffffff)
+    p.Text(timingLine,x,y+62,w,14,0xb8edff)
 }

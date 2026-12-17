@@ -103,6 +103,40 @@
   }
 
   // Minigames run without IDBFS or the browser's AudioContext.
+  // The mini-game export uses resize policy 0. Keep the framebuffer and the
+  // CSS-sized input target in sync, including resize while the app was hidden.
+  function miniViewport(api) {
+    const adapter = typeof GameGlobal !== "undefined" && GameGlobal.__adapter;
+    if (!adapter?.canvas || !adapter.window) return null;
+    const {canvas, window: view} = adapter;
+    let active = true;
+    let rect;
+    function update(event) {
+      if (!active) return;
+      const m = api.getWindowInfo?.() || api.getSystemInfoSync?.() || {};
+      const size = event?.size || event;
+      const w = size?.windowWidth ?? m.windowWidth;
+      const h = size?.windowHeight ?? m.windowHeight;
+      const d = m.pixelRatio || view.devicePixelRatio || 1;
+      if (![w,h,d].every(n=>Number.isFinite(n) && n > 0)) return;
+      const bw = Math.round(w*d), bh = Math.round(h*d);
+      if (rect && rect.width === w && rect.height === h && view.devicePixelRatio === d &&
+          canvas.width === bw && canvas.height === bh) return;
+      rect = {left:0,top:0,right:w,bottom:h,x:0,y:0,width:w,height:h};
+      canvas.getBoundingClientRect = () => rect;
+      canvas.clientWidth = view.innerWidth = view.screen.width = w;
+      canvas.clientHeight = view.innerHeight = view.screen.height = h;
+      view.devicePixelRatio = d;
+      if (canvas.width !== bw) canvas.width = bw;
+      if (canvas.height !== bh) canvas.height = bh;
+      view.dispatchEvent({type:"resize", target:view});
+    }
+    update();
+    api.onWindowResize?.(update);
+    return {
+      update, close() { active = false; api.offWindowResize?.(update); }
+    };
+  }
   function mobileServices(api, io, visibility) {
     if (!api) return null;
     const players = new Map();
@@ -171,7 +205,8 @@
       visibility(hidden);
     }
     const hide = () => change(true);
-    const show = () => change(false);
+    const viewport = miniViewport(api);
+    const show = () => { viewport?.update(); change(false); };
     if (service.lifecycle) {
       api.onHide(hide);
       api.onShow(show);
@@ -181,6 +216,7 @@
         api.offHide?.(hide);
         api.offShow?.(show);
       }
+      viewport?.close();
       io.close();
       for (const id of players.keys()) service.stop(id);
     };
@@ -236,7 +272,39 @@
       new Uint8Array(engine.memory(),p,bytes.length).set(bytes);
       return engine.put(4,p,bytes.length);
     }
+    // One coherent reading in CSS / mini-game units per Lin measurement.
+    const screenValues = new Float64Array(11);
+    function screenValue(index) {
+      if (index === 0) {
+        screenValues.fill(0);
+        if (typeof wx !== "undefined") {
+          const info = wx.getWindowInfo?.() || wx.getSystemInfoSync?.() || {};
+          const area = info.safeArea, menu = wx.getMenuButtonBoundingClientRect?.();
+          const w = info.windowWidth || 0, h = info.windowHeight || 0;
+          screenValues[0] = w;
+          screenValues[10] = (info.fontSizeSetting || 16)/16;
+          if (area && area.right > area.left && area.bottom > area.top)
+            screenValues.set([area.left,area.top,Math.max(0,w-area.right),Math.max(0,h-area.bottom)],1);
+          if (menu && menu.width > 0 && menu.height > 0)
+            screenValues.set([menu.left,menu.top,menu.width,menu.height],5);
+        } else if (typeof document !== "undefined") {
+          const canvas = document.getElementById("canvas");
+          if (canvas && typeof getComputedStyle === "function") {
+            const style = getComputedStyle(canvas);
+            const rect = canvas.getBoundingClientRect();
+            screenValues[0] = rect.width;
+            const view = global.visualViewport;
+            if (view && view.scale === 1 && document.activeElement?.matches?.("input,textarea,[contenteditable]"))
+              screenValues[9] = Math.max(0, rect.bottom - view.offsetTop - view.height);
+            screenValues[10] = (parseFloat(getComputedStyle(document.documentElement).fontSize)||16)/16;
+            screenValues.set(["left","top","right","bottom"].map(k=>parseFloat(style.getPropertyValue("--safe-"+k))||0),1);
+          }
+        }
+      }
+      return Number.isFinite(screenValues[index]) ? screenValues[index] : 0;
+    }
     const imports = {env: {
+      gd_screen: screenValue,
       gd_mobile: () => game.mobile && typeof wx.getStorageSync === "function" ? 1 : 0,
       gd_request: (op,id,limit,timeout) => game.mobile?.io.request(op,id,limit,timeout) || 0,
       gd_files: (op,path,other,limit) => game.mobile?.io.file(op,path,other,limit) || 0,

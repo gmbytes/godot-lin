@@ -1,0 +1,42 @@
+//! Serialized transfers give downloads a deterministic order. At most eight
+//! channels and eight pending HTTP requests are held per game.
+@file:NoGC
+@file:Unsafe
+import godot
+
+struct Transfer {
+    owner: I32 = 0
+    id: I32 = 0
+    priority: I32 = 0
+    timeout: I64 = 15000
+    retries: I32 = 0
+    eligible: I64 = 0
+    delay: I64 = 250
+    reply: I32 = 0
+    url: godot.Retained = godot.Retained{}
+    file: godot.Retained = godot.Retained{}
+    hash: godot.Retained = godot.Retained{}
+}
+struct Channel {
+    name: godot.Retained = godot.Retained{}
+    peer: godot.Retained = godot.Retained{}
+    reply: I32 = 0
+    started: I64 = 0
+    connected: Bool = false
+}
+struct Network {
+    queue: Array[Transfer,8] = Array.Zero()
+    channels: Array[Channel,8] = Array.Zero()
+    index: I32 = -1
+    retries: I64 = 0
+    timeouts: I64 = 0
+    job: HttpJob = HttpJob{}
+}
+
+unsafe var transferSerial: I32 = 0
+
+fun CloseNetwork() {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    for i in 0..8 { RemoveTransfer(i as I32); DropChannel(i as I32,false) }
+}

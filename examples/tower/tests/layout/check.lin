@@ -1,0 +1,50 @@
+//! Tower-specific plot selection, HUD and dialog assertions.
+@file:NoGC
+import services
+import src.ui
+import src.input
+import src.gameplay.field
+
+fun GameLayout(a:services.LayoutSnapshot,portrait:Bool) -> I64 {
+    let world = services.FitWorld(a.field,services.BoxAt(0.0,100.0,1440.0,640.0))
+    if world.scale <= 0.0 { return -8 }
+    var assisted: I64 = 0
+    for i in 0..field.PLOTS {
+        let p = field.Plot(i)
+        let dx = world.X(p.x as F64)*a.scale
+        let dy = world.Y(p.y as F64)*a.scale
+        let x = ((dx+0.5) as I64) as F64/a.scale
+        let y = ((dy+0.5) as I64) as F64/a.scale
+        if !a.field.HasPoint(x,y) || Abs(world.LocalX(x)-p.x as F64)*a.scale*world.scale > 0.501 ||
+           Abs(world.LocalY(y)-p.y as F64)*a.scale*world.scale > 0.501 { return -9 }
+        let hit = input.PlotHit(a,world,x,y,61)
+        if hit == -2 { assisted = 1 } else if hit != i { return -10 }
+    }
+    // Only the landscape game consumes these game-specific commands.
+    if !portrait {
+        let controls:Array[I64,7] = [0,1,2,ui.GO,ui.RULE,ui.RULE+1,ui.RULE+2]
+        for i in 0..7 {
+            let rect = ui.Action(a,controls[i])
+            if !ValidAction(a,rect) { return -20-i }
+            for j in 0..i { if Overlap(rect,ui.Action(a,controls[j])) { return -30-i } }
+            let expected = if i < 3 { i+20 } else { controls[i] }
+            if input.Hit(a,rect.x+rect.w*0.5,rect.y+rect.h*0.5,false) != expected { return -40-i }
+        }
+        if !ValidAction(a,ui.HeaderItem(a,ui.SETTINGS)) || !ValidAction(a,ui.HeaderItem(a,46)) { return -11 }
+        if !ValidAction(a,ui.ReportBack(a)) { return -12 }
+        for i in 0..8 {
+            let candidate = ui.Candidate(a,i)
+            if !ValidAction(a,candidate) || Overlap(candidate,ui.ReportBack(a)) { return -13 }
+            for j in 0..i { if Overlap(candidate,ui.Candidate(a,j)) { return -14 } }
+            // Send the rounded physical tap back through the modal, including
+            // the cancel rectangle. A boundary hit may never select two plots.
+            let x = ((((candidate.x+candidate.w*0.5)*a.scale)+0.5) as I64) as F64/a.scale
+            let y = ((((candidate.y+candidate.h*0.5)*a.scale)+0.5) as I64) as F64/a.scale
+            if ui.ReportBack(a).HasPoint(x,y) { return -15 }
+            for j in 0..8 {
+                if ui.Candidate(a,j).HasPoint(x,y) != (i == j) { return -16 }
+            }
+        }
+    }
+    assisted
+}

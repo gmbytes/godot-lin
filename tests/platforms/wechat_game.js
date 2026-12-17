@@ -1,9 +1,11 @@
+import {resolveTap} from './touch.js'
 // 仅由本机测试页加载。保留导出的 game.js 和两个 WASM，用 Chrome 提供 WebGL。
 const stage = document.getElementById('canvas')
-const {width:windowWidth,height:windowHeight} = stage
-const metrics = () => ({windowWidth,windowHeight,pixelRatio:1,platform:'devtools'})
+let {width:windowWidth,height:windowHeight} = stage
+let pixelRatio = 1, safeArea, capsule
+const metrics = () => ({windowWidth,windowHeight,pixelRatio,safeArea,platform:'devtools'})
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms))
-const handlers = {show:new Set(),hide:new Set()}
+const handlers = {show:new Set(),hide:new Set(),resize:new Set()}
 const storage = new Map()
 async function pauseAndResume() {
     // Native mini games sometimes repeat the initial onShow or report a duplicate hide.
@@ -57,7 +59,8 @@ async function waitFor(text) {
     throw Error('Missing '+text)
 }
 
-async function tap([clientX,clientY]) {
+async function tap(step) {
+    const [clientX,clientY] = resolveTap(step,messages.join('\n'),windowWidth,windowHeight)
     const point = {identifier:1,clientX,clientY,pageX:clientX,pageY:clientY,screenX:clientX,screenY:clientY}
     await delay(300)
     handlers.start({changedTouches:[point],touches:[point],timeStamp:performance.now()})
@@ -69,6 +72,8 @@ async function play() {
     const pack = await (await request('godot.zip')).arrayBuffer()
     window.wx = {
         getSystemInfoSync:metrics, getWindowInfo:metrics,
+        getMenuButtonBoundingClientRect:()=>capsule,
+        onWindowResize:fn=>handlers.resize.add(fn), offWindowResize:fn=>handlers.resize.delete(fn),
         getUserCryptoManager:()=>({getRandomValues({length,success}) {
             const bytes = secureRandom(new Uint8Array(length))
             setTimeout(()=>success({randomValues:bytes.buffer}),0)
@@ -88,7 +93,7 @@ async function play() {
             return pack
         }})
     }
-    const {steps,wechat_pause:pause,device,updates} = await (await request('touch.json')).json()
+    const {steps,wechat_pause:pause,wechat_resize:resize,device,updates} = await (await request('touch.json')).json()
     const qa = device && (await import('./wechat_device.js')).prepare(window.wx)
     const ota = updates && await (await import('./wechat_updates.js')).prepare(window.wx,request,updates,fail)
     await import('./game.js')
@@ -100,6 +105,25 @@ async function play() {
     if (qa) {
         await qa({device, tap, pauseAndResume, report, messages, waitFor, flush:()=>pending})
         return
+    }
+    if (resize) {
+        if (handlers.resize.size !== 1) throw Error('Expected one resize listener')
+        windowWidth=resize.width
+        windowHeight=resize.height
+        pixelRatio=resize.dpr
+        safeArea={left:20,top:8,right:windowWidth-16,bottom:windowHeight-12}
+        capsule={left:windowWidth-100,top:12,width:88,height:30}
+        const start=messages.length
+        for (const fn of handlers.resize) fn({size:metrics()})
+        const w=windowWidth*pixelRatio,h=windowHeight*pixelRatio
+        for (let i=0;i<120;i++) {
+            if (messages.slice(start).some(line=>line.startsWith('UI_TARGET ') && line.endsWith(' '+w+' '+h))) break
+            await delay(50)
+        }
+        const rect=GameGlobal.__adapter.canvas.getBoundingClientRect()
+        if (rect.width!==windowWidth || rect.height!==windowHeight || stage.width!==w || stage.height!==h ||
+            !messages.slice(start).some(line=>line.startsWith('UI_TARGET ') && line.endsWith(' '+w+' '+h))) throw Error('Window resize did not reach gameplay')
+        report('WX_RESIZED '+w+'x'+h)
     }
     if (!pause) await pauseAndResume()
     for (const step of steps) {

@@ -1,16 +1,21 @@
+import {sdkCompletion} from './completion.mjs'
+import {base,source,file,recipe,id} from './project.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import {spawn} from 'node:child_process'
+import {spawn,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {pathToFileURL,fileURLToPath} from 'node:url'
 import {root,read,slash,spec} from '../../tools/shared/host.mjs'
 import {frame,decode} from '../../tools/editor/protocol.mjs'
-import {locations} from '../../tools/editor/language.mjs'
+import {locations,applyChanges,mappedPath} from '../../tools/editor/language.mjs'
 
+assert.equal(applyChanges('字😀a\nb',[{range:{start:{line:0,character:3},end:{line:1,character:0}},text:'-'}]),'字😀-b')
+assert.equal(mappedPath(['a/bin/games/g/editor/source/first','a/bin/games/g/editor/versions/v0002/other'],{game:'g',version:2}),'a/bin/games/g/editor/versions/v0002/other')
 const config = JSON.parse(read('godot_lin.code-workspace'))
 const child = spawn(config.settings['lin.executablePath'],['lsp'],{cwd:root,windowsHide:true,stdio:['pipe','pipe','inherit']})
 const exit = once(child,'exit')
-const deadline = setTimeout(()=>{ child.kill(); throw Error('Lin LSP timeout') },60000)
+const benchmark = process.argv[3]==='--bench'
+const deadline = setTimeout(()=>{ child.kill(); throw Error('Lin LSP timeout') },benchmark?240000:60000)
 const queue = []
 let sequence = 0
 child.stdout.on('data',decode(message=>{
@@ -36,29 +41,76 @@ try {
     assert.equal(info.serverInfo.version,spec.lin.version)
     notify('initialized',{})
     console.log('PASS SDK',info.serverInfo)
-    const source = 'examples/tower/fixed/game_bootstrap/screen.lin'
-    const file = read(source)
     const textDocument = {uri:uri(source)}
     const diagnostics = await send('textDocument/didOpen',{textDocument:{...textDocument,text:file,version:1,languageId:'lin'}},true)
     assert.deepEqual(diagnostics.filter(d=>d.severity===1).slice(0,3),[])
     console.log('PASS Lin source diagnostics',diagnostics.length)
-    const hover = await send('textDocument/hover',{textDocument,position:find(file,'rules.TouchRa')})
-    assert.match(JSON.stringify(hover),/TouchRadius/)
+    const symbol=recipe.hover ?? 'services.Host'
+    const hover = await send('textDocument/hover',{textDocument,position:find(file,symbol.slice(0,-1))})
+    assert(JSON.stringify(hover).includes(symbol.split('.').at(-1)))
     const go = await send('textDocument/definition',{textDocument,position:find(file,'services.Hos')})
     const target = slash(path.relative(root,fileURLToPath((Array.isArray(go)?go[0]:go).uri)))
     assert.match(target,/^framework\/fixed\/.*\.lin$/)
     console.log('PASS hover and definition',target)
-    const lookup = await send('textDocument/completion',{textDocument,position:find(file,'godot.ImageApi.')})
-    assert(lookup.some(entry=>entry.label==='SavePng'),JSON.stringify(lookup.slice(0,4)))
-    console.log('PASS completion',lookup.length,'entries including ImageApi.SavePng')
+    if (recipe.gameplay) {
+        const link=await send('textDocument/definition',{textDocument,position:find(file,recipe.gameplay.slice(0,-1))})
+        const defined=slash(path.relative(root,fileURLToPath((Array.isArray(link)?link[0]:link).uri)))
+        assert(defined.startsWith(base+'/fixed/gameplay/'),defined)
+        console.log('PASS gameplay definition',defined)
+    }
+    const member = recipe.completion ?? 'services.Host'
+    const label = member.split('.').at(-1)
+    const lookup = await send('textDocument/completion',{textDocument,position:find(file,member.slice(0,-label.length))})
+    assert(lookup.some(entry=>entry.label===label),JSON.stringify(lookup.slice(0,4)))
+    if (/^godot\.\w+Api\./.test(member)) {
+        const mapped=mappedPath(locations().direct.get(slash(path.resolve(source)).toLowerCase()),{game:id})
+        const actual=await sdkCompletion(mapped,file,find(file,member.slice(0,-label.length)))
+        assert.deepEqual(lookup,actual)
+        const partial=await send('textDocument/completion',{textDocument,position:find(file,member.slice(0,member.length-label.length+2))})
+        assert.deepEqual(partial,actual)
+        console.log('PASS static API completion matches unmodified Lin SDK, including partial names and signatures')
+    }
+    console.log('PASS completion',lookup.length,'entries including',member)
     const change = (version,text)=>send('textDocument/didChange',{textDocument:{...textDocument,version},contentChanges:[{text}]},true)
     const damaged = await change(2,file+'\nfun Broken( {\n')
     assert(damaged.some(d=>d.severity===1))
-    assert(!(await change(3,file)).some(d=>d.severity===1))
+    const unsaved=file+'\nfun LocalBuffer() -> I64 { 4 }\nfun BufferUse() -> I64 { LocalBuffer() }\n'
+    assert(!(await change(3,unsaved)).some(d=>d.severity===1))
+    const previous=locations()
+    execFileSync('just',['index',id],{cwd:root,windowsHide:true,timeout:25000})
+    const partial=locations()
+    for(const [dest,from] of previous.inverse) if(!dest.includes('/games/'+id+'/editor/')) assert.equal(partial.inverse.get(dest),from)
+    const local=await send('textDocument/definition',{textDocument,position:find(unsaved,'{ LocalBuf')})
+    const def=Array.isArray(local)?local[0]:local
+    assert.equal(def.uri,textDocument.uri)
+    assert.equal(def.range.start.line,file.split('\n').length)
+    assert(!(await change(4,file)).some(d=>d.severity===1))
+    console.log('PASS refresh preserved unsaved definition and other project mappings')
+    if (benchmark) {
+        const {measure}=await import('../../tools/editor/measure.mjs')
+        const position=find(file,member.slice(0,-label.length))
+        await measure(id,'completion',300,async i=>{
+            const cursor={...position,character:position.character+(i%label.length)}
+            const result=await send('textDocument/completion',{textDocument,position:cursor})
+            assert(result.some(entry=>entry.label===label))
+        })
+        await measure(id,'diagnostics',1000,async i=>{
+            // Alternate a broken buffer with a clean one so a stale answer fails.
+            const text=file+'\nfun BenchEdit'+i+(i%2?'() {}':'( {')+'\n'
+            const result=await change(5+i,text)
+            assert.equal(result.some(d=>d.severity===1),i%2===0)
+        })
+        assert(!(await change(100,file)).some(d=>d.severity===1))
+    }
     notify('textDocument/didClose',{textDocument})
     assert.equal(read(source),file)
     const maps = locations()
-    assert([...maps.direct.keys()].some(key=>key.endsWith('/hot/game_battle/v0002.lin')))
+    const prefix = slash(path.resolve(base)).toLowerCase()+'/'
+    const files = [...maps.direct.keys()].filter(key=>key.startsWith(prefix))
+    assert(files.some(key=>key.endsWith('/fixed/game_bootstrap/main.lin')))
+    assert(files.some(key=>key.includes('/fixed/game_rules_base/')))
+    for(const key of files) for(const copy of maps.direct.get(key)) assert(slash(copy).includes('/bin/games/'+id+'/editor/'))
+    console.log('PASS project-local definitions',files.length,'sources')
     console.log('PASS unsaved edit diagnostics and undo,',maps.inverse.size,'mapped paths')
 } finally {
     await send('shutdown',{})
