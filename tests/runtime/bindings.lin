@@ -1,0 +1,167 @@
+//! Run the pinned binding project's Lin probes inside our actual game host.
+import godot
+import services
+import rules
+import std.strings
+
+struct Game { root: godot.Node; observed: I64 = 0 }
+
+fun NewGame(root: godot.Node) -> ^Game { box Game{root:root} }
+fun ValidateConfig(data: godot.V) -> Bool { data.Type() == 27 }
+fun OnProfile(g: ^Game,id: I64,data: godot.V) {}
+fun Restart(g: ^Game) { godot.ResetConnections(g.root); _ = Bind(g.root.id) }
+fun OnReady(g: ^Game) -> Bool { Bind(g.root.id) }
+fun OnStop(g: ^Game) {}
+fun OnPause(g: ^Game,hidden: Bool) {}
+fun OnTick(g: ^Game) {}
+fun OnDraw(g: ^Game) {}
+fun OnInput(g: ^Game,input: services.Input) {}
+fun RunSmoke(g: ^Game) {}
+fun ReadView(g: ^Game,kind: I64) -> List[I32] { [rules.Radius(0) as I32,-1,2026] }
+fun OnCommand(g: ^Game,op: I64,a: I64,b: I64) -> I64 {
+    if op == 0 { return 0 }
+    if op == 43 { g.observed += 1; return g.observed }
+    Check(op as I32,a) as I64
+}
+
+fun Op(t: ^Suite,op: I32,expected: I32) {
+    let result = Check(op,0)
+    Probe(t,result == expected,"binding op "+I64ToString(op as I64)+" result "+I64ToString(result as I64))
+}
+
+fun CheckMath(t: ^Suite) {
+    let v2 = godot.Vector2.New(2.5,-1.25)
+    Probe(t,(godot.BoxVector2(v2).AsVector2() ?? godot.Vector2{}) == v2,"Vector2 ABI")
+    let v2i = godot.Vector2i.New(-2,19)
+    Probe(t,(godot.BoxVector2i(v2i).AsVector2i() ?? godot.Vector2i{}) == v2i,"Vector2i ABI")
+    let rect = godot.Rect2.New(v2,v2)
+    Probe(t,(godot.BoxRect2(rect).AsRect2() ?? godot.Rect2{}) == rect,"Rect2 ABI")
+    let ri = godot.Rect2i.New(v2i,v2i)
+    Probe(t,(godot.BoxRect2i(ri).AsRect2i() ?? godot.Rect2i{}) == ri,"Rect2i ABI")
+    let v3 = godot.Vector3.New(1.5,2.0,-3.0)
+    Probe(t,(godot.BoxVector3(v3).AsVector3() ?? godot.Vector3{}) == v3,"Vector3 ABI")
+    let v3i = godot.Vector3i.New(34,-6,8)
+    Probe(t,(godot.BoxVector3i(v3i).AsVector3i() ?? godot.Vector3i{}) == v3i,"Vector3i ABI")
+    let transform = godot.Transform2D.New(v2,v2,v2)
+    Probe(t,(godot.BoxTransform2D(transform).AsTransform2D() ?? godot.Transform2D{}) == transform,"Transform2D ABI")
+    let v4 = godot.Vector4.New(1.0,2.0,3.0,4.0)
+    Probe(t,(godot.BoxVector4(v4).AsVector4() ?? godot.Vector4{}) == v4,"Vector4 ABI")
+    let v4i = godot.Vector4i.New(1,2,3,4)
+    Probe(t,(godot.BoxVector4i(v4i).AsVector4i() ?? godot.Vector4i{}) == v4i,"Vector4i ABI")
+    let plane = godot.Plane.New(v3,3.25)
+    Probe(t,(godot.BoxPlane(plane).AsPlane() ?? godot.Plane{}) == plane,"Plane ABI")
+    let quat = godot.Quaternion.New(0.0,0.0,0.0,1.0)
+    Probe(t,(godot.BoxQuaternion(quat).AsQuaternion() ?? godot.Quaternion{}) == quat,"Quaternion ABI")
+    let bounds = godot.AABB.New(v3,v3)
+    Probe(t,(godot.BoxAABB(bounds).AsAABB() ?? godot.AABB{}) == bounds,"AABB ABI")
+    let basis = godot.Basis.New(v3,v3,v3)
+    Probe(t,(godot.BoxBasis(basis).AsBasis() ?? godot.Basis{}) == basis,"Basis ABI")
+    let space = godot.Transform3D.New(basis,v3)
+    Probe(t,(godot.BoxTransform3D(space).AsTransform3D() ?? godot.Transform3D{}) == space,"Transform3D ABI")
+    let projection = godot.Projection.New(v4,v4,v4,v4)
+    Probe(t,(godot.BoxProjection(projection).AsProjection() ?? godot.Projection{}) == projection,"Projection ABI")
+    let tint = godot.Color.New(0.5,0.25,0.125,1.0)
+    Probe(t,(godot.BoxColor(tint).AsColor() ?? godot.Color{}) == tint,"Color ABI")
+    if let .Some(_) = godot.Int(7).AsVector2() { Probe(t,false,"wrong math type") } else { Probe(t,true,"wrong math type") }
+}
+
+fun CheckGenerated(t: ^Suite, g: ^Game) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    CheckMath(t)
+    Probe(t,godot.EngineApi.Available() && godot.EngineApi.GetVersionInfo().Get("minor").Integer() == 8,"engine singleton")
+    let anim = godot.AnimationApi.New()
+    Probe(t,godot.AnimationApi.SetLength(anim,1.25) && (godot.AnimationApi.GetLength(anim) ?? 0.0) == 1.25,"animation length")
+    let track = godot.AnimationApi.AddTrack(anim,godot.API_ANIMATION_TYPE_VALUE,-1) ?? -1
+    Probe(t,track == 0 && godot.AnimationApi.TrackSetPath(anim,track,"Ship:position") && godot.AnimationApi.TrackGetPath(anim,track).Call("get_subname_count").Integer() == 1,"animation path and enum")
+    let tween = godot.TweenApi.InterpolateValue(godot.Real(3.0),godot.Real(10.0),0.5,1.0,godot.API_TWEEN_TRANS_LINEAR,godot.API_TWEEN_EASE_IN)
+    Probe(t,tween.Number() == 8.0,"static tween method")
+    let color = godot.Color.New(0.125,0.5,1.0,0.75)
+    let gradient = godot.GradientApi.New()
+    Probe(t,godot.GradientApi.SetColor(gradient,0,color) && (godot.GradientApi.GetColor(gradient,0) ?? godot.Color{}) == color,"gradient color")
+    Probe(t,!godot.AnimationApi.SetLength(gradient,1.0) && (godot.AnimationApi.GetLength(gradient) ?? -1.0) == -1.0,"wrong receiver rejected")
+    let button = godot.Obj(g.root.GetButton("../Button").id)
+    let pos = godot.Vector2.New(31.5,8.75)
+    Probe(t,godot.ControlApi.SetPosition(button,pos,false) && (godot.ControlApi.GetPosition(button) ?? godot.Vector2{}) == pos,"derived control and defaults")
+    let layer = godot.TileMapLayerApi.New()
+    let cell = godot.Vector2i.New(-12,29)
+    Probe(t,(godot.TileMapLayerApi.GetCellSourceId(layer,cell) ?? -2) == -1,"integer tile coordinate")
+    Probe(t,godot.Node{ id:layer.Id() }.FreeDetached(),"detached node")
+    let curve = godot.CurveApi.New()
+    let target = godot.Callable.New(g.root,43)
+    let changed = godot.CurveApi.OnRangeChanged(curve)
+    Probe(t,changed.Connect(target) && changed.IsConnected(target) && !changed.Connect(target),"generated signal connected once")
+    Probe(t,godot.CurveApi.SetMaxValue(curve,12.0) && g.observed == 1,"curve signal reaches Lin")
+    Probe(t,changed.Disconnect(target) && !changed.IsConnected(target) && godot.CurveApi.SetMaxValue(curve,14.0) && g.observed == 1,"generated signal disconnected")
+    let base = godot.Mark()
+    var stable = true
+    for _ in 0..10000 { if (godot.CurveApi.GetMaxValue(curve) ?? 0.0) != 14.0 { stable = false; break } }
+    Probe(t,stable && godot.Mark() == base,"10,000 typed calls release temporary slots")
+}
+
+fun CheckBindings(t: ^Suite,g: ^Game) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let root = g.root
+    let btn = godot.Obj(root.GetButton("../Button").id)
+    Probe(t,root.GetLabel("../Button").id == 0 && root.GetNode("../Absent").id == 0,"wrong class and path")
+    Probe(t,Present(-205,91) && godot.Obj(root.GetLabel("../Label").id).Call("get_text").Is("测试 ✓"),"UTF8")
+    Probe(t,btn.Call("is_disabled").Boolean() && btn.Call("is_visible").Boolean(),"button flags")
+    CheckGenerated(t,g)
+    let game3d = godot.Node3DApi.Available()
+    if TargetId() != "wasm32-none" { Probe(t,game3d,"native 3D API") }
+    if game3d { Trace("BINDING_3D enabled") } else { Trace("BINDING_2D only") }
+    let codes: Array[I32,7] = [10,11,13,24,25,26,15]
+    for code in codes { Op(t,code,1) }
+    let body = godot.CharacterBody2D.New()
+    let velocity = godot.Vector2.New(12.5,-27.0)
+    Probe(t,body.SetVelocity(velocity) && (body.GetVelocity() ?? godot.Vector2{}) == velocity && body.FreeDetached(),"2D velocity")
+    if game3d { Op(t,14,1) }
+    _ = btn.Call("emit_signal",godot.Key("pressed"))
+    Op(t,17,1)
+    Op(t,16,1)
+    _ = btn.Call("emit_signal",godot.Key("pressed"))
+    Op(t,17,1)
+    Op(t,18,2)
+    Op(t,19,1)
+    Op(t,17,2)
+    _ = btn.Call("set_pressed",godot.Flag(true))
+    Op(t,20,1)
+    _ = btn.Call("set_pressed",godot.Flag(false))
+    Op(t,20,0)
+    Op(t,21,1)
+}
+
+fun CheckRelease(t: ^Suite,g: ^Game) {
+    let root = g.root
+    Op(t,22,1)
+    Op(t,23,1)
+    Op(t,12,1)
+    Restart(g)
+    let btn = godot.Obj(root.GetButton("../Button").id)
+    Probe(t,btn.Call("get_signal_connection_list",godot.Key("pressed")).Size() == 0,"receiver disconnected")
+    _ = btn.Call("emit_signal",godot.Key("pressed"))
+    Op(t,17,2)
+    Op(t,15,1)
+    let sprite = root.GetNode2D("../Ship")
+    var ok = true
+    for i in 0..10000 { if !MoveShip(-(i as I32),i as I32) { ok = false; break } }
+    let end = sprite.GetPosition() ?? godot.Vector2{}
+    Probe(t,ok && end.x == -9999.0 && end.y == 9999.0,"10,000 updates and readback")
+    Probe(t,root.GetParent().RemoveChild(sprite.AsNode()) && sprite.FreeDetached() && !MoveShip(1,2),"freed node")
+    let token = services.Acquire(g.root)
+    Probe(t,token != 0 && services.ActiveCount() == 2,"second context")
+    let old = services.SwapServices(token)
+    Probe(t,services.CacheStats().entries == 0 && !services.Value("session").Valid(),"isolated values")
+    _ = services.SwapServices(old)
+    Probe(t,services.Release(token) && !services.Release(token) && services.ActiveCount() == 1,"stale context token")
+}
+
+fun SuiteStep(t: ^Suite,g: ^Game) {
+    if t.step == 0 { CheckBindings(t,g) }
+    if t.step >= 5 {
+        CheckRelease(t,g)
+        TestDone(t,"BINDING")
+    }
+    t.step += 1
+}

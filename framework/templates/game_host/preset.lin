@@ -1,0 +1,7 @@
+//! This backend never links std.hot and cannot execute downloaded bytecode.
+import godot
+fun InitRules() {}
+fun CurrentPatch() -> I64 { 0 }
+fun SwitchRules(game: ^Game, version: I64, patch: I64, functions: I64, payload: godot.V) -> Bool {
+    patch == 0 && SelectPreset(version)
+}

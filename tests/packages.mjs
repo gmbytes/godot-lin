@@ -1,52 +1,23 @@
+import {checkManifest,checkFeed} from '../tools/release/feed.mjs'
 import fs from 'node:fs'
-import {verify} from 'node:crypto'
 import {brotliCompressSync,gzipSync} from 'node:zlib'
 import assert from 'node:assert/strict'
-import {spec, read, json, save, sha, files, inside, exists} from '../tools/shared/host.mjs'
+import {spec, gameOutput, read, json, save, sha, files, inside, exists} from '../tools/shared/host.mjs'
+import {checkGameElf} from '../tools/shared/elf.mjs'
 import {readZip} from '../tools/shared/archive.mjs'
 import {platforms} from '../tools/bundle/main.mjs'
 
 const [cmd,id,src,selection,requireFeed] = process.argv.slice(2)
-const output = 'bin/games/'+id
+const output = gameOutput(id)
 const targets = {...platforms, android:'android_x86_64','android-arm64':'android_aarch64',ios:'ios_aarch64',macos:'macos_aarch64'}
 const bytes = f => fs.readFileSync(f)
 const privateFile = /\.(?:pem|key|pfx|keystore|jks)$/i
-function checkManifest(folder,identity,pem) {
-    const raw = bytes(folder+'/manifest.json'), sig = bytes(folder+'/manifest.sig')
-    assert(verify('sha256',raw,pem,sig),folder)
-    const manifest = JSON.parse(raw)
-    for (const [k,v] of Object.entries(identity)) assert.equal(manifest[k],v,k)
-    if (identity.mode==='preset') {
-        assert.equal(Object.keys(manifest.patches).length,0)
-        assert(Object.values(manifest.profiles).every(v=>v.patch===0))
-    }
-    const expected = {'packages/manifest.json':raw,'packages/manifest.sig':sig}
-    for (const group of ['assets','patches']) for (const ref of Object.values(manifest[group])) {
-        const name = (group==='assets'?'resources/':'')+ref.file
-        const body = bytes(inside(folder,folder+'/'+name))
-        assert(body.length===ref.size && sha(body)===ref.sha256, name)
-        expected['packages/'+name+(group==='assets'?'.bin':'')] = body
-    }
-    assert.deepEqual([...files(folder+'/hot')].map(([n])=>'packages/hot/'+n).filter(n=>n.endsWith('.lbc')).sort(),
-        Object.keys(expected).filter(n=>n.endsWith('.lbc')).sort())
-    return {manifest,expected}
-}
-function checkFeed(base,identity,pem) {
-    const feed = base+'/feed'
-    const {release,version,issued,signature} = json(feed+'/current.json')
-    assert(/^[0-9a-f]{64}$/.test(release))
-    const msg = ['lin-update-v1',identity.build,release,version,issued].join('|')
-    assert(verify('sha256',Buffer.from(msg),pem,Buffer.from(signature,'base64')), 'Invalid release pointer')
-    const {manifest,expected} = checkManifest(feed+'/updates/'+release,identity,pem)
-    assert(sha(expected['packages/manifest.json'])===release && Object.hasOwn(manifest.profiles,version))
-    return version
-}
 function audit(key,dir) {
     const base = output+'/'+dir, pkg = base+'/packages', dest = pkg+'/fixed'
     const raw = bytes(base+'/identity.json'), identity = JSON.parse(raw), pem = bytes(base+'/public.txt')
     const apple = ['ios','macos'].includes(key), web = dir.endsWith('_wasm32')
     const target = web?'wasm32-none':dir.slice(dir.indexOf('_')+1)+'-'+dir.split('_')[0]
-    assert(identity.game===id && identity.lin===spec.lin.version && identity.target===target && identity.mode===(apple||web?'preset':'lbc'),dir)
+    assert(identity.channel===(process.env.LIN_RELEASE_CHANNEL||"local") && identity.game===id && identity.lin===spec.lin.version && identity.target===target && identity.mode===(apple||web?'preset':'lbc'),dir)
     const {manifest,expected} = checkManifest(pkg,identity,pem)
     assert.deepEqual(Object.keys(manifest.profiles).map(Number),json(src+'/game.json').profiles.map(p=>p.version))
     expected['addons/godot_lin/identity.json']=raw
@@ -70,8 +41,9 @@ function audit(key,dir) {
         for (const [name,data] of Object.entries(expected)) assert(pack.includes(data),name)
         assert(!pack.includes('-----BEGIN PRIVATE KEY-----'))
     }
+    if (key==='linux' || key.startsWith('android')) checkGameElf(binary,target)
     assert.equal(sha(binary),identity.build)
-    const selected = requireFeed==='true' || exists(base+'/feed/current.json') ? checkFeed(base,identity,pem) : null
+    const selected = requireFeed==='true' || exists(base+'/feed/current.json') ? checkFeed(base,identity,pem).pointer.version : null
     return {lin:identity.lin,mode:identity.mode,build:identity.build,assets:Object.keys(manifest.assets).length,patches:Object.keys(manifest.patches).length,selected}
 }
 

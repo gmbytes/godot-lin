@@ -1,0 +1,141 @@
+//! A pool owns detached scene instances. A checkout belongs to one context and
+//! one parent. Returning the same lease twice cannot affect the next owner.
+@file:NoGC
+@file:Unsafe
+import godot
+
+struct PoolSlot {
+    child: I64 = 0
+    parent: I64 = 0
+    token: I32 = 0
+}
+struct Pool {
+    slots: Array[PoolSlot,64] = Array.Zero()
+    made: I64 = 0
+    reused: I64 = 0
+}
+pub struct PoolInfo { pub busy: I32 = 0; pub idle: I32 = 0; pub made: I64 = 0; pub reused: I64 = 0 }
+unsafe var poolSerial: I32 = 0
+pub struct Entity {
+    context: I32 = 0
+    token: I32 = 0
+    index: I32 = 0
+}
+
+pub fun EmptyEntity() -> Entity { Entity{} }
+
+def Entity {
+    pub fun Node(self) -> godot.Node {
+        if self.token <= 0 || self.context != scope { return godot.Node{} }
+        let item = Current().pool.slots[self.index]
+        let node = godot.Node{id:item.child}
+        if item.token != self.token || !node.IsValid() || node.GetParent().id != item.parent { return godot.Node{} }
+        node
+    }
+    pub fun Return(self) -> Bool {
+        if self.token <= 0 || self.context != scope { return false }
+        let item = &Current().pool.slots[self.index]
+        if item.token != self.token { return false }
+        let node = godot.Node{id:item.child}
+        if !node.IsValid() || node.GetParent().id != item.parent {
+            // A node moved elsewhere no longer belongs to this pool.
+            *item = PoolSlot{}
+            return false
+        }
+        let owner = godot.Node{id:item.parent}
+        item.token = -1
+        if !owner.RemoveChild(node) { item.token = self.token; return false }
+        let actor = node.AsNode2D()
+        if actor.id != 0 { _ = actor.SetPosition(0,0) }
+        item.parent = 0
+        item.token = 0
+        true
+    }
+}
+
+pub fun PoolStats() -> PoolInfo {
+    let pool = &Current().pool
+    var info = PoolInfo{made:pool.made; reused:pool.reused}
+    for i in 0..64 {
+        if pool.slots[i].child == 0 { continue }
+        if pool.slots[i].token == 0 { info.idle += 1 } else { info.busy += 1 }
+    }
+    info
+}
+
+fun Reclaim(slot: *PoolSlot) -> Bool {
+    if slot.token != 0 || slot.child == 0 { return false }
+    let child = godot.Node{id:slot.child}
+    if child.IsValid() && child.GetParent().id == 0 && !child.FreeDetached() { return false }
+    *slot = PoolSlot{}
+    true
+}
+
+pub fun TrimPool(keep: I32) -> I32 {
+    if keep < 0 || scope == 0 { return 0 }
+    var remaining = PoolStats().idle
+    let count = remaining
+    for i in 0..64 {
+        if remaining <= keep { break }
+        if Reclaim(&Current().pool.slots[i]) { remaining -= 1 }
+    }
+    count-remaining
+}
+
+fun ClosePool() {
+    // Children still in the tree belong to their live parents. Detached nodes require explicit disposal.
+    _ = TrimPool(0)
+}
+
+pub fun RentScene(path: String, parent: godot.Node) -> Entity {
+    if scope == 0 || poolSerial == 2147483647 || !parent.IsValid() { return Entity{} }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let key = godot.Str(path)
+    if !key.Call("begins_with",godot.Str("res://")).Boolean() || !key.Call("ends_with",godot.Str(".tscn")).Boolean() || key.Call("contains",godot.Str("..")).Boolean() { return Entity{} }
+    let pool = &Current().pool
+    var index: I32 = -1
+    var idle: I32 = -1
+    for i in 0..64 {
+        let item = &pool.slots[i]
+        if item.child == 0 { index = i as I32; continue }
+        let node = godot.Node{id:item.child}
+        if !node.IsValid() {
+            *item = PoolSlot{}
+            index = i as I32
+            continue
+        }
+        if item.token != 0 { continue }
+        if node.GetParent().id != 0 {
+            *item = PoolSlot{}
+            index = i as I32
+            continue
+        }
+        if godot.Obj(item.child).Call("get_scene_file_path").Is(path) { index = i as I32; break }
+        idle = i as I32
+    }
+    if index < 0 && idle >= 0 && Reclaim(&pool.slots[idle]) { index = idle }
+    if index < 0 { return Entity{} }
+    let item = &pool.slots[index]
+    if item.child == 0 {
+        let scene = godot.ResourceLoader.LoadPackedScene(path)
+        if scene.id == 0 { return Entity{} }
+        let node = scene.Instantiate()
+        _ = scene.Release()
+        if node.id == 0 { return Entity{} }
+        item.child = node.id
+        pool.made += 1
+    } else { pool.reused += 1 }
+    let child = godot.Node{id:item.child}
+    poolSerial += 1
+    let token = poolSerial
+    item.parent = parent.id
+    item.token = token
+    if !parent.AddChild(child) {
+        item.token = 0
+        item.parent = 0
+        _ = Reclaim(item)
+        return Entity{}
+    }
+    Entity{context:scope; token:token; index:index}
+}

@@ -14,12 +14,12 @@ just run forest_run
 | 顺序 | 相对于 `games/forest_run/` 的位置 | 需要提供的内容 |
 |---|---|---|
 | 1 | `game.json`、`godot/project.godot` | 保持 ID 不变，填写标题、唯一 Android 包名、画布尺寸和预置版本。需要联网的 Android 项目在 `game.json` 设置 `"internet": true` 后重新导出。 |
-| 2 | `godot/main.tscn`、`godot/main.gd` | 根场景、视图和输入，连接控制器与服务事件。同步修改 Lin 中的节点相对路径。 |
+| 2 | `godot/main.tscn`、`fixed/game_bootstrap/screen.lin` | 根场景、视图和输入，连接控制器与服务事件。同步修改 Lin 中的节点相对路径。 |
 | 3 | `fixed/game_state/state.lin` | 定义 `Game`、长期不变的状态结构和 Godot 节点句柄。场景中存在的对象只保留运行时引用，落盘时写业务 ID。 |
 | 4 | `fixed/game_bootstrap/main.lin` | 初始化、操作码、快照和数据迁移。其他固定 Lin 文件可放在对应的两个固定目录中，构建时合并到同一源码树，相对路径不能重名。 |
 | 5 | `fixed/game_rules_base/`、`hot/` | 初始规则和各版本覆盖。公共规则函数的名称、参数、类型、返回值在一个基线内保持兼容。 |
-| 6 | `resources/` | 配置、纹理、音频、语言。保持配置结构符合游戏的 `valid` 校验函数。 |
-| 7 | `godot/tests/smoke.gd`、`tests/` | 替换起步游戏的断言、触摸坐标、WASM 操作和可选的热更用例。 |
+| 6 | `resources/` | 配置、纹理、音频、语言。保持配置结构符合游戏的 `ValidateConfig` 校验函数。 |
+| 7 | `fixed/game_bootstrap/smoke.lin`、`tests/` | 替换起步游戏的断言、触摸坐标、WASM 操作和可选的热更用例。 |
 
 `godot/framework`、`godot/packages` 与 `godot/addons/godot_lin` 是构建工具同步的目录。修改源文件应在 `framework/fixed/`、游戏源码目录和 `framework/platforms/` 进行。工具只替换带 `.lin_generated` 标记的同步目录，避免覆盖手工内容。先关闭使用该游戏 DLL 的 Godot 编辑器，再重建固定包。
 
@@ -34,55 +34,44 @@ fun ReadView(g: ^Game, kind: I64) -> List[I32]
 ```
 
 - `NewGame` 接收挂在场景根节点下的 `LinHost`。例如 `root.GetLabel("../Score")` 获取同级 Label。`root.GetNode2D("../Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已经释放的对象需要重新绑定。实际接口见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
-- `app.host.dispatch(0)` 重建实例状态并传入 `op=0` 刷新画面。首次启动要求返回非负数。`dispatch(1, x, y)`、`dispatch(2)` 在模板中分别表示点击和推进一帧。自定义操作和服务回复使用不同的正数区间，负数留给宿主。避免每个精灵每帧跨语言调用，优先批量传入操作和取回快照。
-- `app.host.snapshot()` 返回默认 `PackedInt32Array`。可用非负 `kind` 区分界面、战斗和调试数据。模板中默认数组是横坐标、纵坐标、命中半径、得分、连击、逻辑帧号。负数通道供服务队列使用。
+- `OnCommand` 接受操作码以及两个整数参数。启动时用 `op=0` 刷新画面，要求返回非负数。模板用 `1` 表示点击，`2` 表示推进一帧。
+- `ReadView` 返回按 `kind` 区分的快照。默认数组依次为横坐标、纵坐标、命中半径、得分、连击、逻辑帧号。
 - 模板在 [NewGame](../framework/templates/starter/fixed/game_bootstrap/main.lin) 中将 `../Target/Hit` 的 `Pressed()` 连接到 `godot.Callable.New(root, 3)`。`op=3` 用 `GetPosition()` 读取实际坐标并复用计分逻辑。宿主重开会清理旧连接。用 `Disconnect` 可提前解除。信号有节点参数时，首个参数是本次会话的节点句柄。
 - [Tower 敌人管理](../examples/tower/fixed/game_bootstrap/enemies.lin)展示了 `ResourceLoader.LoadPackedScene`、`Instantiate`、`Release` 和 `AddChild`。一次成功加载对应一次引用释放。树上的节点可调用 `QueueFree()`，立即回收时先 `RemoveChild` 再 `FreeDetached`。
-- 原生端使用 GDExtension C API。Web 与微信每个页面一个 Lin 主实例。整数移动、可见性、禁用和 Label 文本写入可以批处理，返回成功表示已入队。同步读取会先执行先前写入。读取失败返回 `.None` 或零句柄，文本读取失败返回 `-1`。
-- [生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)自身无 GC，裸构建使用 `*Utf8` 和字节数。字符串便利方法放在单独的 [hosted.lin](../plugins/godot-lin-binding/src/hosted.lin)。添加方法先改[配置](../plugins/godot-lin-binding/tools/bindgen/profile.lin)，补齐原生、WASM 调用和失效测试。运行 `just generate`、`just check --api`、`just binding-all` 和 `just binding-scenes`。
+- 原生端使用 GDExtension C API，Web 和微信通过 Godot 模块调用 Lin WASM。强类型方法与动态调用共享节点 ID。`godot.V` 只在本次回调内借用。需要跨帧保存时调用 `Keep()`，用完后对返回的 `godot.Retained` 调用一次 `Release()`。
 
 **旧项目迁移**　保留节点操作的 `import godot`，在使用服务的 Lin 文件中添加 `import services`。把 `godot.Log`、`godot.Emit`、`godot.PlaySound`、`godot.ReplyBytes` 等[服务方法](../framework/fixed/lin_services/services.lin)的前缀改为 `services.`。绑定层独立使用无 GC 包，服务和热更新继续由宿主管理。运行 `just build <id>` 重建固定包，再生成匹配的新补丁。
 
-Godot 的启动代码可以从[完整场景](../framework/templates/starter/godot/main.gd)缩减。以下节选展示顺序，`valid` 和 `on_release` 的实现在该场景中。
+## 生命周期
 
-```gdscript
-const Runtime = preload("res://framework/game_bootstrap/runtime.gd")
-var app := Runtime.new()
-
-func _ready():
-    if not app.start(self, valid):
-        push_error("GAME_INIT_FAILED")
-        return
-    app.releases.changed.connect(on_release)
-    on_release(app.releases.active)
-
-func _physics_process(_delta):
-    if app.started and not app.testing:
-        app.host.dispatch(2)
-```
+在 [main.tscn](../framework/templates/starter/godot/main.tscn) 中保留一个 `LinHost`。原生扩展与 Web 引擎都将节点回调送到 [游戏会话入口](../framework/templates/game_host/session.lin)。在 [screen.lin](../framework/templates/starter/fixed/game_bootstrap/screen.lin) 中实现 `ValidateConfig`、`OnProfile`、`OnReady`、`OnDraw`、`OnTick`、`OnInput`、`OnPause` 与 `OnStop`。用户输入和 Godot 信号都可复用游戏的 `OnCommand`。在 `OnStop` 释放本游戏额外持有的绘图层与资源。
 
 ## 管理服务
 
-[Runtime](../framework/fixed/game_bootstrap/runtime.gd) 统一管理生命周期。Lin 通过[服务接口](../framework/fixed/lin_services/services.lin)提交请求，Godot 通过[消息桥](../framework/fixed/game_bootstrap/service_bridge.gd)执行。先在场景中注册游戏自有的面板、流程、场景和资源键。可参考[服务测试](../tests/runtime/services.gd)的注册方式。
+[框架服务](../framework/fixed/lin_services/services.lin)和[绑定](../framework/bindings/)使用 `@file:NoGC`，用固定容量队列和句柄跨帧保存数据。游戏源代码和 VM 边界可使用受管对象。每个游戏会话各自拥有事件、资源、音频、存档和更新状态。
 
-| 功能 | Godot 入口 | Lin 入口或接入方式 |
+在 Lin 文件中 `import services`。下表的函数均使用 `services.` 前缀。
+
+| 功能 | 入口 | 约定 |
 |---|---|---|
-| 日志、诊断、事件 | `app.log`、`app.diagnostics`、`app.events` | `services.Log`、`services.Emit`，开发面板 F3 |
-| UI、流程、场景 | `app.ui`、`app.flow`、`app.scenes` | `OpenUI`、`CloseUI`、`EnterFlow`、`ShowScene` |
-| 实体、对象复用、声音 | `app.entities`、`app.sound` | `PlaySound("point","effects")`。实体池由 Godot 视图根据快照管理。 |
-| URL 请求、下载、WebSocket | `app.transfers`、`app.network` | `Fetch`、`Download`、`ConnectChannel`、`SendText`、`DisconnectChannel` |
-| 资源、配置、语言 | `app.releases.catalog`、`app.data` | `ReadConfig`、`Translate`，纹理从 `catalog.texture("textures/star")` 读取 |
-| 偏好和存档 | `app.settings`、`app.state` | `WriteSetting`、`ReadSetting`、`Save`、`Load`。存档根值为 JSON 对象，`_lin_release` 是内部保留槽位。 |
-| 版本、下载与恢复 | `app.releases`、`app.updates` | `PullUpdate`、`CancelUpdate`、`RestoreUpdate` |
+| 日志、诊断、事件 | `Log`、`LogPolicy`、`Emit`、`Listen`、`Unlisten`、`Schedule`、`CancelTimer` | 区分排队请求与立即调用，停止时释放监听。 |
+| UI、流程、场景 | `OpenUI`、`CloseUI`、`EnterFlow`、`ShowScene` | 注册对应的视图或场景后再按 ID 调用。 |
+| 实体与声音 | `RentScene`、`PoolStats`、`TrimPool`、`PlaySound`、`Chime` | 通过 `entity.Node()` 访问实例，归还时调用 `entity.Return()`。再次租用时由游戏重置业务状态。对象池最多 64 项。 |
+| HTTP、下载、WebSocket | `Fetch`、`Download`、`Enqueue`、`CancelTransfer`、`ConnectChannel`、`SendText`、`DisconnectChannel` | 可排队 8 个下载，按优先级和先后顺序处理。下载校验 SHA-256，再以临时文件替换。 |
+| 资源、配置、语言 | `ReadConfig`、`Translate`、`AcquireAsset`、`CacheStats`、`SetCacheLimit`、`TrimAssets` | 资源使用如 `textures/star` 的逻辑 ID，依赖和缓存见下文。 |
+| 偏好和存档 | `WriteSetting`、`ReadSetting`、`Save`、`Load`、`SaveState`、`LoadRecord`、`Migrate` | 根值为 JSON 对象。`_lin_` 开头的槽位留给框架。主档校验失败时自动尝试备份。 |
+| 版本与恢复 | `PullUpdate`、`CancelUpdate`、`RestoreUpdate`、`UpdateStatus` | 详见[签发和恢复](updates.md)。 |
 
-带 `reply` 参数的请求填写正数操作码。返回的布尔值表示入队情况。宿主在后续轮询时回调 `OnCommand(g, reply, status, token)`，回调内用 `services.ReplyBytes()` 读取消息。普通服务成功返回 1，失败为负数。HTTP 返回状态码，WebSocket 的 1、2、3 分别代表连接、文本和二进制。单条回复最多 8192 字节，超出收到 -2。大文件使用 `Download`，按摘要验证后返回本地路径。累计请求队列和回复队列均有上限，调用方要处理拒绝和超时。
+**异步请求**　带 `reply` 参数时填正数操作码。返回 `true` 只表示请求已入队。每个会话最多排队 32 条，每条的三个字符串参数合计不超过 8192 字节。宿主后续调用 `OnCommand(g, reply, status, source)`。在回调内用 `services.ReplyValue()` 读取 Variant，或用 `services.ReplyBytes()` 读取字节，跨帧使用需单独持有并释放。普通服务成功为 1、失败为 0。HTTP 请求完成时返回状态码，本地错误可为负数。WebSocket 的 1、2、3 分别表示连接、数据、关闭。
+
+**资源依赖**　在 `game.json` 中增加 `"asset_dependencies": {"config/level": ["textures/star"]}`。资源 ID 要与实际文件对应。构建和加载时检查缺失、重复、循环以及深度，单项最多 8 个直接依赖，链最长 16 层。缓存默认 24 MiB、最多 32 个条目和 64 个持有句柄。`AcquireAsset` 成功后通过 `lease.Read()` 取值，用完调用 `lease.Release()`。仍在使用的条目及依赖不能被淘汰。可参考[资源缓存](../framework/fixed/game_resources/cache.lin)和[服务测试](../tests/runtime/services.lin)。
 
 ## 规则和资源如何升级
 
 1. 在 `game.json` 中按递增的整数版本声明 `profiles`。版本 0 对应固定包，`"data": "plain"` 对应 `resources/config/plain.json`。配置与语言使用 JSON，纹理使用 PNG、JPG、WebP，音频使用 WAV。资源 ID 为组名和不带扩展名的相对路径。
 2. 六个规则模块是 `game_logic`、`game_battle`、`game_ui`、`game_skill`、`game_ai`、`game_hot_fix`。例如基线 `fixed/game_rules_base/game_ui.lin` 提供 `Radius`。在 `hot/game_ui/v0001.lin` 放入更新后的完整模块。版本 2 只改 AI 时会沿用版本 1 的 UI。原生补丁始终相对基线生成，版本 0 能直接升级到 2。内容一致的版本可以共用同一个补丁。
 3. 为了同一套规则能生成预置版本，公开接口使用显式类型的普通函数，如 `pub fun Radius(streak: I64) -> I64 { ... }`。可用标量为 `I32`、`I64`、`U32`、`U64`、`Bool`、`F32`、`F64`。避免公开同名函数、`SelectProfile`、泛型或对象引用。状态布局、绑定、场景、启动层、初始规则变更需要重新构建固定包。
-4. 调用 `app.releases.select(2)` 切换内置版本并处理 `changed` 信号。状态结构与规则分离。切换规则时保留正在进行的游戏，重开游戏与清除存档另行处理。场景替换或升级安装需要由游戏实现存档迁移。
+4. 调用 `ApplyProfile(g,2)` 切换内置版本并在 `OnProfile` 更新视图。状态结构与规则分离。切换规则时保留正在进行的游戏，重开游戏与清除存档另行处理。场景替换或升级安装需要由游戏实现存档迁移。
 
 在第一个终端执行 `just run forest_run --watch`。在另一个终端中修改热更模块后按需执行下列命令。测试配置不触发公网发布。
 
@@ -98,14 +87,7 @@ just patch forest_run --version 0
 
 本机测试密钥在 `keys/games/<id>/`。备份固定包及基线时单独保管相应密钥。
 
-下载入口应指向 `bin/games/<id>/<target>/feed/` 对应的 HTTPS 根 URL。开发时允许回环 HTTP。服务器先提供 `updates/<清单摘要>/`，最后替换 `current.json`。只分发 `feed/` 内容，禁止公开 `bin/`、私钥或开发签名文件。客户端启动默认用随包基线。需要恢复或拉取时在 `app.start` 成功且连接完游戏事件后调用以下代码，地址由游戏配置提供。
-
-```gdscript
-func sync_content(feed_url: String):
-    app.updates.restore()
-    if not await app.updates.sync(feed_url):
-        app.log.info("Update", app.updates.failure)
-```
+在 `game.json` 配置 `update_origin` 后，宿主先恢复本地缓存，再按游戏、目标、渠道与固定包摘要自动拼接下载目录。手动模式调用 `services.RestoreUpdate(100)`，收到回复后用 `services.PullUpdate(feedUrl,101)`，传入包含 `current.json` 的完整目录地址。部署及回滚顺序见[签发和恢复](updates.md)。
 
 验证失败时保留现有版本。回滚也要签发更高序号的新指令。开发签名、`local` 渠道、下载域名、缓存配额和平台审核要求见[计划](plans/godot_lin_hot_update.md)。`just updates forest_run` 使用本地回环测试缓存和回滚，`live` 使用临时规则测试运行中更新。接入自己的玩法后要同步维护测试所需的版本、规则函数和数据断言。
 

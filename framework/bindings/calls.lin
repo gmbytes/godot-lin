@@ -1,0 +1,64 @@
+//! String arguments are borrowed only for the duration of each call.
+@file:NoGC
+@file:When(BuildTarget.HAS_GC)
+@file:Unsafe
+
+fun FromText(kind: I32, text: String) -> V {
+    if text.Len() > 16777216 { return V{} }
+    pin (text) { return V{ slot: StackPut(kind,text.AsPtr() as USize,text.Len() as I32) } }
+}
+
+pub fun Str(text: String) -> V { FromText(4,text) }
+pub fun Key(name: String) -> V { FromText(21,name) }
+pub fun Path(text: String) -> V { FromText(22,text) }
+pub fun Singleton(name: String) -> V { FromText(-1,name) }
+pub fun NewObject(name: String) -> V { Singleton("ClassDB").Call("instantiate",Key(name)) }
+
+// A missing class is normal on a feature-stripped engine. ClassDB.can_instantiate
+// alone logs an engine error for such a class, so query availability first.
+pub fun ClassExists(name: String) -> Bool {
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    Singleton("ClassDB").Call("class_exists",Key(name)).Boolean()
+}
+
+pub fun HasSingleton(name: String) -> Bool {
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    Singleton("Engine").Call("has_singleton",Str(name)).Boolean()
+}
+
+fun Compatible(receiver: V, owner: String) -> Bool {
+    if receiver.Type() != 24 || receiver.Id() == 0 { return false }
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    receiver.Call("is_class",Str(owner)).Boolean()
+}
+
+pub fun Static(owner: String, method: String, args: ...V) -> V {
+    if args.Len() > 14 { return V{} }
+    var all: Array[I32,16] = Array.Zero()
+    all[0] = Key(owner).slot
+    all[1] = Key(method).slot
+    for i in 0..args.Len() { all[i + 2] = args[i].slot }
+    let name = "class_call_static"
+    let db = Singleton("ClassDB")
+    pin (name) { return V{ slot: StackCall(db.slot,name.AsPtr(),name.Len() as I32,all.AsPtr(),(args.Len()+2) as I32) } }
+}
+
+def V {
+    pub fun Call(self, name: String, args: ...V) -> V {
+        pin (name) { return self.InvokeUtf8(name.AsPtr(),name.Len(),args) }
+    }
+    pub fun Is(self, text: String) -> Bool {
+        if self.Type() != 4 || text.Len() > 4096 { return false }
+        var bytes: Array[U8,4096] = Array.Zero()
+        let n = self.Copy(bytes.AsPtr(),bytes.Len())
+        if n != text.Len() { return false }
+        for i in 0..n { if bytes[i] != text.ByteAt(i) { return false } }
+        true
+    }
+    pub fun Get(self, key: String) -> V { self.Call("get",Str(key)) }
+    pub fun Size(self) -> I64 { self.Call("size").Integer() }
+    pub fun At(self, index: I64) -> V { self.Call("get",Int(index)) }
+}

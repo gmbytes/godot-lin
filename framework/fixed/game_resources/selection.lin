@@ -1,0 +1,96 @@
+//! A release pointer is a signed deployment decision. The manifest separately
+//! authenticates every byte. Expiry limits new installs, not offline restarts.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub const UPDATE_API = 2
+pub const BAD_SELECTION = -1
+pub const EXPIRED = -2
+pub const UNSUPPORTED = -3
+pub const OUTSIDE_ROLLOUT = -4
+pub const STALE_UPDATE = -5
+pub const BAD_CATALOG = -6
+pub const BAD_SIGNATURE = -7
+pub const BAD_PAYLOAD = -8
+pub const UPDATE_IO = -9
+pub const CANCELLED = -10
+pub const NO_RECEIPT = -11
+pub const BAD_URL = -12
+pub const UPDATE_BUSY = -13
+pub const BAD_ACTIVATION = -14
+pub const QUARANTINED = -15
+pub const OVER_BUDGET = -16
+
+pub fun WallTime() -> I64 {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    (godot.Singleton("Time").Call("get_unix_time_from_system").Number()*1000.0) as I64
+}
+
+fun DecisionText(pointer: godot.V) -> godot.V {
+    let sep = godot.Str("|")
+    let id = Identity()
+    var msg = Join(godot.Str("lin-update-v2|"),id.Get("build"))
+    msg = Join(Join(msg,sep),id.Get("channel"))
+    msg = Join(Join(msg,sep),pointer.Get("release"))
+    msg = Join(Join(msg,sep),Decimal(pointer.Get("version").Number() as I64))
+    msg = Join(Join(msg,sep),Decimal(pointer.Get("issued").Number() as I64))
+    msg = Join(Join(msg,sep),Decimal(pointer.Get("expires").Number() as I64))
+    msg = Join(Join(msg,sep),Decimal(pointer.Get("rollout").Number() as I64))
+    msg = Join(Join(msg,sep),pointer.Get("cohort"))
+    Join(Join(msg,sep),Decimal(pointer.Get("min_api").Number() as I64))
+}
+
+pub fun SignedDecision(p: godot.V) -> Bool {
+    let base = godot.Mark()
+    defer { godot.ReleaseTo(base) }
+    if p.Type() != 27 || p.Size() != 9 || !IntRange(p.Get("schema"),2,2) || !Hex(p.Get("release")) || !IntRange(p.Get("version"),0,2147483647) { return false }
+    if !IntRange(p.Get("issued"),1,9007199254740991) || !IntRange(p.Get("expires"),1,9007199254740991) { return false }
+    if !IntRange(p.Get("rollout"),0,10000) || !SafeName(p.Get("cohort")) || !IntRange(p.Get("min_api"),1,65535) { return false }
+    let ttl = p.Get("expires").Number() - p.Get("issued").Number()
+    if ttl < 1.0 || ttl > 2592000000.0 { return false }
+    let signature = p.Get("signature")
+    if signature.Type() != 4 || signature.Call("length").Integer() != 344 { return false }
+    let marshalls = godot.Singleton("Marshalls")
+    let proof = marshalls.Call("base64_to_raw",signature)
+    if proof.Type() != 29 || proof.Size() != 256 || !Same(signature,marshalls.Call("raw_to_base64",proof)) { return false }
+    Verify(DecisionText(p).Call("to_utf8_buffer"),proof)
+}
+
+// A random installation secret provides stable buckets without a device identifier.
+pub fun RolloutBucket(group: godot.V) -> I64 {
+    let base = godot.Mark()
+    defer { godot.ReleaseTo(base) }
+    if !SafeName(group) { return -1 }
+    let slot = "_lin_cohort"
+    var value = LoadState(slot,1)
+    if value.Type() != 27 || !Hex(value.Get("seed")) {
+        value = Dict()
+        let random = godot.NewObject("Crypto").Call("generate_random_bytes",godot.Int(32))
+        if random.Size() != 32 || !Set(value,"seed",random.Call("hex_encode")) || !SaveState(slot,value,1) { return -1 }
+    }
+    let key = Join(Join(value.Get("seed"),godot.Str("|")),group)
+    let bucket = key.Call("sha256_text").Call("left",godot.Int(8)).Call("hex_to_int")
+    if bucket.Type() != 2 { return -1 }
+    bucket.Integer()%10000
+}
+
+pub fun CheckDecision(p: godot.V,highest: I64,offline: Bool) -> I32 {
+    let base = godot.Mark()
+    defer { godot.ReleaseTo(base) }
+    if !SignedDecision(p) { return BAD_SELECTION }
+    if p.Get("min_api").Number() > UPDATE_API as F64 { return UNSUPPORTED }
+    if offline { return 1 }
+    let now = WallTime()
+    let issued = p.Get("issued").Number() as I64
+    if issued <= highest { return STALE_UPDATE }
+    if issued > now+300000 || p.Get("expires").Number() as I64 <= now { return EXPIRED }
+    let rollout = p.Get("rollout").Number() as I64
+    if rollout < 10000 {
+        let bucket = RolloutBucket(p.Get("cohort"))
+        if bucket < 0 { return UPDATE_IO }
+        if bucket >= rollout { return OUTSIDE_ROLLOUT }
+    }
+    1
+}

@@ -1,5 +1,7 @@
 import godot
 import rules
+import services
+import std.strings
 
 fun NewGame(root: godot.Node) -> ^Game {
     box Game{ value: rules.InitialValue() }
@@ -13,4 +15,17 @@ fun ReadView(g: ^Game, kind: I64) -> List[I32] {
     let values: List[I32] = []
     values.Push(g.value as I32)
     values
+}
+fun ValidateConfig(data: godot.V) -> Bool { data.Get("base").Boolean() }
+fun OnProfile(g: ^Game,id: I64,data: godot.V) {}
+fun Restart(g: ^Game) { g.value = 0 }
+fun OnReady(g: ^Game) -> Bool { g.value == 0 }
+fun OnInput(g: ^Game,event: services.Input) {}
+fun OnPause(g: ^Game,hidden: Bool) {}
+fun OnStop(g: ^Game) {}
+fun OnDraw(g: ^Game) {}
+fun OnTick(g: ^Game) {}
+fun RunSmoke(g: ^Game) {
+    Trace("EMPTY_RESULT PASS code="+(RuleMode()=="lbc").ToString())
+    if TargetId() != "wasm32-none" { services.EndTest(0) }
 }

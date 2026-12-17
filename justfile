@@ -2,7 +2,9 @@
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command"]
 set quiet
 export LIN_ROOT := justfile_directory()
-lin := "./bin/deps/toolchains/lin-0.11.1-windows-x86_64/bin/lin.exe"
+lin_version := replace_regex(read(justfile_directory() / 'plugins/third-party/dependencies.json'), '(?s).*"lin"\s*:\s*\{[^}]*"version"\s*:\s*"([0-9]+\.[0-9]+\.[0-9]+)".*', '$1')
+lin := "./bin/deps/toolchains/lin-" + lin_version + "-windows-x86_64/bin/lin.exe"
+lin_vsix := "./bin/deps/toolchains/lin-" + lin_version + "-windows-x86_64/editors/lin-" + lin_version + "-vscode.vsix"
 tool := "./bin/tools/workspace.exe"
 
 default:
@@ -13,7 +15,8 @@ install:
     $ErrorActionPreference = 'Stop'; \
     function Get-LinDigest($file) { $sha = [Security.Cryptography.SHA256]::Create(); $s = [IO.File]::OpenRead($file); try { [BitConverter]::ToString($sha.ComputeHash($s)).Replace('-', '') } finally { $s.Dispose(); $sha.Dispose() } }; \
     $spec = (Get-Content -LiteralPath plugins/third-party/dependencies.json -Raw -Encoding UTF8 | ConvertFrom-Json).lin; \
-    $bin = '{{lin}}'; \
+    $bin = '{{lin}}'; $vsix = '{{lin_vsix}}'; \
+    if ($spec.version -ne '{{lin_version}}') { throw 'Check the Lin version in dependencies.json' }; \
     if (!(Test-Path -LiteralPath $bin)) { \
         $dir = New-Item -ItemType Directory -Force -Path bin/deps/downloads; \
         $zip = Join-Path $dir.FullName ([IO.Path]::GetFileName($spec.windows_url)); \
@@ -27,6 +30,7 @@ install:
         tar.exe -xf $zip -C bin/deps/toolchains; if ($LASTEXITCODE) { exit $LASTEXITCODE } \
     }; \
     if ((Get-LinDigest $bin) -ne $spec.compiler_sha256) { throw 'Unexpected Lin compiler' }; \
+    if ((Get-LinDigest $vsix) -ne $spec.vscode_sha256) { throw 'Unexpected Lin VS Code package' }; \
     $version = & $bin version; if ($LASTEXITCODE -or $version -ne "lin $($spec.version) (x86_64-windows)") { throw "Unexpected compiler: $version" }
 
 # 查看版本或调用本地编译器
@@ -44,7 +48,7 @@ binding: install _binding
 
 # 在真实 Windows Godot、Chrome 和微信适配层中运行同一组无 GC 场景
 binding-scenes: _tools plugin
-    $env:LIN = (Resolve-Path -LiteralPath '{{lin}}').Path; $version = (Get-Content -LiteralPath plugins/third-party/dependencies.json -Raw -Encoding UTF8 | ConvertFrom-Json).godot.version; $env:GODOT = (Resolve-Path -LiteralPath "bin/deps/godot/Godot_v${version}_win64_console.exe" -ErrorAction Stop).Path; just --justfile plugins/godot-lin-binding/justfile smoke test-web compat nogc; exit $LASTEXITCODE
+    $env:LIN = (Resolve-Path -LiteralPath '{{lin}}').Path; $version = (Get-Content -LiteralPath plugins/third-party/dependencies.json -Raw -Encoding UTF8 | ConvertFrom-Json).godot.version; $env:GODOT = (Resolve-Path -LiteralPath "bin/deps/godot/Godot_v${version}_win64_console.exe" -ErrorAction Stop).Path; just --justfile plugins/godot-lin-binding/justfile test-web compat nogc; exit $LASTEXITCODE
     & '{{tool}}' binding-browser; exit $LASTEXITCODE
 
 # 不需要 Godot，单独验证所有生成的 Lin 入口可以脱离托管运行时
@@ -71,8 +75,28 @@ plugin: install
     & '{{lin}}' test $p; exit $LASTEXITCODE
 
 # 初始化并校验 Godot、Lin 和接口绑定
-setup *$LIN_ARGS: _tools
-    & '{{tool}}' setup; exit $LASTEXITCODE
+setup *$LIN_ARGS: _tools _editor
+    & '{{tool}}' setup; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if ($env:LIN_ARGS -ne '--core') { node tools/editor/package.mjs; exit $LASTEXITCODE }
+
+_editor: _tools
+    $exe = 'bin/tools/lin_editor.exe'; $sources = Get-Item tools/editor/launcher.lin,plugins/third-party/dependencies.json,justfile; \
+    if (!(Test-Path -LiteralPath $exe) -or ($sources | Where-Object LastWriteTimeUtc -gt (Get-Item $exe).LastWriteTimeUtc)) { & '{{lin}}' build tools/editor/launcher.lin -o $exe; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+
+# 为 VS Code 单独生成开发工程，不构建游戏、不改动密钥
+editor *$LIN_ARGS: _editor
+    & '{{tool}}' editor; if ($LASTEXITCODE) { exit $LASTEXITCODE }; node tools/editor/package.mjs; exit $LASTEXITCODE
+
+# 将本仓库的 Lin 语言和游戏帧调试插件安装到当前 VS Code
+vscode: editor
+    $vsix = '{{lin_vsix}}'; & code.cmd --install-extension $vsix --install-extension bin/editor/lin_debug.vsix; exit $LASTEXITCODE
+
+# 验证插件所用的真实语言服务及调试进程
+test-editor: editor (debug "tower")
+    node tests/editor/language.mjs; if ($LASTEXITCODE) { exit $LASTEXITCODE }; node tests/editor/debug.mjs; exit $LASTEXITCODE
+
+# 创建仅用于本地调试的独立 Windows 工程
+debug *$LIN_ARGS: _tools
+    $env:APPDATA = Join-Path $env:LIN_ROOT 'bin/test_appdata'; & '{{tool}}' debug; exit $LASTEXITCODE
 
 # 列出项目
 list: _tools
@@ -98,9 +122,21 @@ run *$LIN_ARGS: _tools
 test *$LIN_ARGS: _tools
     $env:APPDATA = Join-Path $env:LIN_ROOT 'bin/test_appdata'; & '{{tool}}' test; exit $LASTEXITCODE
 
+# 生成独立真机验收包。微信默认保留配置，换账号时 --fresh 会重置该工程的本机设置
+device *$LIN_ARGS: _tools
+    $env:APPDATA = Join-Path $env:LIN_ROOT 'bin/test_appdata'; & '{{tool}}' device; exit $LASTEXITCODE
+
+# 指定设备并验收已生成的 ARM64 独立 QA 包，不清除游戏数据
+test-device *$LIN_ARGS:
+    node tests/platforms/android_device.mjs; exit $LASTEXITCODE
+
 # 签发更新，可加 --version 和 --resources-only
 patch *$LIN_ARGS: _tools
     & '{{tool}}' patch; exit $LASTEXITCODE
+
+# 离线校验并组装可同步至 CDN 的目录，不上传
+stage-update *$LIN_ARGS: _tools
+    & '{{tool}}' stage-update; exit $LASTEXITCODE
 
 # 导出到 bin/dist/<游戏>_<目标>/，默认 Windows
 export *$LIN_ARGS: _tools
@@ -122,9 +158,13 @@ bench *$LIN_ARGS: _tools
 live *$LIN_ARGS: _tools
     $env:APPDATA = Join-Path $env:LIN_ROOT 'bin/test_appdata'; & '{{tool}}' live; exit $LASTEXITCODE
 
-# 测试下载、验签、重启恢复
+# 测试下载、验签与离线重启，默认 Windows，另支持 web、web-2d 和 wechat
 updates *$LIN_ARGS: _tools
-    $env:APPDATA = Join-Path $env:LIN_ROOT 'bin/test_appdata'; & '{{tool}}' updates; exit $LASTEXITCODE
+    if (($env:LIN_ARGS -split ' ') -contains 'wechat') { just plugin; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+    $env:APPDATA = Join-Path $env:LIN_ROOT 'bin/test_appdata'; \
+    $env:LIN_RELEASE_CHANNEL = 'local'; $env:LIN_RELEASE_ROLLOUT = '10000'; \
+    $env:LIN_RELEASE_ISSUED_MS = '0'; $env:LIN_RELEASE_TTL = '604800'; $env:LIN_RELEASE_COHORT = 'test'; \
+    & '{{tool}}' updates; exit $LASTEXITCODE
 
 # 运行本地服务测试
 services *$LIN_ARGS: _tools
@@ -182,10 +222,10 @@ measure: _tools
 report: _tools
     & '{{tool}}' report; exit $LASTEXITCODE
 
-# 准备并校验微信 Web 引擎模板
-web-engine: _tools
+# 编译或校验带 LinHost 的 Web 引擎，默认 compact_2d，另可选 full
+web-engine $LIN_ARGS="compact_2d": _tools
     & '{{tool}}' web-engine; exit $LASTEXITCODE
 
-# 验证小游戏开发者工具目录的画布适配
+# 检查微信工程。加 --simulate 可用 Chrome 在本机回放 QA 包，不连接手机
 wechat-targets *$LIN_ARGS: _tools
     & '{{tool}}' wechat-targets; exit $LASTEXITCODE

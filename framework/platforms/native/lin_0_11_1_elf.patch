@@ -165,7 +165,7 @@ index 3e74bb2..d365e66 100644
  				self.RegisterExtern("__libc_start_main", cLib)
  			}
  			self.RegisterExtern("pthread_key_create", cLib)
-@@ -1540,6 +1540,32 @@ def Arm64Linker {
+@@ -1540,6 +1540,37 @@ def Arm64Linker {
  				self.asm.PopPair(ARM64_FP, ARM64_LR)
  				self.asm.Ret()
  			}
@@ -182,6 +182,11 @@ index 3e74bb2..d365e66 100644
 +			if self.hotUpdateMode && self.allFuncs.Has("lin_hot_register_baseline_desc") {
 +				self.asm.AdrpAddSym(ARM64_X0, "__lin_hot_baseline_desc", 0)
 +				self.asm.BlSym("lin_hot_register_baseline_desc")
++			}
++			// DT_INIT can run on Android's loader thread, separate from the rendering thread.
++			if self.allFuncs.Has("lin_gc_export_leave") {
++				self.asm.MovImm64(ARM64_X0, 1)
++				self.asm.BlSym("lin_gc_export_leave")
 +			}
 +			self.asm.PopPair(ARM64_FP, ARM64_LR)
 +			self.asm.Ret()
@@ -211,7 +216,7 @@ index bdd2315..be91251 100644
  			_ = self.RequireExtern("exit", "c")
  			_ = self.RequireExtern("calloc", "c")
  			_ = self.RequireExtern("getrlimit", "c")
-@@ -4650,105 +4650,141 @@ def NatLinker {
+@@ -4650,105 +4650,146 @@ def NatLinker {
  			self.asm.AddRI32(REG_RSP, 136)
  			self.asm.Ret()
  		} else if self.IsLinux() {
@@ -323,6 +328,11 @@ index bdd2315..be91251 100644
 +						self.asm.LeaRip(REG_RCX, "__lin_hot_baseline_desc", 0)
 +					}
 +					self.asm.CallRel32("lin_hot_register_baseline_desc")
++				}
++				// Never leave the loader registered as a running mutator after DT_INIT.
++				if self.allFuncs.Has("lin_gc_export_leave") {
++					self.asm.MovRI64(REG_RDI, 1)
++					self.asm.CallRel32("lin_gc_export_leave")
 +				}
 +				self.asm.PopR(REG_RBP)
 +				self.asm.Ret()

@@ -5,10 +5,10 @@ import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import {json,save,write,read,exists,digest,inside,temporary} from '../../tools/shared/host.mjs'
+import {gameOutput,json,save,write,read,exists,digest,inside,temporary} from '../../tools/shared/host.mjs'
 
 const chrome = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
-const folder = (id,platform) => 'bin/games/'+id+'/'+platform.replace('-','_')+'_wasm32'
+const folder = (id,platform) => gameOutput(id)+'/'+platform.replace('-','_')+'_wasm32'
 const types = {'.html':'text/html; charset=UTF-8','.js':'text/javascript','.wasm':'application/wasm','.json':'application/json'}
 
 async function serve(dir, port, message, transform) {

@@ -27,7 +27,7 @@ fun EmptyProject() {
 	Copy("tests/empty_sizes/fixture/main.lin", EMPTY_DIR + "/fixed/game_bootstrap/main.lin")
 	let editor = EMPTY_DIR + "/godot"
 	Write(editor + "/project.godot", Read(STARTER + "/godot/project.godot").Replace("@ID@", EMPTY_ID))
-	for file in ["main.gd", "main.tscn"] {
+	for file in ["main.tscn"] {
 		Copy("tests/empty_sizes/fixture/" + file, editor + "/" + file)
 	}
 }

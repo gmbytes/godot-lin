@@ -1,4 +1,4 @@
-//! Build the release allowlist in Lin. Use Godot's own RSA implementation to sign it.
+//! Build the release allowlist in Lin. Delegate RSA operations to the build host.
 import std.fs
 import std.strings
 import std.hash
@@ -12,7 +12,51 @@ fun Describe(src: String, file: String) -> String {
 	"\"file\":" + Quote(file) + ",\"sha256\":" + Quote(hash.Sha256Hex(data)) + ",\"size\":" + data.Len().ToString()
 }
 
+fun DependencyDepth(graph: Map[String,List[String]], seen: Set[String], levels: Map[String,I64], key: String, depth: I64) -> I64 {
+	Require(seen.Has(key), "Unknown asset dependency: " + key)
+	Require(depth < 16, "Dependency chain exceeds 16 assets: " + key)
+	let previous = levels.GetOr(key,0)
+	Require(previous >= 0, "Cyclic asset dependency: " + key)
+	if previous > 0 { return previous }
+	levels.Set(key,-1)
+	var height = 1
+	let deps = graph.GetOr(key,[])
+	for dep in deps {
+		let h = 1 + DependencyDepth(graph,seen,levels,dep,depth+1)
+		Require(h <= 16, "Dependency chain exceeds 16 assets: " + key)
+		if h > height { height = h }
+	}
+	levels.Set(key,height)
+	height
+}
+
+fun ReadDependencies(path: String) -> Map[String,List[String]] {
+	let graph: Map[String,List[String]] = Map.New()
+	let spec = Json(path).Get("asset_dependencies")
+	if spec.Stringify() == "null" { return graph }
+	Require(spec.Stringify().StartsWith("{"), "asset_dependencies must be a JSON object")
+	for pair in Members(spec) {
+		let deps: List[String] = []
+		Require(pair.val.Stringify().StartsWith("[") && !graph.Has(pair.key), "Invalid asset dependencies: " + pair.key)
+		for value in Items(pair.val) {
+			let dep = Text(value)
+			Require(dep != "" && !Has(deps,dep) && deps.Len() < 8, "Empty, duplicate or excessive dependencies: " + pair.key)
+			deps.Push(dep)
+		}
+		graph.Set(pair.key,deps)
+	}
+	graph
+}
+
+fun DescribeDeps(graph: Map[String,List[String]],key: String) -> String {
+	if !graph.Has(key) { return "" }
+	let deps: List[String] = []
+	for dep in graph.GetOr(key,[]) { deps.Push(Quote(dep)) }
+	",\"dependencies\":[" + String.Join(deps,",") + "]"
+}
+
 fun Resources(g: Game, packages: String) -> String {
+	let graph = ReadDependencies(g.path + "/game.json")
 	let dest = packages + "/resources"
 	Clean(dest)
 	let assets: List[String] = []
@@ -37,9 +81,11 @@ fun Resources(g: Game, packages: String) -> String {
 			Require(ok && size > 0 && size <= 16777216 && (ext != "json" || size <= 262144), "Invalid resource: " + name)
 			seen.Add(parts[0])
 			Copy(file, dest + "/" + name)
-			assets.Push(Quote(parts[0]) + ":{" + Describe(dest + "/" + name, name) + "}")
+			assets.Push(Quote(parts[0]) + ":{" + Describe(dest + "/" + name, name) + DescribeDeps(graph,parts[0]) + "}")
 		}
 	}
+	let levels: Map[String,I64] = Map.New()
+	for key in graph.Keys() { _ = DependencyDepth(graph,seen,levels,key,0) }
 	for profile in g.profiles {
 		Require(seen.Has("config/" + Field(profile, "data")), "Missing config: " + Field(profile, "data"))
 	}
@@ -51,7 +97,7 @@ fun Crypto(g: Game, action: String, folder: String, version: I64) {
 	Dir(g.keys)
 	SafePath(g.keys + "/dev_signing_key.pem")
 	SafePath(folder)
-	Run(Engine(), ["--headless", "--path", "tools/release", "--script", "crypto.gd", "--", action, Absolute(g.root), Absolute(folder), Absolute(g.keys), version.ToString()], "", g.root + "/sign.log")
+	Run("node", ["tools/release/crypto.mjs", action, Absolute(g.root), Absolute(folder), Absolute(g.keys), version.ToString()], "", g.root + "/sign.log")
 	let log = Read(g.root + "/sign.log")
 	Require(log.Contains("CRYPTO_OK") && !log.Contains("ERROR:"), log)
 }
@@ -65,7 +111,9 @@ fun Sign(g: Game, packages: String, records: List[Record], version: I64) {
 		abi = Field(meta, "abi_hash")
 		Require(abi != "", "Missing ABI hash")
 	}
-	let identity = "\"schema\":2,\"lin\":" + Quote(Version()) + ",\"game\":" + Quote(g.id) + ",\"channel\":\"local\",\"target\":" + Quote(g.target) + ",\"build\":" + Quote(Digest(Binary(g))) + ",\"abi\":" + Quote(abi) + ",\"mode\":" + Quote(mode)
+	// Developer fixtures must never sign synthetic content with a production key.
+	let channel = if g.output == "bin/games/" + g.id + "/channels/" + Channel() { Channel() } else { "local" }
+	let identity = "\"schema\":2,\"lin\":" + Quote(Version()) + ",\"game\":" + Quote(g.id) + ",\"channel\":" + Quote(channel) + ",\"target\":" + Quote(g.target) + ",\"build\":" + Quote(Digest(Binary(g))) + ",\"abi\":" + Quote(abi) + ",\"mode\":" + Quote(mode)
 	let profiles: List[String] = []
 	let patches: List[String] = []
 	let seen: Set[I64] = Set.New()
@@ -169,4 +217,32 @@ fun Patch(g: Game, selected: I64, resourcesOnly: Bool) {
 	Rename(tmp + "/current.json", g.root + "/feed/current.json", true)
 	RemoveTree(tmp)
 	Println("Release " + key + " version " + version.ToString() + " " + dest)
+}
+
+// This probe never publishes to bin/dist or accesses an actual WeChat account.
+// A changed payload guarantees the signed catalog differs from the fixed one.
+fun ProbeResourceUpdates(project: Game) {
+	let output = project.output + "/suites"
+	var probe = LoadGame(project.id,project.path,output,project.keys,project.platform)
+	probe.updateOrigin = "https://fixtures.invalid/updates"
+	ExportGame(probe,false)
+	let fixture = Temp(probe.root)
+	defer { RemoveTree(fixture) }
+	for part in ["resources","fixed","hot"] {
+		Tree(project.path + "/" + part,fixture + "/" + part,[".lin"])
+	}
+	Copy(project.path + "/game.json",fixture + "/game.json")
+	probe.path = fixture
+	let last = probe.profiles[probe.profiles.Len()-1]
+	let config = fixture + "/resources/config/" + Field(last,"data") + ".json"
+	let contents = Read(config)
+	Require(contents.Len() < 262144,"Test profile needs one byte of padding")
+	Write(config,contents+" ")
+	Patch(probe,-1,true)
+	if probe.platform == "wechat" {
+		Write(probe.root + "/page.html",WebPage(probe))
+		Run("node",["tools/exporters/wechat/exporter.mjs","updates",probe.id,probe.root,project.path],"","")
+	} else {
+		Run("node",["tests/platforms/web_updates.mjs",probe.root],"","")
+	}
 }

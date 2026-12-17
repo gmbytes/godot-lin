@@ -26,6 +26,7 @@ canvas { width:min(100vw,@RATIO_W@dvh); height:min(@RATIO_H@vw,100dvh); outline:
         if (test && location.hostname === '127.0.0.1')
             fetch('/__test', {method:'POST',body:String(text)}).catch(()=>{});
     };
+    globalThis.linLog = log;
     try {
         const canvas = document.getElementById('canvas');
         const engine = new Engine({executable:"godot",canvas,canvasResizePolicy:0,

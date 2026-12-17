@@ -1,0 +1,127 @@
+//! The HUD is cached independently. Only visible counters and state changes invalidate it.
+import godot
+import src.game
+import services
+
+const INK = 0x103d35
+const BASE = 0x143e36
+const WHITE = 0xfff9db
+const GOLD = 0xffd66b
+const PALE = 0xd7f7b4
+const TRAY = 0x275448
+const HINT = 0xb3d2b3
+
+fun Title(i: I64) -> String { if i == 0 { "风羽枭" } else if i == 1 { "霜花灵" } else { "焰尾狸" } }
+fun TraitName(i: I64) -> String { if i == 0 { "迅捷连射" } else if i == 1 { "冰霜减速" } else { "范围灼击" } }
+fun RuleName(i: I64) -> String { if i == 0 { "初始" } else if i == 1 { "花期" } else { "盛放" } }
+fun N(i: I64) -> String { I64ToString(i) }
+
+fun Chip(c: godot.Painter,x: I64,y: I64,w: I64,h: I64,label: String,bg: I64,fg: I64,pts: I64) {
+    c.Panel(x,y+3,w,h,15,0x54091818)
+    c.Panel(x,y,w,h,15,bg)
+    c.Text(label,x,y+h/2+pts*35/100,w,pts,fg)
+}
+
+fun Counter(c: godot.Painter,label: String,x: I64,value: String,color: I64) {
+    c.Text(label,x,58,62,19,HINT)
+    c.Text(value,x+58,60,109,28,color)
+}
+
+fun Header(c: godot.Painter,g: ^Game) {
+    let b = g.b
+    c.Panel(19,20,1402,75,21,0x59224539)
+    c.Panel(19,14,1402,76,21,BASE)
+    c.Text("苔光防线",40,63,177,34,PALE)
+    Counter(c,"波次",241,N(b.wave)+" / "+N(game.WAVES),WHITE)
+    Counter(c,"生命",441,N(b.life),0xffad97)
+    Counter(c,"金币",602,N(b.coins),GOLD)
+    Counter(c,"击败",786,N(b.kills),WHITE)
+    Chip(c,988,26,108,50,if g.autoPlay { "接管" } else { "演示" },TRAY,WHITE,23)
+    Chip(c,1106,26,82,50,N(g.speed)+"×",TRAY,WHITE,23)
+    Chip(c,1198,26,113,50,if g.paused { "继续" } else { "暂停" },TRAY,WHITE,23)
+    Chip(c,1321,26,76,50,"?",TRAY,WHITE,28)
+}
+
+fun HelpText(g: ^Game) -> String {
+    if g.paused { return "战斗已暂停    点击「继续」返回战场" }
+    if g.autoPlay { return "自动演示中    点击「接管」继续本局" }
+    if g.card >= 0 { return "已选 "+Title(g.card)+"    点击空地建造" }
+    if g.slot >= 0 {
+        let unit = g.b.guards[g.slot]
+        return Title(unit.kind)+"    等级 "+N(unit.rank)+"    伤害 "+N(game.Power(unit.kind,unit.rank))
+    }
+    "选择守卫，再点击空地建造    ·    可直接拖放"
+}
+
+fun Primary(g: ^Game) -> String {
+    let b = g.b
+    if game.Finished(b) { return "重新开局" }
+    if g.paused { return "继续战斗" }
+    if b.state == game.READY { return "开始第 "+N(b.wave+1)+" 波" }
+    if b.skill > 0 { return "星落冷却  "+N((b.skill+59)/60)+" s" }
+    "释放星落"
+}
+
+fun Footer(c: godot.Painter,g: ^Game) {
+    c.Panel(19,739,1402,149,22,0x68234638)
+    c.Panel(19,732,1402,149,22,BASE)
+    c.Text(HelpText(g),15,768,657,19,PALE)
+    c.Text("规则切换   /   Lin 热更新",683,768,361,19,HINT)
+    c.Text("风羽枭  "+N(game.Power(0,1))+" 伤害    ·    奖励  "+N(game.Payout(0))+" 金",1060,768,351,19,GOLD)
+    for i in 0..3 {
+        let x = 40+210*i
+        if g.card == i { c.Panel(x-4,782,207,87,19,0xffffff) }
+        c.Panel(x,786,199,79,15,GuardColor(i))
+        c.Text(Title(i),x+10,818,105,23,INK)
+        c.Text(N(game.Cost(i))+" 金",x+108,818,79,19,INK)
+        c.Text(TraitName(i),x+10,846,105,17,INK)
+        c.Text(N(i+1),x+108,846,79,17,INK)
+        let on = g.profile == i
+        Chip(c,685+124*i,793,109,61,RuleName(i),if on { PALE } else { TRAY },if on { INK } else { WHITE },22)
+    }
+    Chip(c,1075,787,320,75,Primary(g),GOLD,INK,28)
+    if g.slot >= 0 {
+        let guard = g.b.guards[g.slot]
+        let upgrade = if guard.rank >= 3 { "已满级" } else { "升级  "+N(game.UpgradeCost(guard))+" 金" }
+        Chip(c,34,651,174,63,upgrade,PALE,INK,20)
+        Chip(c,218,651,174,63,"出售  "+N(game.Refund(guard))+" 金",BASE,WHITE,20)
+    }
+    if g.flash > 0 {
+        c.Panel(432,102,576,52,16,0xf0143e36)
+        c.Text(g.tip,432,137,576,22,WHITE)
+    }
+}
+
+fun Dialog(c: godot.Painter,g: ^Game) {
+    let b = g.b
+    c.Rect(0,0,1440,900,0x990e271c)
+    c.Panel(300,226,840,454,28,0x59224539)
+    c.Panel(300,218,840,454,28,BASE)
+    let title = if g.modal == 1 { "玩法说明" } else if g.modal == 2 { "对局战报" } else if b.state == game.WON { "胜利" } else { "防线失守" }
+    c.Text(title,300,301,840,42,PALE)
+    if g.modal == 1 {
+        c.Text("选择下方守卫，再点空地建造。点击已有守卫可升级或出售。",300,380,840,22,WHITE)
+        c.Text("开始新一波后，点击「释放星落」可以攻击全场敌人。",300,438,840,22,WHITE)
+        c.Text("规则可在战斗中切换，保留当前波次、金币和守卫。",300,496,840,22,GOLD)
+    } else {
+        c.Text("当前规则  "+RuleName(g.profile)+"      波次  "+N(b.wave)+" / "+N(game.WAVES)+"      击败  "+N(b.kills),300,380,840,24,WHITE)
+        c.Text("剩余生命  "+N(b.life)+"      漏怪  "+N(b.leaks)+"      金币  "+N(b.coins),300,439,840,24,WHITE)
+        c.Text("通关  "+N(g.wins)+" 次      最高击败  "+N(g.bestKills)+" 只",300,498,840,24,GOLD)
+    }
+    Chip(c,538,554,364,74,if g.modal == 3 { "重新开局" } else { "返回战场" },GOLD,INK,25)
+}
+
+fun Hud(g: ^Game) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let c = g.hud.Open()
+    Header(c,g)
+    Footer(c,g)
+    if DeviceTest() {
+        let status = "QA    触控 "+N(services.Touches())+"    音频 "+(if g.audioOk { "✓" } else { "–" })+"    写入 "+(if g.writeOk { "✓" } else { "–" })+"    读档 "+N(g.lastSave)+"    恢复 "+N(services.Resumes())
+        c.Panel(330,98,780,54,15,0xf0143e36)
+        c.Text(status,330,134,780,26,WHITE)
+    }
+    if g.modal > 0 { Dialog(c,g) }
+    g.dirty = false
+}

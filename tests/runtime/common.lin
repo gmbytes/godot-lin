@@ -1,0 +1,57 @@
+//! Linked only into the isolated test process. Public exports never include this harness.
+import godot
+import services
+import std.strings
+
+struct Suite {
+    step: I64 = 0
+    checks: I64 = 0
+    failed: I64 = 0
+    done: Bool = false
+    began: I64 = 0
+    state: List[I32]
+    url: String = ""
+    directory: String = ""
+    phase: String = ""
+    node: I64 = 0
+    a: I32 = 0
+    b: I32 = 0
+    c: I32 = 0
+    d: I32 = 0
+    e: I32 = 0
+    flag: Bool = false
+    mask: I64 = 0
+}
+unsafe var testSession: ?^Suite = .None
+
+fun Probe(t: ^Suite,ok: Bool,description: String) {
+    t.checks += 1
+    if !ok {
+        t.failed += 1
+        Trace("CHECK_FAILED "+description)
+    }
+}
+
+fun TestDone(t: ^Suite,label: String) {
+    t.done = true
+    Trace(label+"_RESULT "+(if t.failed == 0 { "PASS" } else { "FAIL" })+" checks="+I64ToString(t.checks)+" failures="+I64ToString(t.failed)+" code="+(RuleMode()=="lbc").ToString())
+    if TargetId() != "wasm32-none" { services.EndTest(if t.failed == 0 { 0 } else { 1 }) }
+}
+
+fun RunSuite(g: ^Game) {
+    unsafe {
+        if let .Some(_) = testSession {} else {
+            let args = godot.Singleton("OS").Call("get_cmdline_user_args")
+            let t = box Suite{began:services.Milliseconds(); state:[]; node:services.Host().id}
+            if args.Size() > 1 { t.url = VmString(args.At(1)) }
+            if args.Size() > 2 { t.directory = VmString(args.At(2)) }
+            if args.Size() > 3 { t.phase = VmString(args.At(3)) }
+            testSession = .Some(t)
+        }
+        if let .Some(t) = testSession {
+            if t.done { services.FinishTest(); return }
+            if services.Milliseconds() - t.began > 75000 { Probe(t,false,"timeout step "+I64ToString(t.step)); TestDone(t,"SUITE"); return }
+            SuiteStep(t,g)
+        }
+    }
+}

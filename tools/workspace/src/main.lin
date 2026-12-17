@@ -8,7 +8,10 @@ struct Options {
 	core: Bool = false
 	skip: Bool = false
 	api: Bool = false
+	simulate: Bool = false
+	fresh: Bool = false
 	starter: Bool = false
+	emulator: Bool = false
 	watch: Bool = false
 	packaged: Bool = false
 	resources: Bool = false
@@ -47,6 +50,14 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			opt.core = true
 			continue
 		}
+		if arg == "--fresh" && cmd == "device" {
+			opt.fresh = true
+			continue
+		}
+		if arg == "--simulate" && cmd == "wechat-targets" {
+			opt.simulate = true
+			continue
+		}
 		if arg == "--api" && cmd == "check" {
 			opt.api = true
 			continue
@@ -61,6 +72,10 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		}
 		if arg == "--watch" && cmd == "run" {
 			opt.watch = true
+			continue
+		}
+		if arg == "--emulator" && cmd == "device" {
+			opt.emulator = true
 			continue
 		}
 		if arg == "--packaged" && cmd == "test" {
@@ -79,7 +94,7 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			Require(i < args.Len(), "Unknown or incomplete option: " + arg)
 			let value = args[i]
 			i += 1
-			if (arg == "-p" || arg == "--platform") && Has(["paths", "test", "export", "bench", "preview", "probe", "patch", "bundle", "packages", "check"], cmd) {
+			if (arg == "-p" || arg == "--platform") && Has(["paths", "test", "device", "export", "bench", "preview", "probe", "patch", "updates", "stage-update", "bundle", "packages", "check"], cmd) {
 				opt.platform = value
 				continue
 			}
@@ -146,9 +161,7 @@ pub fun Main() -> I64 {
 	Require(args.Len() >= 2 && os.Env("LIN_ROOT") != "", "Use just --list")
 	let cmd = args[1]
 	if cmd == "binding-browser" {
-		Require(fs.Exists(PLUGIN + "/lin.toml"), "Run just plugin")
-		Run(Compiler(), ["build", PLUGIN, "-o", "bin/tools/mini.exe"], "", "")
-		Run("node", ["tests/platforms/bindings.mjs", ExportTemplate("web_nothreads_release.zip")], "", "")
+		CheckScenes()
 		return 0
 	}
 	if cmd == "binding-all" {
@@ -158,13 +171,11 @@ pub fun Main() -> I64 {
 	if cmd == "unit" {
 		Run(Compiler(), ["test", "tools/workspace"], "", "")
 		Run("node", [BINDING + "/tests/web.mjs"], "", "")
-		Run("node", ["--test", "tests/workspace.mjs"], "", "")
+		Run("node", ["--test", "tests/workspace.mjs", "tests/release.mjs", "tests/platforms/elf.mjs", "tests/platforms/wechat_io.mjs"], "", "")
 		return 0
 	}
 	if cmd == "web-engine" {
-		let dir = "bin/templates/mini_input"
-		Dir(dir)
-		PrepareEngine(dir)
+		BuildWebEngine(os.Env("LIN_ARGS").Trim())
 		return 0
 	}
 	if cmd == "build-empty" || cmd == "build-bare" {
@@ -176,9 +187,25 @@ pub fun Main() -> I64 {
 		return 0
 	}
 	let opt = Parse(cmd, os.Env("LIN_ARGS").Split(" "))
+	if cmd == "updates" && opt.platform != "windows" {
+		Require(opt.id != "" && Target(opt.platform) == WEB && Channel() == "local","Use just updates <game> [-p windows|web|web-2d|wechat]")
+		ProbeResourceUpdates(LocalProject(opt.id,opt.platform))
+		return 0
+	}
 	if cmd == "wechat-targets" {
-		let project = Project(opt.id, "wechat")
-		Run("node", ["tests/platforms/wechat_targets.js", DistPath(project.id, "wechat")], "", "")
+		let project = LocalProject(opt.id, "wechat")
+		Run("node", ["tests/platforms/wechat_targets.js", DistPath(project.id, "wechat"),project.id], "", "")
+		if opt.simulate {
+			let qa = project.output + "/device/" + OutputName("wechat")
+			Require(fs.Exists(qa + "/wechat_report.json"), "Run just device " + project.id + " -p wechat first")
+			Require(fs.Exists(project.path + "/tests/device.json"),"Missing device test recipe")
+			Write(qa + "/page.html", WebPage(project))
+			Run("node", ["tools/exporters/wechat/exporter.mjs", "simulate", project.id, qa, project.path], "", "")
+		}
+		return 0
+	}
+	if cmd == "editor" {
+		PrepareEditor(opt.id)
 		return 0
 	}
 	if cmd == "list" {
@@ -193,6 +220,7 @@ pub fun Main() -> I64 {
 	}
 	if cmd == "new" {
 		Create(opt.id, GamePath(opt.id))
+		if fs.Exists("bin/editor/projects.json") { PrepareEditor("") }
 		return 0
 	}
 	if cmd == "generate" {
@@ -203,6 +231,7 @@ pub fun Main() -> I64 {
 		CheckWorkspace()
 		if opt.api {
 			Generate("check")
+			CheckApiClasses()
 		}
 		if opt.starter {
 			CheckStarter(opt.platform)
@@ -216,12 +245,14 @@ pub fun Main() -> I64 {
 		InstallEngine()
 		CheckWorkspace()
 		Generate("check")
+		if !opt.core { PrepareEditor(opt.id) }
 		return 0
 	}
 	if cmd == "bundle" {
 		if opt.id != "" {
 			let game = Project(opt.id, opt.platform)
-			Publish(game)
+			// The WeChat archive reads the verified fixed package directly. Leave a running QA project intact.
+			if game.platform != "wechat" { Publish(game) }
 			if game.target.EndsWith("-android") { return 0 }
 		}
 		Run("node", ["tools/bundle/main.mjs", opt.id, opt.platform], "", "")
@@ -241,6 +272,7 @@ pub fun Main() -> I64 {
 		var probe = Project(opt.id, platform)
 		if opt.platform == "preset" {
 			probe = LoadGame(probe.id, probe.path, probe.output + "/preset_probe", probe.keys, "windows")
+			probe.purpose = "preset"
 		}
 		Compile(probe)
 		if opt.platform == "wechat" {
@@ -262,19 +294,51 @@ pub fun Main() -> I64 {
 		}
 		return 0
 	}
-	let g = Project(opt.id, opt.platform)
+	let g = if Has(["debug","device","fixture-patch","services","live","updates"],cmd) { LocalProject(opt.id,opt.platform) } else { Project(opt.id,opt.platform) }
+	if cmd == "stage-update" {
+		Run("node",["tools/release/feed.mjs",g.root],"","")
+		return 0
+	}
+	if cmd == "debug" {
+		var game = LoadGame(g.id,g.path,g.output + "/debug",g.keys,"windows")
+		game.purpose = "debug"
+		Compile(game)
+		let project = Materialize(game,false)
+		ImportProject(project,game.root + "/import.log")
+		Write("bin/editor/debug.json","{\"game\":" + Quote(g.id) + "}\n")
+		Println("PASS Lin debug build " + project)
+		return 0
+	}
+	if cmd == "device" {
+		Require(Has(["android", "android-arm64", "wechat"], g.platform), "Choose -p android, android-arm64 or wechat")
+		Require(!opt.emulator || g.platform == "android-arm64","Use --emulator with -p android-arm64")
+		Require(!opt.fresh || g.platform == "wechat","Use --fresh with -p wechat")
+		let output = g.output + if opt.emulator { "/device/ldplayer" } else { "/device" }
+		var device = LoadGame(g.id, g.path, output, g.keys, g.platform)
+		device.purpose = "device"
+		device.emulator = opt.emulator
+		ExportGame(device, false)
+		if g.platform == "wechat" { PublishWechat(device,opt.fresh) }
+		return 0
+	}
 	if cmd == "fixture-patch" {
 		let name = os.Env("LIN_FIXTURE")
 		Require(ValidID(name.ToLower()) && name.StartsWith("tmp_"), "Invalid test directory")
-		let tmp = g.output + "/" + name
+		let tmp = g.output + "/suites/" + name
 		var fixture = LoadGame(g.id, tmp + "/sources", tmp + "/out", g.keys, "windows")
 		fixture.editor = g.editor
+		fixture.suite = os.Env("LIN_SUITE")
 		Patch(fixture, Integer(os.Env("LIN_PROFILE")), os.Env("LIN_ONLY_DATA") == "1")
 		return 0
 	}
 	if Has(["services", "live", "updates"], cmd) {
-		WindowsBuild(g)
-		Run("node", ["tests/runtime/suite.mjs", cmd, g.id, g.path, g.root, g.keys, Compiler()], "", "")
+		var probe = LoadGame(g.id,g.path,g.output + "/suites",g.keys,"windows")
+		probe.suite = cmd
+		Compile(probe)
+		let project = Materialize(probe,false)
+		if cmd == "services" { Copy("tests/runtime/actor.tscn",project+"/qa_actor.tscn") }
+		ImportProject(project,probe.root + "/import.log")
+		Run("node", ["tests/runtime/suite.mjs", cmd, g.id, g.path, probe.root, g.keys, Compiler()], "", "")
 		return 0
 	}
 	if cmd == "export" || cmd == "preview" || cmd == "test" && (opt.packaged || g.target != WINDOWS) {

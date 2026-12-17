@@ -1,0 +1,56 @@
+//! Compiled only by just debug. Stop at the boundary before the next fixed step.
+@file:Unsafe
+import godot
+import services
+import std.ffi
+
+unsafe var debuggerPaused = false
+unsafe var debuggerFirst = true
+unsafe var debuggerStep = false
+
+fun EditorStopped() -> Bool { debuggerPaused }
+
+fun EditorSnapshot(game: ^Game, reason: String) {
+    let report = services.Diagnostics()
+    let view = services.Parse(godot.Str("[]"))
+    let words = ReadView(game,0)
+    for i in 0..words.Len() {
+        if i >= 1024 { break }
+        let mark = godot.Mark()
+        _ = view.Call("append",godot.Int(words[i] as I64))
+        godot.ReleaseTo(mark)
+    }
+    _ = services.Set(report,"view",view)
+    _ = services.Set(report,"reason",godot.Str(reason))
+    let data = VmBytes(services.Json(report).Call("to_utf8_buffer"),262144)
+    if data.Len() > 0 {
+        pin (data) { Trace("LIN_DEBUG " + ffi.StringFromBytes(data.AsPtr(),data.Len())) }
+    } else { Trace("LIN_DEBUG {\"reason\":\"pause\",\"error\":\"Snapshot exceeds 256 KiB\"}") }
+}
+
+fun EditorBreak(game: ^Game) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let file = godot.Str("res://.godot/lin_control")
+    let bytes = services.ReadBytes(file,32)
+    var action = godot.V{}
+    if bytes.Type() == 29 && services.DeleteFile(file) { action = bytes.Call("get_string_from_utf8") }
+    if action.Is("exit") { services.Quit(0); return true }
+    var reason = ""
+    if debuggerFirst {
+        debuggerFirst = false
+        _ = godot.Obj(services.Host().id).Call("set_process_mode",godot.Int(3))
+        reason = "entry"
+    } else if debuggerStep { debuggerStep = false; reason = "step" }
+    if action.Is("pause") { reason = "pause" }
+    if action.Is("continue") || action.Is("next") {
+        debuggerStep = action.Is("next")
+        debuggerPaused = false
+        _ = godot.Obj(services.Host().id).Call("get_tree").Call("set_pause",godot.Flag(false))
+    } else if reason != "" {
+        debuggerPaused = true
+        _ = godot.Obj(services.Host().id).Call("get_tree").Call("set_pause",godot.Flag(true))
+        EditorSnapshot(game,reason)
+    }
+    debuggerPaused
+}

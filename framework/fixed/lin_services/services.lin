@@ -1,64 +1,162 @@
-//! 游戏服务队列由宿主管理，独立于无 GC 的 Godot 绑定。
+//! Bounded per-game storage. Slots contain no managed references or GC roots.
+@file:NoGC
 @file:Unsafe
-pub struct ServiceContext {
-    outbox: ?List[I32] = .None
-    responseBytes: ?List[U8] = .None
+import godot
+
+pub struct Message {
+    pub action: I32 = 0
+    pub reply: I32 = 0
+    pub key: godot.Retained = godot.Retained{}
+    pub value: godot.Retained = godot.Retained{}
+    pub extra: godot.Retained = godot.Retained{}
 }
 
-pub fun NewServiceContext() -> ^ServiceContext { box ServiceContext{} }
+def Message {
+    pub fun Close(self) {
+        _ = self.key.Release()
+        _ = self.value.Release()
+        _ = self.extra.Release()
+    }
+}
 
-unsafe var scope: ?^ServiceContext = .None
+struct Context {
+    catalog: Catalog = Catalog{}
+    audio: Mixer = Mixer{}
+    cache: Cache = Cache{}
+    pool: Pool = Pool{}
+    data: godot.Retained = godot.Retained{}
+    events: Events = Events{}
+    net: Network = Network{}
+    updater: Coordinator = Coordinator{}
+    dispatching: Bool = false
+    logLimit: I32 = 64
+    logLevel: I32 = 0
+    root: I64 = 0
+    token: I32 = 0
+    first: I32 = 0
+    count: I32 = 0
+    outbox: Array[Message,32] = Array.Zero()
+    response: godot.Retained = godot.Retained{}
+    ticks: I64 = 0
+    exitCode: I64 = -1
+    earliestExit: I64 = 0
+    paused: Bool = false
+    restoreRendering: Bool = false
+    testing: Bool = false
+    drawn: Bool = false
+    resumes: I64 = 0
+    touches: I64 = 0
+    pointer: I64 = -1
+}
 
-pub fun SwapServices(next: ?^ServiceContext) -> ?^ServiceContext {
+unsafe var slots: Array[Context,9] = Array.Zero()
+unsafe var scope: I32 = 0
+unsafe var serial: I32 = 0
+
+fun Active(token: I32) -> Bool {
+    token > 0 && slots[token % 8 + 1].token == token
+}
+
+fun Current() -> *Context {
+    if Active(scope) { return &slots[scope % 8 + 1] }
+    &slots[0]
+}
+
+pub fun Acquire(root: godot.Node) -> I32 {
+    if root.id <= 0 { return 0 }
+    for _ in 0..8 {
+        if serial == 2147483647 { return 0 }
+        serial += 1
+        let index = serial % 8 + 1
+        if slots[index].token != 0 { continue }
+        // Array.Zero() does not apply struct field initializers.
+        slots[index] = Context{}
+        slots[index].root = root.id
+        slots[index].token = serial
+        return serial
+    }
+    0
+}
+
+pub fun SwapServices(token: I32) -> I32 {
     let previous = scope
-    scope = next
+    scope = if Active(token) { token } else { 0 as I32 }
     previous
 }
 
-fun Context() -> ^ServiceContext {
-    if let .Some(s) = scope { return s }
-    let active = box ServiceContext{}
-    scope = .Some(active)
-    active
+pub fun Host() -> godot.Node { godot.Node{ id: Current().root } }
+pub fun ContextId() -> I32 { scope }
+pub fun ActiveCount() -> I32 {
+    var n: I32 = 0
+    for i in 1..slots.Len() { if slots[i].token != 0 { n += 1 } }
+    n
 }
 
-fun AppendText(queue: List[I32], text: String) {
-    queue.Push(text.Len() as I32)
-    for i in 0..text.Len() { queue.Push(text.ByteAt(i) as I32) }
+pub fun SetReply(bytes: godot.V) {
+    ClearReply()
+    Current().response = bytes.Keep()
+}
+
+pub fun ReplyBytes() -> godot.V {
+    let value = ReplyValue()
+    if value.Type() == 29 { return value }
+    if value.Type() == 4 { return value.Call("to_utf8_buffer") }
+    if value.Valid() { return Json(value).Call("to_utf8_buffer") }
+    godot.V{}
+}
+pub fun ClearReply() {
+    _ = Current().response.Release()
+    Current().response = godot.Retained{}
+}
+
+pub fun Take() -> Message {
+    let ctx = Current()
+    if ctx.count <= 0 { return Message{} }
+    let message = ctx.outbox[ctx.first]
+    ctx.outbox[ctx.first] = Message{}
+    ctx.first = (ctx.first + 1) % 32
+    ctx.count -= 1
+    message
+}
+
+pub fun Drain() {
+    for Current().count > 0 { Take().Close() }
+    ClearReply()
+}
+
+pub fun Release(token: I32) -> Bool {
+    if !Active(token) { return false }
+    let previous = SwapServices(token)
+    Drain()
+    SurfacePause(false)
+    CloseAudio()
+    CloseUpdates()
+    CloseNetwork()
+    CloseEvents()
+    ClosePool()
+    CloseData()
+    DropAssets()
+    Unmount()
+    slots[token % 8 + 1] = Context{}
+    _ = SwapServices(previous)
+    true
 }
 
 fun Request(action: I32, key: String, value: String, extra: String, reply: I32) -> Bool {
-    if reply < 0 || key.Len() + value.Len() + extra.Len() > 4091 { return false }
-    if let .Some(queue) = Context().outbox {
-        if queue.Len() + 5 + key.Len() + value.Len() + extra.Len() > 4096 { return false }
-        queue.Push(action)
-        queue.Push(reply)
-        AppendText(queue, key)
-        AppendText(queue, value)
-        AppendText(queue, extra)
-        return true
+    let ctx = Current()
+    if ctx.token == 0 || ctx.count >= 32 || reply < 0 || key.Len()+value.Len()+extra.Len() > 8192 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let msg = Message{
+        action: action; reply: reply
+        key: godot.Str(key).Keep()
+        value: godot.Str(value).Keep()
+        extra: godot.Str(extra).Keep()
     }
-    let queue: List[I32] = []
-    Context().outbox = .Some(queue)
-    Request(action, key, value, extra, reply)
-}
-
-pub fun DrainRequests() -> List[I32] {
-    if let .Some(queue) = Context().outbox {
-        Context().outbox = .None
-        return queue
-    }
-    let empty: List[I32] = []
-    empty
-}
-
-pub fun SetReply(bytes: List[U8]) { Context().responseBytes = .Some(bytes) }
-pub fun ClearReply() { Context().responseBytes = .None }
-
-pub fun ReplyBytes() -> List[U8] {
-    if let .Some(bytes) = Context().responseBytes { return bytes }
-    let empty: List[U8] = []
-    empty
+    if msg.key.ticket == 0 || msg.value.ticket == 0 || msg.extra.ticket == 0 { msg.Close(); return false }
+    ctx.outbox[(ctx.first+ctx.count)%32] = msg
+    ctx.count += 1
+    true
 }
 
 pub fun Log(area: String, message: String) -> Bool { Request(1,area,message,"",0) }

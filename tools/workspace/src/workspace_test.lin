@@ -1,6 +1,43 @@
 @file:When(BuildTarget.IS_TEST)
 
 import std.testing
+import std.json
+
+// Exercise the layout of mixed-size generic fields and copies of patch
+// records across List growth. Both paths are used by the release builder.
+struct ReleaseField[T] {
+	value: T
+	marker: I64
+}
+
+struct ReleaseRow {
+	key: ReleaseField[I32]
+	record: ReleaseField[Record]
+}
+
+@Test
+fun TestPatchRecordCopy(t: ^testing.Test) {
+	let rows: List[ReleaseRow] = []
+	for i in 0..48 {
+		let patch = Record{ patch: i; functions: i+3; modules: ["game_ui",VersionDir(i)] }
+		let row = ReleaseRow{
+			key: ReleaseField[I32]{ value: i as I32; marker: i+100 }
+			record: ReleaseField[Record]{ value: patch; marker: i+200 }
+		}
+		let copied = row
+		rows.Push(copied)
+	}
+	let paths: List[(I64) -> String] = [VersionDir,PatchFile]
+	for i in 0..rows.Len() {
+		let item = rows[i]
+		t.Equal(item.key.value as I64,i)
+		t.Equal(item.key.marker,i+100)
+		t.Equal(item.record.marker,i+200)
+		t.Equal(item.record.value.functions,i+3)
+		t.Equal(paths[0](item.record.value.patch),item.record.value.modules[1])
+		t.Equal(paths[1](item.record.value.patch),"hot/"+VersionDir(i)+"/game.lbc")
+	}
+}
 
 @Test
 fun TestGameNames(t: ^testing.Test) {
@@ -29,11 +66,40 @@ fun TestWslDistro(t: ^testing.Test) {
 }
 
 @Test
+fun TestReleaseOrigin(t: ^testing.Test) {
+	for url in ["https://cdn.example.net","https://cdn-1.example:443/game_data/v1","https://localhost:9443/"] {
+		t.Assert(ValidOrigin(url),url)
+	}
+	for url in ["http://cdn.example","https://","https://.cdn","https://:443/game","https://cdn:-1","https://cdn:65536","https://-node.net","https://cdn-.example","https://a.b/../","https://user@host","https://host/other:443","https://host/abc?x=1","https://host#frag","https://host/%20","https://host\\bad"] {
+		t.Assert(!ValidOrigin(url),url)
+	}
+}
+
+@Test
+fun TestApiMapping(t: ^testing.Test) {
+	t.Equal(ApiType("StringName",true),"String")
+	t.Equal(ApiType("StringName",false),"V")
+	t.Equal(ApiType("enum::Control.MouseFilter",true),"I64")
+	t.Equal(ApiType("bitfield::KeyModifierMask",false),"I64")
+	t.Equal(ApiType("Vector3",false),"Vector3")
+	t.Equal(ApiType("Array",false),"V")
+	t.Assert(CanConnect(json.JsonValue.Parse("{}")),"no arguments")
+	for ty in ["bool","Node"] {
+		t.Assert(CanConnect(json.JsonValue.Parse("{\"arguments\":[{\"type\":" + Quote(ty) + "}]}")),ty)
+	}
+	t.Assert(!CanConnect(json.JsonValue.Parse("{\"arguments\":[{\"type\":\"String\"}]}")),"text needs a different bridge")
+	t.Assert(!CanConnect(json.JsonValue.Parse("{\"arguments\":[{\"type\":\"Node\"},{\"type\":\"bool\"}]}")),"never discard arguments")
+}
+
+@Test
 fun TestTargetLayout(t: ^testing.Test) {
 	t.Equal(OutputName("windows"), "windows_x86_64")
 	t.Equal(OutputName("android-arm64"), "android_aarch64")
 	t.Equal(OutputName("web-2d"), "web_2d_wasm32")
 	t.Equal(OutputName("wechat"), "wechat_wasm32")
+	for target in ["web","web-2d","wechat"] {
+		t.Equal(Parse("updates",["demo","-p",target]).platform,target)
+	}
 	t.Equal(DistPath("demo", "wechat"), "bin/dist/demo_wechat_wasm32")
 	t.Equal(DistPath("demo", "windows"), "bin/dist/demo_windows_x86_64")
 	t.Equal(DistPath("demo", "android-arm64"), "bin/dist/demo_android_aarch64")
@@ -44,6 +110,8 @@ fun TestTargetLayout(t: ^testing.Test) {
 
 @Test
 fun TestOptions(t: ^testing.Test) {
+	t.Assert(Parse("device", ["demo","-p","wechat","--fresh"]).fresh,"fresh WeChat import")
+	t.Assert(!Parse("device", ["demo","-p","wechat"]).fresh,"regular export keeps settings")
 	let opts = Parse("test", ["demo", "--skip-build", "--repeat", "2"])
 	t.Equal(opts.platform, "windows")
 	t.Equal(Parse("check", ["--starter","-p","web"]).platform, "web")

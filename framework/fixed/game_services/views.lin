@@ -1,0 +1,129 @@
+//! Panels and scene roots are registered by the game, never by a platform backend.
+@file:NoGC
+@file:Unsafe
+import godot
+
+fun View(key: godot.V) -> godot.V {
+    let id = Store("panels").Call("get",key)
+    if id.Type() == 2 { return godot.Obj(id.Integer()) }
+    godot.V{}
+}
+
+pub fun RegisterUI(name: String,node: godot.Node) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let key = godot.Str(name)
+    let target = godot.Obj(node.id)
+    if !SafeName(key) || !node.IsValid() || !target.Call("is_class",godot.Str("CanvasItem")).Boolean() { return false }
+    let panels = Store("panels")
+    if panels.Size() >= 64 || View(key).Valid() || !Put(panels,key,godot.Int(node.id)) { return false }
+    _ = target.Call("set_visible",godot.Flag(false))
+    true
+}
+
+pub fun TopUI() -> godot.V {
+    let stack = Sequence("panels_open")
+    for stack.Size() > 0 {
+        let top = stack.Call("back")
+        if View(top).Valid() { return top }
+        _ = stack.Call("pop_back")
+    }
+    godot.V{}
+}
+
+fun ChangeUI(key: godot.V,open: Bool) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let next = View(key)
+    if !next.Valid() { return false }
+    let stack = Sequence("panels_open")
+    let top = TopUI()
+    if open && Same(top,key) { return true }
+    if !open && !stack.Call("has",key).Boolean() { return false }
+    if open && top.Valid() { _ = View(top).Call("set_visible",godot.Flag(false)) }
+    _ = stack.Call("erase",key)
+    if open { _ = stack.Call("push_back",key) }
+    _ = next.Call("set_visible",godot.Flag(open))
+    if !open && Same(top,key) {
+        let old = TopUI()
+        if old.Valid() { _ = View(old).Call("set_visible",godot.Flag(true)) }
+    }
+    Publish(godot.Str(if open { "ui_open" } else { "ui_close" }),key)
+    true
+}
+
+pub fun UnregisterUI(name: String) -> Bool {
+    let key = godot.Str(name)
+    _ = ChangeUI(key,false)
+    Store("panels").Call("erase",key).Boolean()
+}
+
+// Allowed transitions are pairs. An empty guard accepts any payload.
+pub fun AllowFlow(from: String,to: String,guard: String) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let start = godot.Str(from)
+    let end = godot.Str(to)
+    if (from != "" && !SafeName(start)) || !SafeName(end) || from == to { return false }
+    let edges = Store("flows")
+    if edges.Size() >= 128 { return false }
+    Put(edges,Join(Join(start,godot.Str("/")),end),godot.Str(guard))
+}
+pub fun Flow() -> godot.V { RootData().Call("get",godot.Str("flow"),godot.Str("")) }
+
+fun Transition(next: godot.V,payload: godot.V) -> Bool {
+    if !SafeName(next) { return false }
+    let current = Flow()
+    let edge = Join(Join(current,godot.Str("/")),next)
+    let guard = Store("flows").Call("get",edge)
+    if !guard.Valid() || (!guard.Is("") && !Same(guard,payload)) { return false }
+    if !Set(RootData(),"flow",next) { return false }
+    if !current.Is("") { Publish(godot.Str("flow_exit"),current) }
+    Publish(godot.Str("flow_enter"),next)
+    Publish(next,payload)
+    true
+}
+
+pub fun RegisterScene(key: String,path: String,parent: godot.Node) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if !parent.IsValid() || !SafeName(godot.Str(key)) { return false }
+    let dir = godot.Str(path)
+    if !dir.Call("begins_with",godot.Str("res://")).Boolean() || !dir.Call("ends_with",godot.Str(".tscn")).Boolean() || dir.Call("contains",godot.Str("..")).Boolean() || !Exists(dir) { return false }
+    let scenes = Store("scenes")
+    if scenes.Get(key).Valid() || scenes.Size() >= 64 { return false }
+    let entry = Dict()
+    Set(entry,"path",dir) && Set(entry,"parent",godot.Int(parent.id)) && Set(scenes,key,entry)
+}
+
+pub fun Scene() -> godot.Node {
+    let id = RootData().Get("scene_id").Integer()
+    let scene = godot.Node{id:id}
+    if scene.IsValid() { return scene }
+    godot.Node{}
+}
+
+fun ActivateScene(name: godot.V) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let root = RootData()
+    let old = Scene()
+    if old.id != 0 && Same(root.Get("scene"),name) { return true }
+    let item = Store("scenes").Call("get",name)
+    if item.Type() != 27 { return false }
+    let parent = godot.Node{id:item.Get("parent").Integer()}
+    if !parent.IsValid() || parent.id == old.id || (old.id != 0 && godot.Obj(old.id).Call("is_ancestor_of",godot.Obj(parent.id)).Boolean()) { return false }
+    let packed = godot.Singleton("ResourceLoader").Call("load",item.Get("path"),godot.Str("PackedScene"))
+    if !packed.Valid() { return false }
+    let child = godot.Node{id:packed.Call("instantiate").Id()}
+    if child.id == 0 { return false }
+    if !parent.AddChild(child) {
+        _ = child.FreeDetached()
+        return false
+    }
+    _ = Set(root,"scene_id",godot.Int(child.id))
+    _ = Set(root,"scene",name)
+    if old.id != 0 { _ = old.QueueFree() }
+    Publish(godot.Str("scene"),name)
+    true
+}

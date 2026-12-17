@@ -1,0 +1,275 @@
+//! Every data file and bytecode blob is admitted through the signed catalog.
+@file:NoGC
+@file:Unsafe
+import godot
+
+struct Catalog {
+    identity: godot.Retained = godot.Retained{}
+    key: godot.Retained = godot.Retained{}
+    builtIn: godot.Retained = godot.Retained{}
+    mounted: godot.Retained = godot.Retained{}
+    directory: godot.Retained = godot.Retained{}
+    profile: I64 = 0
+    generation: I64 = 0
+}
+
+pub fun Join(a: godot.V,b: godot.V) -> godot.V {
+    if a.Type() != 4 || b.Type() != 4 { return godot.V{} }
+    a.Call("insert",a.Call("length"),b)
+}
+
+pub fun Json(value: godot.V) -> godot.V { godot.Static("JSON","stringify",value) }
+pub fun Parse(text: godot.V) -> godot.V {
+    if text.Type() != 4 { return godot.V{} }
+    let decoder = godot.NewObject("JSON")
+    let status = decoder.Call("parse",text)
+    if status.Type() != 2 || status.Integer() != 0 { return godot.V{} }
+    decoder.Call("get_data")
+}
+pub fun Decimal(n: I64) -> godot.V { Json(godot.Int(n)) }
+
+pub fun Same(a: godot.V,b: godot.V) -> Bool {
+    if a.Type() != 4 || b.Type() != 4 { return false }
+    let cmp = a.Call("casecmp_to",b)
+    cmp.Type() == 2 && cmp.Integer() == 0 && a.Call("length").Integer() == b.Call("length").Integer()
+}
+
+pub fun IntRange(v: godot.V,min: I64,max: I64) -> Bool {
+    if v.Type() != 3 && v.Type() != 2 { return false }
+    let n = v.Number()
+    n >= min as F64 && n <= max as F64 && n == (n as I64) as F64
+}
+
+pub fun Exists(path: godot.V) -> Bool {
+    if path.Type() != 4 { return false }
+    if MobilePath(path) { return MobileFile(1,path.slot,0,0) == 1 }
+    godot.Static("FileAccess","file_exists",path).Boolean()
+}
+
+pub fun ReadBytes(path: godot.V,limit: I64) -> godot.V {
+    if limit <= 0 || path.Type() != 4 { return godot.V{} }
+    if MobilePath(path) {
+        if limit > 16777216 { return godot.V{} }
+        return godot.V{slot:MobileFile(2,path.slot,0,limit as I32)}
+    }
+    if !Exists(path) { return godot.V{} }
+    let file = godot.Static("FileAccess","open",path,godot.Int(1))
+    if !file.Valid() { return godot.V{} }
+    let n = file.Call("get_length").Integer()
+    if n <= 0 || n > limit { _ = file.Call("close"); return godot.V{} }
+    let bytes = file.Call("get_buffer",godot.Int(n))
+    _ = file.Call("close")
+    if bytes.Type() == 29 && bytes.Size() == n { return bytes }
+    godot.V{}
+}
+
+pub fun Sha256(data: godot.V) -> godot.V {
+    if data.Type() != 29 { return godot.V{} }
+    let hash = godot.NewObject("HashingContext")
+    if !hash.Valid() || hash.Call("start",godot.Int(2)).Integer() != 0 || hash.Call("update",data).Integer() != 0 { return godot.V{} }
+    hash.Call("finish")
+}
+
+pub fun Digest(data: godot.V) -> godot.V { Sha256(data).Call("hex_encode") }
+
+pub fun Identity() -> godot.V { Current().catalog.identity.Read() }
+pub fun Manifest() -> godot.V { Current().catalog.mounted.Read() }
+pub fun Profile() -> I64 { Current().catalog.profile }
+pub fun HasBytecode() -> Bool { Identity().Get("mode").Is("lbc") }
+pub fun Generation() -> I64 { Current().catalog.generation }
+
+pub fun Verify(data: godot.V, proof: godot.V) -> Bool {
+    if data.Type() != 29 || proof.Type() != 29 || proof.Size() != 256 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let key = Current().catalog.key.Read()
+    let hash = Sha256(data)
+    if !key.Valid() || hash.Type() != 29 || hash.Size() != 32 { return false }
+    godot.NewObject("Crypto").Call("verify",godot.Int(2),hash,proof,key).Boolean()
+}
+
+pub fun SafeName(value: godot.V) -> Bool {
+    value.Type() == 4 && value.Call("length").Integer() <= 96 && value.Call("is_valid_ascii_identifier").Boolean()
+}
+
+pub fun Hex(value: godot.V) -> Bool {
+    value.Type() == 4 && value.Call("length").Integer() == 64 && value.Call("is_valid_hex_number",godot.Flag(false)).Boolean()
+}
+
+pub fun Compatible(m: godot.V) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let fixed = Identity()
+    if m.Type() != 27 || fixed.Type() != 27 || !IntRange(m.Get("schema"),2,2) { return false }
+    let fields: Array[String,7] = ["game","target","mode","build","lin","channel","abi"]
+    for key in fields {
+        if !Same(m.Get(key),fixed.Get(key)) { return false }
+    }
+    let profiles = m.Get("profiles")
+    let assets = m.Get("assets")
+    let patches = m.Get("patches")
+    if profiles.Type() != 27 || assets.Type() != 27 || patches.Type() != 27 { return false }
+    if profiles.Size() > 256 || patches.Size() > 255 || assets.Size() > 2048 || profiles.Get("0").Type() != 27 { return false }
+    if !HasBytecode() && patches.Size() != 0 { return false }
+    let keys = profiles.Call("keys")
+    for i in 0..profiles.Size() {
+        let base = godot.Mark()
+        let id = keys.At(i)
+        let p = profiles.Call("get",id)
+        if !VersionKey(id) || p.Type() != 27 || !IntRange(p.Get("patch"),0,2147483647) { return false }
+        let patch = p.Get("patch").Number() as I64
+        if patch > 0 && (id.Is("0") || !HasBytecode() || patches.Call("get",Decimal(patch)).Type() != 27) { return false }
+        let key = p.Get("data")
+        if !key.Call("begins_with",godot.Str("config/")).Boolean() || !assets.Call("has",key).Boolean() { return false }
+        godot.ReleaseTo(base)
+    }
+    ValidEntries(assets,false) && ValidEntries(patches,true) && ValidDependencies(assets)
+}
+
+fun VersionKey(key: godot.V) -> Bool {
+    if key.Type() != 4 || !key.Call("is_valid_int").Boolean() { return false }
+    let n = key.Call("to_int").Integer()
+    n >= 0 && n <= 2147483647 && Same(key,Decimal(n))
+}
+
+fun ValidEntries(records: godot.V, code: Bool) -> Bool {
+    let keys = records.Call("keys")
+    for i in 0..records.Size() {
+        let mark = godot.Mark()
+        let id = keys.At(i)
+        let entry = records.Call("get",id)
+        if entry.Type() != 27 || !Hex(entry.Get("sha256")) { return false }
+        let file = entry.Get("file")
+        if file.Type() != 4 { return false }
+        if code {
+            if !VersionKey(id) || id.Is("0") || !IntRange(entry.Get("functions"),1,65535) || !IntRange(entry.Get("size"),1,1048576) { return false }
+            let expected = Join(Join(godot.Str("hot/v"),id.Call("lpad",godot.Int(4),godot.Str("0"))),godot.Str("/game.lbc"))
+            if !Same(file,expected) { return false }
+        } else {
+            if !ValidAsset(id,file) || !IntRange(entry.Get("size"),1,16777216) { return false }
+        }
+        godot.ReleaseTo(mark)
+    }
+    true
+}
+
+pub fun ValidAsset(id: godot.V,file: godot.V) -> Bool {
+    if id.Type() != 4 || file.Type() != 4 || !Same(id,file.Call("get_basename")) { return false }
+    var buf: Array[U8,256] = Array.Zero()
+    let n = id.Copy(buf.AsPtr(),256)
+    if n < 3 || n > 256 { return false }
+    var start = true
+    for i in 0..n {
+        let ch = buf[i] as I64
+        if ch == 47 && !start { start = true; continue }
+        if (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch == 95 || (!start && ch >= 48 && ch <= 57) { start = false; continue }
+        return false
+    }
+    if start { return false }
+    let ext = file.Call("get_extension")
+    if id.Call("begins_with",godot.Str("config/")).Boolean() || id.Call("begins_with",godot.Str("localization/")).Boolean() { return ext.Is("json") }
+    if id.Call("begins_with",godot.Str("audio/")).Boolean() { return ext.Is("wav") }
+    id.Call("begins_with",godot.Str("textures/")).Boolean() && (ext.Is("png") || ext.Is("jpg") || ext.Is("webp"))
+}
+
+pub fun CheckedManifest(bytes: godot.V,proof: godot.V) -> godot.V {
+    if bytes.Type() != 29 || !IntRange(bytes.Call("size"),1,1048576) || !Verify(bytes,proof) { return godot.V{} }
+    let result = Parse(bytes.Call("get_string_from_utf8"))
+    if Compatible(result) { return result }
+    godot.V{}
+}
+
+pub fun Mount(game: String,target: String,mode: String,fingerprint: godot.V) -> I64 {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let id = Parse(ReadBytes(godot.Str("res://addons/godot_lin/identity.json"),4096).Call("get_string_from_utf8"))
+    if id.Type() != 27 || !SafeName(id.Get("channel")) || !id.Get("game").Is(game) || !id.Get("target").Is(target) || !id.Get("lin").Is(CompilerVersion()) || !id.Get("mode").Is(mode) || !IntRange(id.Get("schema"),2,2) || !Hex(id.Get("build")) { return 1 }
+    if fingerprint.Valid() && !Same(id.Get("build"),fingerprint) { return 2 }
+    let key = godot.NewObject("CryptoKey")
+    let pem = ReadBytes(godot.Str("res://addons/godot_lin/public.txt"),4096).Call("get_string_from_utf8")
+    let loaded = key.Call("load_from_string",pem,godot.Flag(true))
+    if loaded.Type() != 2 || loaded.Integer() != 0 { return 3 }
+    let ctx = Current()
+    ctx.catalog.identity = id.Keep()
+    ctx.catalog.key = key.Keep()
+    let raw = ReadBytes(godot.Str("res://packages/manifest.json"),1048576)
+    let proof = ReadBytes(godot.Str("res://packages/manifest.sig"),256)
+    if !Verify(raw,proof) { return 4 }
+    let catalog = CheckedManifest(raw,proof)
+    if !catalog.Valid() { return 5 }
+    ctx.catalog.builtIn = catalog.Keep()
+    ctx.catalog.mounted = catalog.Keep()
+    ctx.catalog.directory = godot.Str("res://packages/").Keep()
+    ctx.catalog.generation = 1
+    if ctx.catalog.directory.ticket == 0 { return 6 }
+    0
+}
+
+fun Unmount() {
+    let c = Current().catalog
+    _ = c.key.Release()
+    _ = c.identity.Release()
+    _ = c.mounted.Release()
+    _ = c.builtIn.Release()
+    _ = c.directory.Release()
+    Current().catalog = Catalog{}
+}
+
+pub fun VerifiedBlob(entry: godot.V,data: godot.V) -> Bool {
+    if entry.Type() != 27 || data.Type() != 29 || !IntRange(entry.Get("size"),1,16777216) { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let size = entry.Get("size").Number() as I64
+    data.Size() == size && Same(Digest(data),entry.Get("sha256"))
+}
+
+fun Blob(entry: godot.V,code: Bool) -> godot.V {
+    if entry.Type() != 27 { return godot.V{} }
+    let dir = Current().catalog.directory.Read()
+    let file = entry.Get("file")
+    let folder = if code { dir } else { Join(dir,godot.Str("resources/")) }
+    let raw = Join(folder,file)
+    let path = if !code && dir.Is("res://packages/") { Join(raw,godot.Str(".bin")) } else { raw }
+    let data = ReadBytes(path,entry.Get("size").Number() as I64)
+    if VerifiedBlob(entry,data) { return data }
+    godot.V{}
+}
+
+pub fun ProfileData(id: I64) -> godot.V {
+    let profile = Manifest().Get("profiles").Call("get",Decimal(id))
+    if profile.Type() != 27 { return godot.V{} }
+    return Config(profile.Get("data"))
+}
+
+pub fun Config(key: godot.V) -> godot.V {
+    if key.Type() != 4 || !key.Call("begins_with",godot.Str("config/")).Boolean() { return godot.V{} }
+    let bytes = Asset(key)
+    if bytes.Type() != 29 || bytes.Size() > 262144 { return godot.V{} }
+    Parse(bytes.Call("get_string_from_utf8"))
+}
+
+pub struct Candidate {
+    pub version: I64 = -1
+    pub patch: I64 = 0
+    pub functions: I64 = 0
+    pub data: godot.V = godot.V{}
+    pub code: godot.V = godot.V{}
+}
+
+pub fun Prepare(id: I64) -> Candidate {
+    if id < 0 || id > 2147483647 { return Candidate{} }
+    let manifest = Manifest()
+    let profile = manifest.Get("profiles").Call("get",Decimal(id))
+    if profile.Type() != 27 { return Candidate{} }
+    let data = Config(profile.Get("data"))
+    if data.Type() != 27 { return Candidate{} }
+    let patch = profile.Get("patch").Number() as I64
+    if patch == 0 { return Candidate{ version:id; data:data } }
+    if !HasBytecode() { return Candidate{} }
+    let entry = manifest.Get("patches").Call("get",Decimal(patch))
+    let payload = Blob(entry,true)
+    if payload.Type() != 29 { return Candidate{} }
+    Candidate{ version:id; data:data; code:payload; patch:patch; functions:entry.Get("functions").Number() as I64 }
+}
+
+pub fun Confirm(profile: Candidate) { Current().catalog.profile = profile.version }

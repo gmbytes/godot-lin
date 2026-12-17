@@ -1,6 +1,15 @@
 import godot
 
 struct Game {
+    best: I64 = 0
+    title: String = ""
+    hint: String = ""
+    record: String = ""
+    version: I64 = 0
+    color: I64 = 0
+    dirty: Bool = true
+    background: godot.Layer = godot.Layer{}
+    aim: godot.Layer = godot.Layer{}
     score: I64 = 0
     streak: I64 = 0
     tick: I64 = 0

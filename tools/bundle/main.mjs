@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
-import {root, spec, inside, digest, exists, json, files, temporary, write} from '../shared/host.mjs'
+import {root, spec, gameOutput, inside, digest, exists, json, files, temporary, write} from '../shared/host.mjs'
 import {writeZip} from '../shared/archive.mjs'
 
 export const platforms = {windows:'windows_x86_64',linux:'linux_x86_64',web:'web_wasm32','web-2d':'web_2d_wasm32',wechat:'wechat_wasm32'}
@@ -18,7 +18,9 @@ export function safeBytes(name,file) {
     return data
 }
 export function ignored(name) {
-    return /(^|\/)(?:\.lin|\.git|\.godot|\.vscode|\.idea)(\/|$)/.test(name) ||
+    const patch = /^framework\/platforms\/(?:native|apple)\/lin_(\d+_\d+_\d+)_(?:elf|apple)\.patch$/.exec(name)
+    if (patch) return patch[1]!==spec.lin.version.replaceAll('.','_')
+    return /\.(?:gd|gdc|gde)(?:\.uid)?$/i.test(name) || /(^|\/)(?:\.lin|\.git|\.godot|\.vscode|\.idea)(\/|$)/.test(name) ||
         /^(?:(?:examples|games)\/[^/]+|framework\/templates\/starter)\/godot\/(?:framework|packages|addons\/godot_lin)(\/|$)/.test(name) ||
         /^plugins\/third-party\/.*\.(?:zip|7z|tar|gz|exe|msi|apk|log)$/i.test(name) ||
         /(^|\/)(?:\.env(?:\..*)?|export_credentials\.cfg|project\.private\.config\.json)$/.test(name)
@@ -36,7 +38,8 @@ export function* sources() {
     for (const folder of ['src','web','tools/bindgen','tests']) {
         const dir = binding+'/'+folder
         for (const [name,file] of files(dir,ignored)) {
-            if ((folder === 'src' && name === 'schema.json') || /\.(?:lin|toml|mjs|js|gd|gdextension|godot|tscn|tres)$/.test(name)) yield [dir+'/'+name,file]
+            if (folder==='tests' && /^project\/(main\.tscn|project\.godot|probe\.gdextension)$/.test(name)) continue
+            if ((folder === 'src' && name === 'schema.json') || /\.(?:lin|toml|mjs|js|gdextension|godot|tscn|tres)$/.test(name)) yield [dir+'/'+name,file]
         }
     }
     const plugin = 'plugins/godot-lin-for-mini-game'
@@ -47,7 +50,7 @@ export function* sources() {
     }
 }
 async function playable(id,folder) {
-    const base = 'bin/games/'+id+'/'+folder
+    const base = gameOutput(id)+'/'+folder
     const identity = json(base+'/identity.json')
     assert(identity.game===id && identity.lin===spec.lin.version, 'Stale package '+base)
     // 微信导入目录允许本机 AppID 和个人设置，归档只能读取干净的固定包。

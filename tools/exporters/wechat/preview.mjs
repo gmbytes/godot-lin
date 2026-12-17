@@ -64,7 +64,9 @@ function updateOpenProject(dest,staged,before,hashes,previous,commit) {
     fs.renameSync(previous,path.join(path.dirname(staged),'old'))
 }
 
-export function sync(id,folder,base = 'bin/dist',verify = verifyGlue,commit = fs.renameSync,legacy = 'bin/devtools/wechat') {
+export function sync(id,folder,{
+    base = 'bin/dist',verify = verifyGlue,commit = fs.renameSync,legacy = 'bin/devtools/wechat',fresh = false
+} = {}) {
     const hashes = verified(id,folder,verify)
     inside(root + '/bin',base)
     const name = id+'_wechat_wasm32'
@@ -79,9 +81,9 @@ export function sync(id,folder,base = 'bin/dist',verify = verifyGlue,commit = fs
         before = fingerprints(dest)
         const old = json(state)
         assert(old.game === id && equal(old.files,generated(before)),'Local files changed outside IDE settings: '+dest)
-        if (equal(generated(before),generated(hashes)) && settings.every(k=>Object.hasOwn(before,k))) return dest
-        settingsDir = dest
-    } else if (!exists(state) && exists(legacy+'/.state/'+id+'.json') && exists(legacy+'/'+id)) {
+        if (!fresh && equal(generated(before),generated(hashes)) && settings.every(k=>Object.hasOwn(before,k))) return dest
+        if (!fresh) settingsDir = dest
+    } else if (!fresh && !exists(state) && exists(legacy+'/.state/'+id+'.json') && exists(legacy+'/'+id)) {
         // 只在首次迁移时读取旧工程设置。旧目录保留给仍在使用它的开发者。
         const old = inside(root+'/bin',legacy+'/.state/'+id+'.json')
         if (json(old).game === id) settingsDir = inside(root+'/bin',legacy+'/'+id)
@@ -91,6 +93,14 @@ export function sync(id,folder,base = 'bin/dist',verify = verifyGlue,commit = fs
     try {
         fs.cpSync(folder+'/packages/fixed',staged,{recursive:true})
         assert.deepEqual(fingerprints(staged),hashes,'Export changed during copy')
+        if (fresh) {
+            // Explicit new-account import. Neither the old IDE configuration nor
+            // a build-time AppID should select another account for the user.
+            const config = json(staged+'/project.config.json')
+            assert.equal(config.compileType,'game')
+            save(staged+'/project.config.json',{...config,appid:'touristappid'})
+            save(staged+'/project.private.config.json',{})
+        }
         if (settingsDir) for (const s of settings) {
             const file = inside(settingsDir,settingsDir+'/'+s)
             if (exists(file)) fs.copyFileSync(file,staged+'/'+s)
@@ -98,7 +108,7 @@ export function sync(id,folder,base = 'bin/dist',verify = verifyGlue,commit = fs
         save(tmp.dir+'/state.json',{game:id,files:generated(hashes)})
         if (before) {
             assert.deepEqual(fingerprints(dest),before,'IDE changed during copy')
-            if (equal(Object.keys(before).sort(),Object.keys(hashes).sort())) {
+            if (!fresh && equal(Object.keys(before).sort(),Object.keys(hashes).sort())) {
                 updateOpenProject(dest,staged,before,hashes,previous,()=>commit(tmp.dir+'/state.json',state))
                 return dest
             }

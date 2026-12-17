@@ -1,0 +1,59 @@
+//! The Node coordinator generates each cumulative patch while this VM stays alive.
+import godot
+import services
+import std.strings
+
+fun FileAt(t: ^Suite,name: String) -> godot.V { godot.Str(t.url+"/"+name) }
+fun Acknowledge(t: ^Suite) {
+    Probe(t,services.WriteChecked(FileAt(t,"done"+I64ToString(t.step)),godot.Str("1").Call("to_utf8_buffer")),"ack")
+    t.step += 1
+}
+fun SameSnapshot(g: ^Game,t: ^Suite) -> Bool {
+    let current = ReadView(g,0)
+    if current.Len() != t.state.Len() { return false }
+    for i in 0..current.Len() { if current[i] != t.state[i] { return false } }
+    true
+}
+
+fun SuiteStep(t: ^Suite,g: ^Game) {
+    let dir = FileAt(t,"feed")
+    if t.step == 0 {
+        Probe(t,services.Profile() == 0 && CurrentPatch() == 0,"baseline")
+        Probe(t,services.Identity().Get("lin").Is(services.CompilerVersion()),"runtime version")
+        Acknowledge(t)
+        return
+    }
+    if !t.flag {
+        if !services.Exists(FileAt(t,"step"+I64ToString(t.step))) { return }
+        Probe(t,services.Changed(dir) && services.BeginLocal(dir),"new local decision")
+        t.flag = true
+    }
+    services.TickUpdate()
+    if services.UpdateReady() { _ = ActivateUpdate(g) }
+    if services.Updating() { return }
+    let code = services.UpdateStatus()
+    let version = services.Profile()
+    Trace("LIVE_STEP "+I64ToString(t.step)+" status="+I64ToString(code as I64))
+    Probe(t,t.node == services.Host().id,"same host")
+    if t.step == 1 { Probe(t,code == 1 && version == 1 && CurrentPatch() == 1,"patch after startup") }
+    if t.step == 2 {
+        Probe(t,code == 1 && version == 2 && CurrentPatch() == 2,"cumulative patch")
+        let spec = services.Parse(services.ReadBytes(FileAt(t,"probe.json"),4096).Call("get_string_from_utf8"))
+        if spec.Size() > 0 {
+            let view = ReadView(g,spec.Get("view").Number() as I64)
+            let at = spec.Get("index").Number() as I64
+            Probe(t,at >= 0 && at < view.Len() && view[at] as F64 == spec.Get("expected").Number(),"recompiled rule")
+        }
+        for v in ReadView(g,0) { t.state.Push(v) }
+    }
+    if t.step == 3 || t.step == 4 {
+        Probe(t,code == (if t.step == 3 { 1 } else { services.BAD_PAYLOAD }),"data or corrupt payload")
+        Probe(t,version == 2 && CurrentPatch() == 2 && SameSnapshot(g,t),"unchanged game state")
+        Probe(t,services.ProfileData(2).Get("resource_probe").Number() == 23.0,"data update retained")
+    }
+    if t.step == 5 { Probe(t,code == 1 && version == 0 && CurrentPatch() == 0,"native rollback") }
+    Probe(t,!services.Changed(dir),"unchanged decision skipped")
+    t.flag = false
+    Acknowledge(t)
+    if t.step > 5 { TestDone(t,"LIVE") }
+}

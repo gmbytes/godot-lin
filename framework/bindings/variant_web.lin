@@ -1,0 +1,284 @@
+//! Synchronous imports copy data to and from Godot. No pointers survive the import.
+@file:NoGC
+@file:Unsafe
+@file:When(BuildTarget.ARCH == .Wasm32)
+
+@Extern("gd_top", lib: "env")
+fun StackHeight() -> I32
+@Extern("gd_pop", lib: "env")
+fun StackPop(mark: I32)
+@Extern("gd_type", lib: "env")
+fun StackType(index: I32) -> I32
+@Extern("gd_put", lib: "env")
+fun Put32(kind: I32, data: I32, size: I32) -> I32
+fun StackPut(kind: I32, data: USize, size: I32) -> I32 { Put32(kind,data as I32,size) }
+@Extern("gd_get", lib: "env")
+fun Get32(index: I32, kind: I32, dest: I32, capacity: I32) -> I32
+fun StackGet(index: I32, kind: I32, dest: USize, capacity: I32) -> I32 { Get32(index,kind,dest as I32,capacity) }
+@Extern("gd_callv", lib: "env")
+fun Call32(index: I32, name: I32, length: I32, args: I32, count: I32) -> I32
+fun StackCall(index: I32, name: *U8, length: I32, args: *I32, count: I32) -> I32 {
+    Call32(index,name as I32,length,args as I32,count)
+}
+@Extern("gd_keep", lib: "env")
+fun KeepSlot(index: I32) -> I32
+@Extern("gd_drop", lib: "env")
+fun DropSlot(ticket: I32) -> I32
+@Extern("gd_signal", lib: "env")
+fun HostSignal(id: I32, name: I32, ticket: I32, action: I32) -> I32
+
+pub fun CheckProtocol() -> Bool { CheckValueLayout() && StackHeight() >= 0 }
+
+fun WireSize(typeId: I32) -> I32 {
+    if typeId == 1 { return 1 }
+    if typeId == 2 || typeId == 3 || typeId == 5 || typeId == 6 || typeId == 24 { return 8 }
+    if typeId == 7 || typeId == 8 || (typeId >= 12 && typeId <= 15) || typeId == 20 { return 16 }
+    if typeId == 9 || typeId == 10 { return 12 }
+    if typeId == 11 || typeId == 16 { return 24 }
+    if typeId == 17 { return 36 }
+    if typeId == 18 { return 48 }
+    if typeId == 19 { return 64 }
+    0
+}
+
+fun WebInstance(value: V, name: String) -> Bool {
+    value.Type() == 24 && value.Call("is_class",Str(name)).Boolean()
+}
+
+// Match the native 128 resource handles independently of the Variant stack.
+unsafe var resources: Array[I32,128] = Array.Zero()
+fun ResourceIndex(id: I64) -> I64 {
+    if id <= 0 || id > 2147483647 { return -1 }
+    for i in 0..128 { if resources[i] as I64 == id { return i } }
+    -1
+}
+
+fun WebResource(id: I64) -> V {
+    if ResourceIndex(id) < 0 { return V{} }
+    var ticket = id as I32
+    V{ slot: StackPut(-2,(&ticket) as USize,4) }
+}
+
+fun WebCall(id: I64, ptr: USize, result: USize, owner: String, method: String, returns: I32, param: ...I32) -> Bool {
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    let resource = owner == "PackedScene" || owner == "AudioStream" || owner == "Mesh" || owner == "Texture2D"
+    let obj = if owner == "Input" { Singleton("Input") } else if resource { WebResource(id) } else { Obj(id) }
+    if !WebInstance(obj,owner) || param.Len() > 16 { return false }
+    let args = ptr as *USize
+    var slots: Array[I32,16] = Array.Zero()
+    for i in 0..param.Len() {
+        let t = param[i]
+        let p = args[i]
+        if t == 21 || t == 4 {
+            let a = p as *TextArg
+            slots[i] = StackPut(t,a.raw,a.len)
+        } else if t == 24 { slots[i] = WebResource(*(p as *I32) as I64).slot } else { slots[i] = StackPut(t,p,WireSize(t)) }
+        if slots[i] <= 0 { return false }
+    }
+    var index: I32 = 0
+    pin (method) { index = StackCall(obj.slot,method.AsPtr(),method.Len() as I32,slots.AsPtr(),param.Len() as I32) }
+    if index <= 0 { return false }
+    if returns == 0 { return true }
+    if result == 0 { return false }
+    if returns == 24 {
+        let dest = result as *USize
+        *dest = V{ slot: index }.Id() as USize
+        return true
+    }
+    if returns == 4 {
+        let response = result as *I32
+        response[2] = StackGet(index,4,response[0] as USize,response[1])
+        return response[2] >= 0
+    }
+    let size = WireSize(returns)
+    size > 0 && StackGet(index,returns,result,size) == size
+}
+
+fun InitText(arg: *TextArg, data: *U8, size: I64, kind: I32) -> Bool {
+    if !ValidBytes(data,size) { return false }
+    arg.raw = data as USize
+    arg.len = size as I32
+    true
+}
+
+fun DropText(arg: *TextArg, kind: I32) { arg.raw = 0; arg.len = 0 }
+
+fun ReadText(id: I64, op: I32, data: *U8, size: I64) -> I64 {
+    if !ValidBytes(data,size) { return -1 }
+    var response: Array[I32,3] = [data as I32, size as I32, -1]
+    if !Call(id,op,0,response.AsPtr() as USize) { return -1 }
+    response[2] as I64
+}
+
+fun NodeResult(slot: USize) -> I64 { slot as I64 }
+
+fun ValidNode(id: I64, kind: I32) -> Bool {
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    WebInstance(if WebMode(kind) == 2 { WebResource(id) } else { Obj(id) },WebClass(kind))
+}
+
+fun Lookup(owner: I64, data: *U8, size: I64, kind: I32) -> I64 {
+    if !ValidBytes(data,size) { return 0 }
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    let source = Obj(owner)
+    if !WebInstance(source,"Node") { return 0 }
+    let path = V{ slot: StackPut(22,data as USize,size as I32) }
+    let obj = source.Call("get_node_or_null",path)
+    if WebInstance(obj,WebClass(kind)) { return obj.Id() }
+    0
+}
+
+fun WriteLabel(id: I64, data: *U8, size: I64) -> Bool {
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    let label = Obj(id)
+    WebInstance(label,"Label") && label.Call("set_text",Utf8(data,size)).slot > 0
+}
+
+fun SetFlag(id: I64, key: I32, value: Bool) -> Bool {
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    let obj = Obj(id)
+    if key == 1 { return WebInstance(obj,"CanvasItem") && obj.Call("set_visible",Flag(value)).slot > 0 }
+    key == 2 && WebInstance(obj,"BaseButton") && obj.Call("set_disabled",Flag(value)).slot > 0
+}
+
+fun Move(id: I64, x: I32, y: I32) -> Bool {
+    Node2D{ id:id }.SetPositionV(Vector2.New(x as F32,y as F32))
+}
+
+fun CreateNode(kind: I32) -> I64 {
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    if WebMode(kind) != 1 { return 0 }
+    let cls = WebClass(kind)
+    if !Singleton("ClassDB").Call("can_instantiate",Key(cls)).Boolean() { return 0 }
+    NewObject(cls).Id()
+}
+
+fun ChangeParent(id: I64, child: I64, add: Bool) -> Bool {
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    let a = Obj(id)
+    let b = Obj(child)
+    if !WebInstance(a,"Node") || !WebInstance(b,"Node") { return false }
+    let old = b.Call("get_parent").Id()
+    if add {
+        if old != 0 || a.Call("is_queued_for_deletion").Boolean() || b.Call("is_queued_for_deletion").Boolean() || b.Call("is_ancestor_of",a).Boolean() { return false }
+        _ = a.Call("add_child",b)
+    } else {
+        if old != id { return false }
+        _ = a.Call("remove_child",b)
+    }
+    Obj(child).Valid() && b.Call("get_parent").Id() == (if add { id } else { 0 })
+}
+
+fun DropNode(id: I64) -> Bool {
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    let node = Obj(id)
+    if !WebInstance(node,"Node") || node.Call("get_parent").Id() != 0 || node.Call("is_inside_tree").Boolean() || node.Call("is_queued_for_deletion").Boolean() { return false }
+    _ = node.Call("free")
+    !Obj(id).Valid()
+}
+
+fun LoadResource(kind: I32, data: *U8, size: I64) -> I64 {
+    if WebMode(kind) != 2 || size == 0 || !ValidBytes(data,size) { return 0 }
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    let loader = Singleton("ResourceLoader")
+    let path = Utf8(data,size)
+    if !loader.Call("exists",path).Boolean() { return 0 }
+    let resource = loader.Call("load",path)
+    if !WebInstance(resource,WebClass(kind)) { return 0 }
+    for i in 0..128 {
+        if resources[i] == 0 {
+            resources[i] = KeepSlot(resource.slot)
+            return resources[i] as I64
+        }
+    }
+    0
+}
+
+fun ResourcePtr(id: I64, kind: I32) -> USize {
+    if !ValidNode(id,kind) { return 0 }
+    id as USize
+}
+
+fun ReleaseResource(id: I64, kind: I32) -> Bool {
+    let index = ResourceIndex(id)
+    if index < 0 || WebMode(kind) != 2 || !ValidNode(id,kind) || DropSlot(id as I32) != 1 { return false }
+    resources[index] = 0
+    true
+}
+
+struct WebListener { source: I64 = 0; kind: I32 = 0; command: I32 = 0; ticket: I32 = 0 }
+unsafe var callbacks: Array[WebListener,256] = Array.Zero()
+unsafe var nextTicket: I32 = 0
+
+fun SignalOp(signal: Signal, target: Callable, action: I32) -> Bool {
+    if target.receiver.id != 1 || target.command <= 0 { return false }
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    let source = Obj(signal.source)
+    var name = WebSignal(signal.kind,source)
+    if signal.kind >= 1000 {
+        let text = ExtraSignal(signal.kind,source)
+        if text.Len() == 0 { return false }
+        name = Key(text)
+    }
+    if !name.Valid() { return false }
+    var available = -1
+    for i in 0..callbacks.Len() {
+        let entry = callbacks[i]
+        if entry.source == signal.source && entry.kind == signal.kind && entry.command == target.command {
+            if action == 1 { return false }
+            let ok = HostSignal(signal.source as I32,name.slot,entry.ticket,action) == 1
+            if action == 3 { callbacks[i] = WebListener{} }
+            return ok
+        }
+        if entry.ticket == 0 && available < 0 { available = i }
+    }
+    if action != 1 || nextTicket == 2147483647 { return false }
+    if available < 0 {
+        for i in 0..callbacks.Len() {
+            if !Obj(callbacks[i].source).Valid() {
+                _ = HostSignal(0,0,callbacks[i].ticket,3)
+                callbacks[i] = WebListener{}
+                available = i
+                break
+            }
+        }
+    }
+    if available < 0 { return false }
+    nextTicket += 1
+    if HostSignal(signal.source as I32,name.slot,nextTicket,1) != 1 { return false }
+    callbacks[available] = WebListener{ source:signal.source; kind:signal.kind; command:target.command; ticket:nextTicket }
+    true
+}
+
+pub fun ResetConnections(receiver: Node) {
+    if receiver.id != 1 { return }
+    for i in 0..callbacks.Len() {
+        if callbacks[i].ticket <= 0 { continue }
+        _ = HostSignal(0,0,callbacks[i].ticket,3)
+        callbacks[i] = WebListener{}
+    }
+}
+
+pub fun SignalCommand(ticket: I32) -> I32 {
+    if ticket > 0 {
+        for i in 0..callbacks.Len() { if callbacks[i].ticket == ticket { return callbacks[i].command } }
+    }
+    0
+}
+
+@Extern("gd_command",lib: "env")
+fun PostCommand(command: I32,payload: I32) -> I32
+
+fun SendCommand(id: I64, command: I32, payload: I64) -> Bool {
+    id == 1 && command > 0 && PostCommand(command,payload as I32) == 1
+}

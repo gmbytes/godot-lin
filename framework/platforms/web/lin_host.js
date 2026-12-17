@@ -1,17 +1,295 @@
 // 场景协议由绑定子模块提供。宿主只管理本次游戏的 WASM 实例、快照和服务消息。
 (function (global) {
   "use strict";
+  // Only this boundary knows wx.request and wx.env.USER_DATA_PATH. Decisions,
+  // signature checks, cache policy and transaction recovery stay in Lin.
+  function mobileIO(api, text, getBytes, putBytes) {
+    const maxBytes = 16777216;
+    const jobs = new Map();
+    let serial = 0;
+    function close(id) {
+      const job = jobs.get(id);
+      if (!job) return;
+      jobs.delete(id);
+      if (!job.status) {
+        try { job.task?.abort(); } catch (_) {}
+      }
+    }
+    function begin(url, limit, timeout) {
+      if (!api.request || !url || limit <= 0 || limit > maxBytes || timeout < 1 ||
+          timeout > 60000 || serial === 2147483647) return 0;
+      const id = ++serial;
+      const job = {status:0, task:null, bytes:null};
+      jobs.set(id, job);
+      function finish(status, bytes = null) {
+        if (jobs.get(id) !== job || job.status) return;
+        job.status = status;
+        job.bytes = bytes;
+      }
+      try {
+        job.task = api.request({
+          url, method:"GET", timeout, dataType:"other", responseType:"arraybuffer", enableCache:false,
+          success({statusCode, data}) {
+            if (statusCode !== 200) {
+              finish(Number.isInteger(statusCode) && statusCode >= 100 && statusCode <= 599 ? statusCode : -1);
+            } else if (!(data instanceof ArrayBuffer) || data.byteLength > limit) {
+              finish(-3);
+            } else {
+              finish(200, data);
+            }
+          },
+          fail: () => finish(-1)
+        });
+        job.task?.onHeadersReceived?.(({header}) => {
+          if (jobs.get(id) !== job || job.status || !header) return;
+          for (const name of Object.keys(header)) {
+            if (name.toLowerCase() === "content-length" && Number(header[name]) > limit) {
+              finish(-3);
+              try { job.task.abort(); } catch (_) {}
+              break;
+            }
+          }
+        });
+      } catch (_) { finish(-1); }
+      return id;
+    }
+    function path(slot) {
+      const raw = text(slot);
+      const prefix = "user://lin/";
+      if (!raw.startsWith(prefix) || raw.length > 1024 || !api.env?.USER_DATA_PATH) return "";
+      const rel = raw.slice(prefix.length).replace(/\/$/, "");
+      if (!rel || !rel.split("/").every(part => /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(part))) return "";
+      return api.env.USER_DATA_PATH + "/lin/" + rel;
+    }
+    return {
+      request(op, id, limit, timeout) {
+        if (op === 1) return begin(text(id), limit, timeout);
+        const job = jobs.get(id);
+        if (op === 2) return job ? job.status : -1;
+        if (op === 3 && job?.status === 200) return putBytes(job.bytes);
+        if (op === 4) close(id);
+        return 0;
+      },
+      file(op, slot, other, limit) {
+        const name = path(slot);
+        if (!name) return 0;
+        try {
+          const fs = api.getFileSystemManager();
+          if (op === 1) return fs.statSync(name, false).isFile() ? 1 : 0;
+          if (op === 2) {
+            const info = fs.statSync(name, false);
+            if (!info.isFile() || info.size <= 0 || info.size > limit || limit > maxBytes) return 0;
+            const data = fs.readFileSync(name);
+            return data instanceof ArrayBuffer && data.byteLength === info.size ? putBytes(data) : 0;
+          }
+          if (op === 3) {
+            try { fs.mkdirSync(name, true); }
+            catch (_) { if (!fs.statSync(name, false).isDirectory()) return 0; }
+          } else if (op === 4) fs.unlinkSync(name);
+          else if (op === 5) {
+            const dest = path(other);
+            if (!dest) return 0;
+            fs.renameSync(name, dest);
+          } else if (op === 6) {
+            const bytes = getBytes(other);
+            if (!bytes) return 0;
+            fs.writeFileSync(name, bytes);
+          } else return 0;
+          return 1;
+        } catch (_) { return 0; }
+      },
+      close() { for (const id of jobs.keys()) close(id); }
+    };
+  }
+
+  // Minigames run without IDBFS or the browser's AudioContext.
+  function mobileServices(api, io, visibility) {
+    if (!api) return null;
+    const players = new Map();
+    const key = (slot, backup) => "godot-lin/" + slot + (backup ? ".bak" : "");
+    const service = {
+      io, hidden: false, lifecycle: !!(api.onHide && api.onShow),
+      read(slot, backup) {
+        try {
+          const data = api.getStorageSync(key(slot, backup));
+          return typeof data === "string" ? data : "";
+        } catch (_) { return ""; }
+      },
+      write(slot, value, previous) {
+        try {
+          if (previous) api.setStorageSync(key(slot, true), previous);
+          api.setStorageSync(key(slot, false), value);
+          return service.read(slot, false) === value;
+        } catch (_) { return false; }
+      },
+      play(id, encoded, gain) {
+        if (!api.createInnerAudioContext || !api.env || players.has(id)) return false;
+        const fs = api.getFileSystemManager();
+        const path = api.env.USER_DATA_PATH + "/lin-voice-" + id + ".wav";
+        try {
+          fs.writeFileSync(path, encoded, "base64");
+          const audio = api.createInnerAudioContext();
+          players.set(id, {audio, path, paused:false});
+          audio.onEnded(() => service.stop(id));
+          audio.onError(() => service.stop(id));
+          audio.volume = gain;
+          audio.src = path;
+          audio.play();
+          return true;
+        } catch (_) {
+          if (players.has(id)) service.stop(id);
+          else { try { fs.unlinkSync(path); } catch (_) {} }
+          return false;
+        }
+      },
+      playing(id) { return players.has(id); },
+      volume(id, value) {
+        const p = players.get(id);
+        if (p) p.audio.volume = value;
+      },
+      pause(id, value) {
+        const p = players.get(id);
+        if (!p || p.paused === value) return;
+        p.paused = value;
+        if (value) p.audio.pause();
+        else if (!service.hidden) p.audio.play();
+      },
+      stop(id) {
+        const p = players.get(id);
+        if (!p) return;
+        players.delete(id);
+        try { p.audio.destroy(); } finally {
+          try { api.getFileSystemManager().unlinkSync(p.path); } catch (_) {}
+        }
+      }
+    };
+    // Mini games can suspend requestAnimationFrame immediately. Deliver the
+    // transition here so Lin can pause input, timers and voices before that.
+    function change(hidden) {
+      if (service.hidden === hidden) return;
+      service.hidden = hidden;
+      visibility(hidden);
+    }
+    const hide = () => change(true);
+    const show = () => change(false);
+    if (service.lifecycle) {
+      api.onHide(hide);
+      api.onShow(show);
+    }
+    service.close = () => {
+      if (service.lifecycle) {
+        api.offHide?.(hide);
+        api.offShow?.(show);
+      }
+      io.close();
+      for (const id of players.keys()) service.stop(id);
+    };
+    return service;
+  }
   function createLinHost(importModule, decode) {
     let instance;
     let frame = [];
-    let response = [];
-    const scene = global.createGodotBindingHost(() => instance.exports.memory.buffer, decode);
+    let game;
+    let engine, scratch = 0, reserved = 0;
+    const memory = () => instance.exports.memory.buffer;
+    // Scratch storage lives on the Godot heap. Reacquire the views after any WASM call.
+    function reserve(bytes) {
+      if (!Number.isInteger(bytes) || bytes < 0 || bytes > 16777216) throw Error("Invalid ABI copy length");
+      if (bytes > reserved || !scratch) {
+        if (scratch) engine.free(scratch);
+        reserved = Math.max(bytes,4096);
+        scratch = engine.alloc(reserved);
+        if (!scratch) throw Error("Cannot reserve Godot scratch memory");
+      }
+      return scratch;
+    }
+    const copyIn = (dst,src,n) => new Uint8Array(engine.memory(),dst,n).set(new Uint8Array(memory(),src>>>0,n));
+    function valueText(id) {
+      const size = engine.get(id,4,0,0);
+      if (size < 0 || size > 1048576) return "";
+      const p = reserve(size);
+      if (engine.get(id,4,p,size) !== size) return "";
+      return decode(new Uint8Array(engine.memory(),p,size));
+    }
+    function getBytes(slot) {
+      const size = engine.get(slot,29,0,0);
+      if (size <= 0 || size > 16777216) return null;
+      const p = reserve(size);
+      if (engine.get(slot,29,p,size) !== size) return null;
+      return new Uint8Array(engine.memory(),p,size).slice().buffer;
+    }
+    function putBytes(bytes) {
+      const p = reserve(bytes.byteLength);
+      new Uint8Array(engine.memory(),p,bytes.byteLength).set(new Uint8Array(bytes));
+      return engine.put(29,p,bytes.byteLength);
+    }
+    function valueFromText(text) {
+      if (!text) return 0;
+      let bytes;
+      if (typeof TextEncoder === "function") bytes = new TextEncoder().encode(text);
+      else {
+        const raw = encodeURIComponent(text).replace(/%([0-9A-F]{2})/g, (_,hex) => String.fromCharCode(parseInt(hex,16)));
+        bytes = Uint8Array.from(raw,c => c.charCodeAt(0));
+      }
+      if (bytes.length > 1048576) return 0;
+      const p = reserve(bytes.length);
+      new Uint8Array(engine.memory(),p,bytes.length).set(bytes);
+      return engine.put(4,p,bytes.length);
+    }
     const imports = {env: {
-      ...scene.imports,
-      gd_receive(p, capacity) {
-        if (response.length > capacity) return -1;
-        new Uint8Array(instance.exports.memory.buffer, p, response.length).set(response);
-        return response.length;
+      gd_mobile: () => game.mobile && typeof wx.getStorageSync === "function" ? 1 : 0,
+      gd_request: (op,id,limit,timeout) => game.mobile?.io.request(op,id,limit,timeout) || 0,
+      gd_files: (op,path,other,limit) => game.mobile?.io.file(op,path,other,limit) || 0,
+      gd_storage(op,key,data,old) {
+        if (!game.mobile) return 0;
+        const name = valueText(key);
+        if (!name) return 0;
+        if (op === 3) return game.mobile.write(name,valueText(data),valueText(old)) ? 1 : 0;
+        return valueFromText(game.mobile.read(name,op === 2));
+      },
+      gd_audio(op,id,data,gain) {
+        const voice = game.mobile;
+        if (!voice) return 0;
+        if (op === 1) return voice.play(id,valueText(data),gain) ? 1 : 0;
+        if (op === 2) return voice.playing(id) ? 1 : 0;
+        if (op === 3) voice.stop(id);
+        if (op === 4) voice.volume(id,gain);
+        if (op === 5) voice.pause(id,gain !== 0);
+        return 1;
+      },
+      gd_build(p,n) {
+        if (!/^[0-9a-f]{64}$/.test(game.build) || n < 64) return 0;
+        const target = new Uint8Array(memory(),p>>>0,64);
+        for (let i=0; i<64; i++) target[i] = game.build.charCodeAt(i);
+        return 64;
+      },
+      gd_test: () => game.test ? 1 : 0,
+      gd_log(p,n) { (game.log || global.linLog || console.log)(decode(new Uint8Array(memory(),p>>>0,n))); },
+      gd_top: () => engine.top(),
+      gd_pop: mark => engine.pop(mark),
+      gd_type: index => engine.type(index),
+      gd_keep: index => engine.keep(index),
+      gd_drop: ticket => engine.drop(ticket),
+      gd_signal: (...args) => engine.signal(...args),
+      gd_command(op,param) { instance.exports.lin_command(op,param,0); return 1; },
+      gd_put(kind,p,n) {
+        const dest = reserve(n);
+        copyIn(dest,p,n);
+        return engine.put(kind,dest,n);
+      },
+      gd_get(index,kind,p,n) {
+        const src = reserve(n);
+        const size = engine.get(index,kind,src,n);
+        if (size > 0 && size <= n)
+          new Uint8Array(memory(),p>>>0,size).set(new Uint8Array(engine.memory(),src,size));
+        return size;
+      },
+      gd_callv(index,name,n,slots,count) {
+        if (n <= 0 || n > 256 || count < 0 || count > 16) return 0;
+        const dest = reserve(320);
+        copyIn(dest,name,n);
+        copyIn(dest+256,slots,count*4);
+        return engine.call(index,dest,n,dest+256,count);
       },
       gd_frame(p, n) {
         frame = Array.from(new Int32Array(instance.exports.memory.buffer, p, n));
@@ -19,13 +297,35 @@
     }};
     return importModule(imports).then(result => {
       instance = result.instance || result;
-      return {
-        install: scene.install,
-        reply: scene.reply,
-        receive(bytes) {
-          response = JSON.parse(bytes);
-          try { return instance.exports.lin_receive(); }
-          finally { response = []; }
+      let ready = false;
+      const mobile = () => typeof wx === "undefined" ? null : mobileServices(wx, mobileIO(wx, valueText, getBytes, putBytes), hidden => {
+        if (ready) instance.exports.lin_notify(hidden ? 2015 : 2014,0,0);
+      });
+      game = {
+        mobile: mobile(),
+        attach(exports) {
+          engine = exports;
+          if (typeof engine.call !== "function") throw Error("Missing LinHost Variant ABI");
+        },
+        notify(what,first,second) {
+          // In WeChat the synthetic DOM blur/focus can be absent or delayed.
+          // Use only wx.onHide/onShow there. Browsers keep Godot notifications.
+          if (what >= 2014 && what <= 2017 && game.mobile?.lifecycle) return;
+          if (what === 13 && !game.mobile) game.mobile = mobile();
+          try {
+            instance.exports.lin_notify(what,first,second);
+            if (what === 13) {
+              ready = true;
+              if (game.mobile?.hidden) instance.exports.lin_notify(2015,0,0);
+            }
+          } finally {
+            if (what === 11) {
+              ready = false;
+              game.mobile?.close();
+              game.mobile = null;
+              if (scratch) { engine.free(scratch); scratch = 0; reserved = 0; }
+            }
+          }
         },
         snapshot(kind) {
           frame = [];
@@ -33,10 +333,10 @@
           return JSON.stringify(frame);
         },
         dispatch(op, first = 0, second = 0) {
-          if (op === 0) scene.reset();
-          return scene.run(() => instance.exports.lin_command(op, first, second));
+          return instance.exports.lin_command(op, first, second);
         }
       };
+      return game;
     });
   }
   global.createLinHost = createLinHost;

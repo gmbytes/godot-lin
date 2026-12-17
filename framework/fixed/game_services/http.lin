@@ -1,0 +1,165 @@
+//! Nonblocking, bounded GET queue and WebSocket channels. No worker ever
+//! retains a borrowed Godot Variant. Polling is performed on the game thread.
+@file:NoGC
+@file:Unsafe
+import godot
+
+struct Endpoint {
+    host: godot.V = godot.V{}
+    path: godot.V = godot.V{}
+    port: I64 = 0
+    tls: Bool = false
+}
+
+fun ParseEndpoint(url: godot.V,socket: Bool) -> Endpoint {
+    if url.Type() != 4 { return Endpoint{} }
+    var buf: Array[U8,2048] = Array.Zero()
+    let n = url.Copy(buf.AsPtr(),buf.Len())
+    if n < 6 || n > buf.Len() { return Endpoint{} }
+    let secure = url.Call("begins_with",godot.Str(if socket { "wss://" } else { "https://" })).Boolean()
+    if !secure && !url.Call("begins_with",godot.Str(if socket { "ws://" } else { "http://" })).Boolean() { return Endpoint{} }
+    let base: I64 = (if socket { 5 } else { 7 }) + (if secure { 1 } else { 0 })
+    var slash = n
+    var colon = n
+    for i in base..n {
+        let c = buf[i] as I64
+        if c <= 32 || c >= 127 || c == 92 || c == 35 { return Endpoint{} }
+        if c == 47 && slash == n { slash = i }
+        if slash < n { continue }
+        if c == 58 && colon == n { colon = i; continue }
+        if !(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 45 || c == 46) { return Endpoint{} }
+    }
+    let end = if colon < slash { colon } else { slash }
+    if end <= base || end-base > 253 || buf[base] == 46 || buf[end-1] == 46 { return Endpoint{} }
+    let host = url.Call("substr",godot.Int(base),godot.Int(end-base))
+    if host.Call("contains",godot.Str("..")).Boolean() { return Endpoint{} }
+    if !secure && (!(host.Is("127.0.0.1") || host.Is("localhost")) || !Identity().Get("channel").Is("local")) { return Endpoint{} }
+    var port: I64 = if secure { 443 } else { 80 }
+    if colon < slash {
+        if colon+1 >= slash || slash-colon > 6 { return Endpoint{} }
+        port = 0
+        for i in colon+1..slash {
+            let d = buf[i] as I64 - 48
+            if d < 0 || d > 9 { return Endpoint{} }
+            port = port*10+d
+        }
+        if port < 1 || port > 65535 { return Endpoint{} }
+    }
+    let path = if slash == n { godot.Str("/") } else { url.Call("substr",godot.Int(slash)) }
+    Endpoint{host:host; path:path; port:port; tls:secure}
+}
+
+pub fun AllowedURL(url: godot.V,socket: Bool) -> Bool {
+    let base = godot.Mark()
+    defer { godot.ReleaseTo(base) }
+    ParseEndpoint(url,socket).port > 0
+}
+
+pub struct HttpJob {
+    request: I32 = 0
+    client: godot.Retained = godot.Retained{}
+    buffer: godot.Retained = godot.Retained{}
+    path: godot.Retained = godot.Retained{}
+    deadline: I64 = 0
+    limit: I64 = 0
+    length: I64 = -1
+    active: Bool = false
+    sent: Bool = false
+    header: Bool = false
+    pub status: I32 = 0
+}
+
+pub fun CloseHttp(job: *HttpJob) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if job.request > 0 { _ = MobileRequest(4,job.request,0,0) }
+    if job.client.ticket > 0 { _ = job.client.Read().Call("close") }
+    _ = job.client.Release()
+    _ = job.path.Release()
+    _ = job.buffer.Release()
+    *job = HttpJob{}
+}
+
+pub fun BeginHttp(job: *HttpJob,url: godot.V,limit: I64,timeout: I64) -> Bool {
+    if job.active || limit <= 0 || limit > 16777216 || timeout < 1 || timeout > 60000 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let ep = ParseEndpoint(url,false)
+    if ep.port == 0 { return false }
+    if Mobile() {
+        let request = MobileRequest(1,url.slot,limit as I32,timeout as I32)
+        if request <= 0 { return false }
+        *job = HttpJob{request:request; active:true; limit:limit; deadline:Milliseconds()+timeout}
+        return true
+    }
+    let client = godot.NewObject("HTTPClient")
+    if !client.Valid() { return false }
+    _ = client.Call("set_read_chunk_size",godot.Int(65536))
+    let tls = if ep.tls { godot.Static("TLSOptions","client") } else { godot.Nil() }
+    if ep.tls && !tls.Valid() { return false }
+    let result = client.Call("connect_to_host",ep.host,godot.Int(ep.port),tls)
+    if result.Type() != 2 || result.Integer() != 0 { return false }
+    job.client = client.Keep()
+    job.buffer = godot.NewObject("StreamPeerBuffer").Keep()
+    job.path = ep.path.Keep()
+    if job.client.ticket == 0 || job.buffer.ticket == 0 || job.path.ticket == 0 { CloseHttp(job); return false }
+    job.limit = limit
+    job.deadline = Milliseconds()+timeout
+    job.length = -1
+    job.active = true
+    true
+}
+
+pub fun HttpBytes(job: *HttpJob) -> godot.V {
+    if !job.active { return godot.V{} }
+    if job.request > 0 { return godot.V{slot:MobileRequest(3,job.request,0,0)} }
+    job.buffer.Read().Call("get_data_array")
+}
+
+// 0 pending, 1 complete, -1 transport or status error, -2 timeout, -3 size mismatch.
+pub fun PollHttp(job: *HttpJob) -> I32 {
+    if !job.active { return -1 }
+    let base = godot.Mark()
+    defer { godot.ReleaseTo(base) }
+    if Milliseconds() >= job.deadline { return -2 }
+    if job.request > 0 {
+        let status = MobileRequest(2,job.request,0,0)
+        if status <= 0 { return status }
+        job.status = status
+        return if status == 200 { 1 } else { -1 }
+    }
+    let client = job.client.Read()
+    let buffer = job.buffer.Read()
+    if !client.Valid() || !buffer.Valid() { return -1 }
+    for _ in 0..4 {
+        let polled = client.Call("poll")
+        let status = client.Call("get_status").Integer()
+        if job.sent && !job.header && client.Call("has_response").Boolean() {
+            job.header = true
+            job.status = client.Call("get_response_code").Integer() as I32
+            job.length = client.Call("get_response_body_length").Integer()
+            if job.length > job.limit { return -3 }
+            if job.status != 200 { return -1 }
+        }
+        if job.header && (status == 5 || status == 0) {
+            if job.length >= 0 && buffer.Call("get_size").Integer() != job.length { return -3 }
+            return 1
+        }
+        if polled.Type() != 2 || polled.Integer() != 0 || status == 0 || status == 2 || status == 4 || status >= 8 { return -1 }
+        if status == 5 && !job.sent {
+            let headers = godot.Str("").Call("split",godot.Str("\n"),godot.Flag(false))
+            let requested = client.Call("request",godot.Int(0),job.path.Read(),headers)
+            if requested.Type() != 2 || requested.Integer() != 0 { return -1 }
+            job.sent = true
+            return 0
+        }
+        if status != 7 || !job.header { return 0 }
+        let chunk = client.Call("read_response_body_chunk")
+        if chunk.Type() != 29 { return -1 }
+        if chunk.Size() == 0 { return 0 }
+        if chunk.Size()+buffer.Call("get_size").Integer() > job.limit { return -3 }
+        let rc = buffer.Call("put_data",chunk)
+        if rc.Type() != 2 || rc.Integer() != 0 { return -1 }
+    }
+    0
+}

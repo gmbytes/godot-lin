@@ -1,12 +1,32 @@
 import godot
+import services
 import src.game
 
 struct EnemyView {
     serial: I64
     node: godot.Node2D
+    lease: services.Entity
 }
 
 struct Game {
+    landscape: godot.Layer = godot.Layer{}
+    players: godot.Layer = godot.Layer{}
+    hud: godot.Layer = godot.Layer{}
+    profile: I64 = 0
+    radius: I64 = 61
+    modal: I64 = 0
+    tip: String = ""
+    flash: I64 = 0
+    dirty: Bool = true
+    dragging: I64 = -1
+    demoTick: I64 = 0
+    accent: I64 = 0x59e4e3
+    frameNo: I64 = 0
+    capture: Bool = false
+    audioOk: Bool = false
+    writeOk: Bool = false
+    lastSave: I64 = 0
+    battlePreview: Bool = false
     b: ^game.Battle
     layer: godot.Node
     actors: List[EnemyView]

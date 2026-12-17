@@ -9,12 +9,12 @@ just setup
 just test tower
 ```
 
-`just setup` 包含前两步的安装和校验。构建程序由项目内的 Lin 0.11.1 编译，使用 Godot 的 Crypto 接口签名。Windows 日常开发只需 just 和 Windows 内置的 PowerShell、curl、tar 和 certutil。拉取微信子模块或交叉编译器源码时需要 Git。不会改系统 PATH。首次安装需要访问 GitHub 的官方发布文件。
+`just setup` 包含前两步的安装和校验。构建程序由项目内的 Lin 0.12.0 编译，用 Node.js 24 的内置 Crypto 模块签名，游戏运行时通过 Godot 校验。Windows 开发需要 just、Node.js 24 和 Windows 内置的 PowerShell、curl、tar 和 certutil。拉取微信子模块或交叉编译器源码时需要 Git。不会改系统 PATH。首次安装需要访问 GitHub 的官方发布文件。
 
 | 相对于 `bin/deps/` 的目录 | 内容 |
 |---|---|
 | `godot/` | Godot 4.8 Standard、控制台程序及独立编辑器设置 |
-| `toolchains/` | Lin 0.11.1 SDK。Android 可通过 `LIN_GAME_SDK` 另指定 SDK。 |
+| `toolchains/` | Lin 0.12.0 SDK，安装时校验 SDK 归档、编译器和配套 VSIX 的 SHA-256。Android 可通过 `LIN_GAME_SDK` 另指定 SDK。 |
 | `sources/` | 仅交叉编译用的 Lin 编译器源码，补丁只应用到临时副本 |
 | `templates/` | 校验过的 Godot 导出模板 |
 | `downloads/` | SDK 归档和可选字体原件 |

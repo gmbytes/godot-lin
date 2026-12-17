@@ -5,12 +5,24 @@
       "path": "."
     }
   ],
+  "extensions": {
+    "recommendations": [
+      "lin-lang.lin-lang"
+    ]
+  },
   "settings": {
+    "lin.executablePath": "./bin/tools/lin_editor.exe",
+    "lin.lsp.enable": true,
+    "lin.format.enable": true,
+    "files.associations": {
+      "*.lin": "lin"
+    },
     "files.exclude": {
       "data": true,
       "bin/tools": true,
       "bin/cache": true,
       "bin/games": true,
+      "bin/editor": true,
       "bin/godot-api": true,
       "keys": true,
       "bin/templates": true,
@@ -45,5 +57,121 @@
       "**/data/**": true,
       "**/.godot/**": true
     }
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "生成 Lin 编辑工程",
+        "type": "process",
+        "command": "just",
+        "args": [
+          "editor"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "构建游戏",
+        "type": "process",
+        "command": "just",
+        "args": [
+          "build",
+          "${input:game}"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "group": {
+          "kind": "build",
+          "isDefault": true
+        }
+      },
+      {
+        "label": "验证游戏",
+        "type": "process",
+        "command": "just",
+        "args": [
+          "test",
+          "${input:game}"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": [],
+        "group": {
+          "kind": "test",
+          "isDefault": true
+        }
+      },
+      {
+        "label": "准备调试包",
+        "type": "process",
+        "command": "just",
+        "args": [
+          "debug",
+          "${input:game}"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "检查接口",
+        "type": "process",
+        "command": "just",
+        "args": [
+          "check",
+          "--api"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "新建游戏",
+        "type": "process",
+        "command": "just",
+        "args": [
+          "new",
+          "${input:newGame}"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder}"
+        },
+        "problemMatcher": []
+      }
+    ],
+    "inputs": [
+      {
+        "id": "game",
+        "type": "promptString",
+        "description": "游戏目录名",
+        "default": "tower"
+      },
+      {
+        "id": "newGame",
+        "type": "promptString",
+        "description": "新项目名，小写字母加下划线"
+      }
+    ]
+  },
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "Lin · 调试游戏帧",
+        "type": "godot-lin",
+        "request": "launch",
+        "cwd": "${workspaceFolder}",
+        "stopOnEntry": true,
+        "preLaunchTask": "准备调试包"
+      }
+    ]
   }
 }

@@ -20,6 +20,12 @@ export const write = (file, data) => {
 }
 export const save = (file, data) => write(file, JSON.stringify(data, null, 2) + '\n')
 
+export function gameOutput(id) {
+    const channel=process.env.LIN_RELEASE_CHANNEL || 'local'
+    for(const value of [id,channel]) assert(/^[a-z][a-z_0-9]{0,47}$/.test(value),'Invalid game ID or channel')
+    return 'bin/games/'+id+(channel==='local'?'':'/channels/'+channel)
+}
+
 export function inside(base, file) {
     const target = path.resolve(file)
     const rel = path.relative(path.resolve(base), target)

@@ -3,7 +3,7 @@ import std.hash
 import std.strings
 
 fun Preset(g: Game) -> Bool {
-	g.target == WEB || g.platform == "ios" || g.platform == "macos" || g.output.EndsWith("/preset_probe")
+	g.target == WEB || g.platform == "ios" || g.platform == "macos" || g.purpose == "preset"
 }
 
 fun Stage(g: Game, root: String) -> List[RuleSet] {
@@ -17,28 +17,48 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	let versions = Collect(g, modules)
 	Copy(FIXED + "/lin.toml", work + "/lin.toml")
 	for part in ["game_bootstrap", "game_state"] {
+		if g.suite == "bindings" { continue }
 		let src = g.path + "/fixed/" + part
 		for file in Files(src, []) {
 			if !file.EndsWith(".lin") { continue }
 			let dest = work + "/src" + file.Slice(src.Len(), file.Len())
-			Require(!fs.Exists(dest) && !Has(["_host.lin", "_profiles.lin", "_policy.lin"], Base(file)), "Module conflict: " + file)
+			Require(!fs.Exists(dest) && !Has(["_host.lin", "_profiles.lin", "_policy.lin", "_inspector.lin", "_build.lin", "_session.lin", "_case.lin", "_qa.lin"], Base(file)), "Module conflict: " + file)
 			Copy(file, dest)
 		}
 	}
 	// 将实际编译的依赖纳入固定包摘要，排除工具、测试和子模块元数据。
-	Copy(BINDING + "/lin.toml", work + "/godot/lin.toml")
-	for name in fs.ListWithExt(BINDING + "/src", ".lin") {
-		Copy(BINDING + "/src/" + name, work + "/godot/src/" + name)
-	}
-	for name in ["lin.toml", "services.lin"] {
-		Copy(FIXED + "/lin_services/" + name, work + "/services/" + name)
-	}
+	StageBinding(work,g.target == WEB,RequestedClasses(g),false)
+	StageServices(work)
 	let backend = if g.target == WEB { "web" } else { "native" }
-	Copy(PLATFORMS + "/" + backend + "/entry.lin", work + "/src/_host.lin")
+	let hostTemplate = GAME_HOST + "/"
+	Copy(hostTemplate + backend + ".lin", work + "/src/_host.lin")
+	Copy(hostTemplate + "session.lin",work + "/src/_session.lin")
+	let policy = if Preset(g) { "preset" } else { "bytecode" }
+	Copy(hostTemplate + policy + ".lin", work + "/src/_policy.lin")
+	let mode = if Preset(g) { "preset" } else { "lbc" }
+	var info = "fun GameId() -> String { " + Quote(g.id) + " }\nfun TargetId() -> String { " + Quote(g.target) + " }\nfun RuleMode() -> String { " + Quote(mode) + " }\n"
+	info += "fun UpdateOrigin() -> String { " + Quote(g.updateOrigin) + " }\n"
+	if g.purpose == "debug" {
+		Require(g.target == WINDOWS && g.suite == "","The inspector is only available in a local debug build")
+		Copy("tools/editor/inspector.lin",work + "/src/_inspector.lin")
+	} else {
+		info += "fun EditorStopped() -> Bool { false }\nfun EditorBreak(g: ^Game) -> Bool { false }\n"
+	}
+	if g.suite != "" {
+		Require(Has(["services","live","updates","bindings"],g.suite), "Unknown Lin test suite")
+		if g.suite == "bindings" {
+			for probe in ["common","scenes"] { Copy(BINDING + "/tests/probe/src/" + probe + ".lin",work + "/src/_probe_" + probe + ".lin") }
+		}
+		Copy("tests/runtime/common.lin",work + "/src/_qa.lin")
+		Copy("tests/runtime/" + g.suite + ".lin",work + "/src/_case.lin")
+		info += "fun SuiteBuild() -> Bool { true }\n"
+	} else {
+		info += "fun SuiteBuild() -> Bool { false }\nfun RunSuite(g: ^Game) {}\n"
+	}
+	Write(work + "/src/_build.lin",info + "fun DeviceTest() -> Bool { " + (g.purpose == "device").ToString() + " }\n")
 	if g.target != WEB {
 		Copy(FIXED + "/game_rules_base/lin.toml", work + "/rules/lin.toml")
-		let policy = if Preset(g) { "preset" } else { "bytecode" }
-		Copy(PLATFORMS + "/policies/" + policy + ".lin", work + "/src/_policy.lin")
+
 		if g.platform == "ios" || g.platform == "macos" {
 			let entry = work + "/src/_host.lin"
 			let symbol = "@Export(\"lin_godot_init\")"
@@ -57,13 +77,13 @@ fun EditorSkip(folder: String) -> List[String] {
 }
 
 fun WebHost() -> String {
-	Read(BINDING + "/web/bridge.js") + "\n" + Read(PLATFORMS + "/web/lin_host.js")
+	Read(PLATFORMS + "/web/lin_host.js")
 }
 
 fun FixedDigest(g: Game, work: String) -> String {
 	let state = StringBuilder.New()
 	state.Append("lin-" + Version() + "\0")
-	for name in ["src/schema.json","web/scene.gd","web/bridge.js"] {
+	for name in ["src/schema.json"] {
 		state.Append(name + "\0" + Digest(BINDING + "/" + name))
 	}
 	if g.target == WEB { state.Append(Digest(PLATFORMS + "/web/lin_host.js")) }
@@ -121,6 +141,9 @@ fun Compile(g: Game) {
 		args.Push("-o")
 		args.Push("../" + Base(binary))
 		Run(Absolute(compiler), args, work, "")
+		if binary.EndsWith(".so") {
+			Run("node", ["tools/shared/elf.mjs", binary, g.target], "", "")
+		}
 	}
 	if !Preset(g) {
 		records = CompilePatches(g, work, compiler, versions, g.packages)
@@ -135,17 +158,7 @@ fun Materialize(g: Game, editor: Bool) -> String {
 		Clean(project)
 		Tree(g.editor, project, EditorSkip(g.editor))
 	}
-	let framework = Generated(project, "framework")
-	for layer in ["game_bootstrap", "game_resources", "game_state", "game_services"] {
-		let src = FIXED + "/" + layer
-		for file in Files(src, []) {
-			if !file.EndsWith(".lin") {
-				Copy(file, framework + "/" + layer + file.Slice(src.Len(), file.Len()))
-			}
-		}
-	}
-	Copy(BINDING + "/src/schema.json", framework + "/godot_binding/schema.json")
-	Copy(BINDING + "/web/scene.gd", framework + "/godot_binding/scene.gd")
+	_ = Generated(project, "framework")
 	let addon = Generated(project, "addons/godot_lin")
 	let packages = Generated(project, "packages")
 	for file in ["public.txt", "identity.json"] {
@@ -158,7 +171,18 @@ fun Materialize(g: Game, editor: Bool) -> String {
 	for file in Files(g.packages + "/resources", []) {
 		Copy(file, packages + file.Slice(g.packages.Len(), file.Len()) + ".bin")
 	}
-	if g.target == WEB { return project }
+	if g.target == WEB {
+		// The editor needs to know LinHost while importing scenes. The web engine
+		// supplies it statically. Keep the editor DLL out of res:// export inputs.
+		let host = LoadGame(g.id, g.path, g.output, g.keys, "windows")
+		if !fs.Exists(Binary(host)) { Compile(host) }
+		let temp = project + "/.godot/lin_import"
+		Copy(Binary(host), temp + "/game.dll")
+		let cfg = Read(PLATFORMS + "/native/game.gdextension").Replace("res://addons/godot_lin/bin/", "res://.godot/lin_import/")
+		Write(temp + "/game.gdextension",cfg)
+		Write(project + "/.godot/extension_list.cfg", "res://.godot/lin_import/game.gdextension\n")
+		return project
+	}
 	let binary = Binary(g)
 	Copy(binary, addon + "/bin/" + Base(binary))
 	var ext = Read(PLATFORMS + "/native/game.gdextension")
@@ -223,4 +247,39 @@ fun Smoke(g: Game, repeat: I64) {
 	}
 	Require(Digest(dll) == original, "Fixed binary changed")
 	Write(g.root + "/native_test.log", logs.Build())
+}
+
+fun StageServices(work: String) {
+	Write(work + "/services/_version.lin", "@file:NoGC\npub fun CompilerVersion() -> String { " + Quote(Version()) + " }\n")
+	for layer in ["game_bootstrap", "game_state", "game_resources", "game_services"] {
+		for file in fs.ListWithExt(FIXED + "/" + layer, ".lin") {
+			Require(!fs.Exists(work + "/services/" + file),"Duplicate service source: " + file)
+			Copy(FIXED + "/" + layer + "/" + file, work + "/services/" + file)
+		}
+	}
+	for name in ["lin.toml", "services.lin"] {
+		Copy(FIXED + "/lin_services/" + name, work + "/services/" + name)
+	}
+}
+
+fun StageBinding(work: String, web: Bool, classes: List[String], all: Bool) {
+	Copy(BINDING + "/lin.toml", work + "/godot/lin.toml")
+	for name in fs.ListWithExt(BINDING + "/src", ".lin") {
+		Copy(BINDING + "/src/" + name, work + "/godot/src/" + name)
+	}
+	if web { WebRoutes(work + "/godot/src/web.lin") }
+	// The upstream binding is pinned. Fail explicitly if its extension registration ABI changes.
+	let native = work + "/godot/src/native.lin"
+	var glue = Read(native)
+	for point in ["NewName(&parentName, ffi.CStr(\"Node\"))", "let addClass = F_classdb_register_extension_class6()", "ClearConnections(0)"] {
+		Require(glue.Split(point).Len() == 2, "Check the Godot binding lifecycle hooks")
+	}
+	glue = glue.Replace("NewName(&parentName, ffi.CStr(\"Node\"))", "NewName(&parentName, ffi.CStr(\"Node2D\"))")
+	glue = glue.Replace("let addClass =", "InstallLifecycle(&info)\n    let addClass =")
+	glue = glue.Replace("ClearConnections(0)", "RemoveLifecycle()\n        ClearConnections(0)")
+	Write(native, glue)
+	for file in fs.ListWithExt("framework/bindings", ".lin") {
+		Copy("framework/bindings/" + file, work + "/godot/src/" + file)
+	}
+	ApiClasses(work + "/godot/src",classes,all)
 }

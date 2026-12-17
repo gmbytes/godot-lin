@@ -1,0 +1,132 @@
+//! Platform-neutral lifecycle and input normalization. A game decides what each action means.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub struct Input {
+    pub kind: I32 = 0
+    pub x: I64 = 0
+    pub y: I64 = 0
+    pub key: I64 = 0
+    pub pressed: Bool = false
+}
+
+pub fun ReadInput(id: I64) -> Input {
+    if id == 0 || Current().paused { return Input{} }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let event = godot.Obj(id)
+    if !event.Valid() { return Input{} }
+    let down = event.Call("is_pressed").Boolean()
+    if event.Call("is_class",godot.Str("InputEventKey")).Boolean() {
+        if event.Call("is_echo").Boolean() { return Input{} }
+        return Input{ kind:2; key:event.Call("get_keycode").Integer(); pressed:down }
+    }
+    let touch = event.Call("is_class",godot.Str("InputEventScreenTouch")).Boolean()
+    if !touch && !event.Call("is_class",godot.Str("InputEventMouseButton")).Boolean() { return Input{} }
+    if touch {
+        // WeChat and browsers can start at any non-negative identifier.
+        let id = event.Call("get_index").Integer()
+        if id < 0 { return Input{} }
+        if down {
+            if Current().pointer >= 0 { return Input{} }
+            Current().pointer = id
+        } else {
+            if Current().pointer != id { return Input{} }
+            Current().pointer = -1
+        }
+    }
+    // Godot can also send an emulated mouse event for a real touch.
+    if !touch && event.Call("get_device").Integer() == -1 { return Input{} }
+    let point = event.Call("get_position").Position()
+    let button = if touch { 1 } else { event.Call("get_button_index").Integer() }
+    if touch && down { Current().touches += 1 }
+    Input{ kind:1; x:point.x as I64; y:point.y as I64; key:button; pressed:down }
+}
+
+pub fun HasArg(name: String) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    godot.Singleton("OS").Call("get_cmdline_user_args").Call("has",godot.Str(name)).Boolean()
+}
+
+pub fun Boot(test: Bool) -> Bool {
+    let ctx = Current()
+    if ctx.token == 0 { return false }
+    ctx.exitCode = -1
+    ctx.testing = test || HasArg("--smoke") || Exists(godot.Str("res://tests/auto.txt"))
+    ctx.paused = false
+    ctx.pointer = -1
+    ctx.ticks = 0
+    ctx.drawn = false
+    Host().SetPhysicsProcess(true) && Host().SetProcessInput(true)
+}
+
+pub fun IsTesting() -> Bool { Current().testing }
+pub fun IsPaused() -> Bool { Current().paused }
+pub fun Ticks() -> I64 { Current().ticks }
+pub fun Resumes() -> I64 { Current().resumes }
+pub fun Touches() -> I64 { Current().touches }
+pub fun FirstDraw() -> Bool {
+    if Current().drawn { return false }
+    Current().drawn = true
+    true
+}
+
+pub fun Advance() -> Bool {
+    if IsPaused() { return false }
+    Current().ticks += 1
+    true
+}
+
+// Android may destroy the Vulkan swapchain before the render thread is
+// quiescent. Stop presenting while hidden. Preserve a game's manual render mode.
+fun SurfacePause(hidden: Bool) {
+    let ctx = Current()
+    if !hidden && !ctx.restoreRendering { return }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if hidden && !godot.Singleton("OS").Call("has_feature",godot.Str("android")).Boolean() { return }
+    let server = godot.Singleton("RenderingServer")
+    if hidden {
+        if !server.Call("is_render_loop_enabled").Boolean() { return }
+        _ = server.Call("set_render_loop_enabled",godot.Flag(false))
+        ctx.restoreRendering = true
+    } else {
+        _ = server.Call("set_render_loop_enabled",godot.Flag(true))
+        ctx.restoreRendering = false
+    }
+}
+
+pub fun Suspend(paused: Bool) -> Bool {
+    if Current().paused == paused { return false }
+    Current().pointer = -1
+    Current().paused = paused
+    SurfacePause(paused)
+    PauseAudio(paused)
+    if !paused { Current().resumes += 1 }
+    true
+}
+
+pub fun Milliseconds() -> I64 {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    godot.Singleton("Time").Call("get_ticks_msec").Integer()
+}
+
+// A long synchronous replay can be followed by several physics ticks before
+// the audio thread mixes a single frame. Let the 360 ms clip drain on its clock.
+pub fun EndTest(code: I64) {
+    Current().exitCode = code
+    Current().earliestExit = Milliseconds() + 450
+}
+pub fun FinishTest() {
+    let ctx = Current()
+    if ctx.exitCode >= 0 && Milliseconds() >= ctx.earliestExit { Quit(ctx.exitCode) }
+}
+
+pub fun Quit(code: I64) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    _ = godot.Obj(Host().id).Call("get_tree").Call("quit",godot.Int(code))
+}

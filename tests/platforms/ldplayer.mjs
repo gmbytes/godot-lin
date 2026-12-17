@@ -44,7 +44,7 @@ async function install(name,smoke) {
 }
 let since, pid
 function logs() {
-    const lines = device('logcat','-d','-t','1600','-s','godot:I').split('\n').filter(s=>s.slice(0,18)>=since && /\bgodot\s*:/.test(s))
+    const lines = device('logcat','-d',...(pid ? ['--pid='+pid] : []),'-t','1600','-s','godot:I').split('\n').filter(s=>s.slice(0,18)>=since && /\bgodot\s*:/.test(s))
     pid ||= lines.findLast(s=>/LIN_GAME_READY|_INIT_FAILED/.test(s))?.split(/\s+/)[2]
     return lines.filter(s=>!pid || s.split(/\s+/)[2]===pid).join('\n')
 }
@@ -103,8 +103,18 @@ async function play() {
             await delay(240)
         }
     }
-    const text = logs()
-    write(out+'/play.log',text+'\n')
+    const transcript = await wait(()=>{
+        const data = logs()
+        write(out+'/play.log',data+'\n')
+        const start = data.indexOf('LIN_GAME_DRAWN')
+        if (start<0) return false
+        const actions = data.slice(start)
+        return (recipe.expect.every(item=>actions.includes(item)) || /ERROR:|success=false/.test(actions)) && data
+    },'Missing touch acknowledgement, inspect '+out+'/play.log',10)
+    // Initial profile selection occurs before input. Check the actions and
+    // the strictly increasing hot-switch timeline only after the first frame.
+    assert(transcript.includes('LIN_GAME_DRAWN'), 'Lost first-frame log')
+    const text = transcript.slice(transcript.indexOf('LIN_GAME_DRAWN'))
     assert(recipe.expect.every(item=>text.includes(item)) && !/ERROR:|success=false/.test(text),text)
     if (recipe.timeline) {
         const ticks = [...text.matchAll(new RegExp(recipe.timeline,'g'))].map(m=>+m[1])
@@ -131,6 +141,13 @@ async function smoke() {
 }
 assert(/^\d+$/.test(index) && /^[a-z][a-z0-9_.]+$/.test(pkg))
 if (ctl('isrunning').toLowerCase()!=='running') ctl('launch')
-await wait(()=>device('getprop','sys.boot_completed')==='1','LDPlayer boot timed out',90)
+await wait(()=>{
+    try { return device('getprop','sys.boot_completed')==='1' }
+    catch (error) {
+        // During a cold boot ldconsole returns before ld.exe can address the instance.
+        if (/not found emulator|device offline/i.test(error.message)) return false
+        throw error
+    }
+},'LDPlayer boot timed out',90)
 if (mode!=='play') await smoke()
 if (mode!=='smoke') await play()

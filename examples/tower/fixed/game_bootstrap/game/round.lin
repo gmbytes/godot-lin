@@ -101,8 +101,8 @@ pub fun Radius(kind: I64, rank: I64) -> I64 {
 }
 
 pub fun Power(kind: I64, rank: I64) -> I64 {
-	let damage = [12, 15, 28]
-	let scaling = [0, 10, 23, 38]
+	let damage: Array[I64,3] = [12, 15, 28]
+	let scaling: Array[I64,4] = [0, 10, 23, 38]
 	rules.Power(damage[kind] * scaling[rank] / 10)
 }
 
@@ -149,8 +149,8 @@ pub fun Sell(b: ^Battle, slot: I64) -> Bool {
 
 // Spread the first investments around bends, then alternate upgrades by rank.
 pub fun Invest(b: ^Battle) -> Bool {
-	let order = [0, 3, 5, 4, 6, 2, 1, 7]
-	let cards = [0, 0, 0, 1, 2, 2, 1, 0]
+	let order: Array[I64,8] = [0, 3, 5, 4, 6, 2, 1, 7]
+	let cards: Array[I64,8] = [0, 0, 0, 1, 2, 2, 1, 0]
 	for rank in 0..3 {
 		for slot in order {
 			if b.guards[slot].rank != rank { continue }

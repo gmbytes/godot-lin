@@ -1,3 +1,4 @@
+import {statement} from "../../tools/release/selection.mjs"
 // Each test runs GameRuntime in a real Godot process. HTTP fixtures bind only to loopback.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -10,9 +11,9 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {engine,json,read,save,write,digest,files,slash,temporary,exists,inside,run} from '../../tools/shared/host.mjs'
 
 const [cmd,id,src,root,keys,compiler] = process.argv.slice(2)
-const base = path.dirname(root), dll = src+'/godot/addons/godot_lin/bin/game.dll'
-const script = path.resolve('tests/runtime/'+cmd+'.gd')
-const params = ['--headless','--path',src+'/godot','--script',script,'--','--service-suite']
+const base = path.dirname(root), project = root+'/project'
+const dll = project+'/addons/godot_lin/bin/game.dll'
+const params = ['--headless','--path',project,'--','--service-suite']
 const tmp = temporary(base)
 const dir = slash(path.relative(process.cwd(),tmp.dir))
 const fixture = dir+'/sources', product = dir+'/out/windows_x86_64'
@@ -24,7 +25,10 @@ async function listen() {
     await once(server,'listening')
 }
 function game(args, log) {
-    const proc = spawn(engine,[...params,...args],{windowsHide:true,timeout:100000})
+    // Spawn the actual test process for interruption. A console wrapper could
+    // leave its child running when the test runner terminates the wrapper.
+    const binary = ['crash','again','fallback'].includes(args.at(-1)) ? engine.replace('_console.exe','.exe') : engine
+    const proc = spawn(binary,[...params,...args],{windowsHide:true,timeout:100000})
     let output = ''
     for (const stream of [proc.stdout,proc.stderr]) stream.on('data',data=>{output+=data})
     const finished = once(proc,'close').then(([status])=>{
@@ -35,7 +39,7 @@ function game(args, log) {
 }
 async function verify(session,marker) {
     const {status,output} = await session.finished
-    assert(status === 0 && output.includes(marker+' PASS') && output.includes('LIN_HANDLES 0') &&
+    assert(status === 0 && output.includes(marker+' PASS') && output.includes('LIN_HANDLES 0') && output.includes('LIN_CONTEXTS 0') &&
         !/ERROR:|WARNING:|CHECK_FAILED/.test(output),output.slice(-2300))
     console.log(output.split('\n').find(line=>line.includes(marker)))
     return output
@@ -47,7 +51,7 @@ function prepare() {
     for (const name of ['game.linmeta','game.dll','identity.json','public.txt','fixed.sha256']) fs.copyFileSync(root+'/'+name,product+'/'+name)
 }
 function patch(version,onlyData=false) {
-    run('bin/tools/workspace.exe',['fixture-patch'],{env:{...process.env,LIN_ARGS:id,LIN_FIXTURE:path.basename(tmp.dir),
+    run('bin/tools/workspace.exe',['fixture-patch'],{env:{...process.env,LIN_ARGS:id,LIN_SUITE:cmd,LIN_FIXTURE:path.basename(tmp.dir),
         LIN_PROFILE:String(version),LIN_ONLY_DATA:onlyData?'1':'0'}})
     const key = json(product+'/feed/current.json').release
     return product+'/feed/updates/'+key
@@ -122,35 +126,78 @@ async function updates() {
     const release = digest(folder+'/manifest.json')
     const prefix = 'updates/'+release+'/'
     const table = new Map([...files(folder)].map(([name,file])=>[prefix+name,fs.readFileSync(file)]))
-    const now = Date.now(), build = json(product+'/identity.json').build
-    function pointer(version,issued) {
-        const msg = ['lin-update-v1',build,release,version,issued].join('|')
+    const now = Date.now(), identity = json(product+'/identity.json')
+    function pointer(version,issued,extra={}) {
+        const p = {schema:2,release,version,issued,expires:issued+3600000,rollout:10000,cohort:'test',min_api:2,...extra}
+        const msg = statement(identity,p)
         const signature = sign('sha256',Buffer.from(msg),read(inside('keys',keys+'/dev_signing_key.pem'))).toString('base64')
-        return {release,version,issued,signature}
+        return {...p,signature}
     }
     const good = pointer(2,now)
-    const variants = {good,invalid:{...good,version:0},old:pointer(1,now-1),rollback:pointer(0,now+1)}
+    const variants = {good,invalid:{...good,version:0},tamper:{...good,rollout:1},
+        excluded:pointer(2,now,{rollout:0}),future:pointer(2,now+7200000),expired:pointer(2,now-7200000),
+        newapi:pointer(2,now,{min_api:99}),old:pointer(1,now-1),rollback:pointer(0,now+1),
+        crash:pointer(1,now+2),fixed:pointer(2,now+3),again:pointer(1,now+4),healed:pointer(2,now+5),repair:pointer(2,now+6),auto:pointer(0,now+7)}
+    let interrupted = 0, transient = 0
+    const repairs = []
     const rollback = []
     server.on('request',(req,res)=>{
         const [,scenario,...parts] = req.url.split('/')
+        if (scenario==='auto') assert.deepEqual(parts.splice(0,4),[identity.game,identity.target,identity.channel,identity.build])
         const name = parts.join('/')
         if (scenario==='rollback') rollback.push(name)
+        if (scenario==='repair') repairs.push(name)
         let data = name==='current.json' ? Buffer.from(JSON.stringify(variants[scenario] || good)) : table.get(name)
         if (!data) return res.writeHead(404).end()
         if (scenario==='signature' && name.endsWith('manifest.sig')) { data = Buffer.from(data); data[0]^=1 }
         if (name.endsWith(asset)) {
             if (scenario==='broken') data = Buffer.alloc(data.length)
-            if (scenario==='interrupted') return res.writeHead(503).end()
+            if (scenario==='interrupted') {interrupted++; return res.writeHead(503).end()}
+            if (scenario==='good' && transient++===0) return res.writeHead(503).end()
         }
         res.writeHead(200,{'Content-Length':data.length}).end(data)
     })
     await listen()
     fs.mkdirSync(dir+'/device')
-    for (const phase of ['first','restart']) await verify(game([url(),tmp.dir+'/device',phase],'download_'+phase+'.log'),'DOWNLOAD_RESULT')
+    const phase = name=>game([url(),tmp.dir+'/device',name],'download_'+name+'.log')
+    for (const step of ['first','restart']) await verify(phase(step),'DOWNLOAD_RESULT')
+    assert.equal(interrupted,3,'bounded retries')
+    assert.equal(transient,2,'transient error recovered')
+    async function interrupt(phaseName) {
+        const marker = dir+'/device/armed'
+        fs.rmSync(marker,{force:true})
+        const crash = phase(phaseName)
+        try {
+            const stop = Date.now()+20000
+            while (!exists(marker)) {
+                assert(crash.proc.exitCode===null && Date.now()<stop,'Test process did not enter health window: '+phaseName)
+                await delay(30)
+            }
+            assert(exists(dir+'/device/updates/pending.json'))
+            if (phaseName==='fallback') assert(exists(dir+'/device/updates/fallback.json'))
+            assert(crash.proc.kill(),'Failed to interrupt test process')
+        } finally {
+            if (crash.proc.exitCode===null && !crash.proc.killed) crash.proc.kill()
+            await crash.finished
+        }
+    }
+    await interrupt('crash')
+    await verify(phase('recover'),'DOWNLOAD_RESULT')
+    await interrupt('again')
+    await interrupt('fallback')
+    await verify(phase('quarantine'),'DOWNLOAD_RESULT')
+    const cached=dir+'/device/updates/releases/'+release+asset
+    write(cached,'{}')
+    await verify(phase('damaged'),'DOWNLOAD_RESULT')
+    assert.deepEqual(fs.readFileSync(cached),table.get(prefix+asset.slice(1)))
+    assert.deepEqual(repairs.sort(),['current.json',prefix+'manifest.json',prefix+'manifest.sig',prefix+asset.slice(1)].sort())
+    await verify(phase('scheduled'),'DOWNLOAD_RESULT')
+    assert(!exists(dir+'/device/updates/pending.json'))
     assert.deepEqual(rollback.sort(),['current.json',prefix+'manifest.json',prefix+'manifest.sig'].sort())
 }
 async function services() {
     server.on('request',(req,res)=>{
+        if (req.url==='/large') return res.writeHead(200,{'Content-Length':16777217}).end('too large')
         if (req.url!=='/fixture') return res.writeHead(404).end()
         res.writeHead(200,{'Content-Length':14,'Content-Type':'text/plain'}).end('lin-local-test')
     })

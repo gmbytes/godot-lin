@@ -1,0 +1,164 @@
+//! Eight independent voices per context. The mixer owns its nodes and closes them with the session.
+@file:NoGC
+@file:Unsafe
+import godot
+
+struct VoiceSlot {
+    node: I64 = 0
+    id: I32 = 0
+    group: I32 = 0
+    gain: F64 = 0.0
+}
+
+struct Mixer {
+    voices: Array[VoiceSlot,8] = Array.Zero()
+    muted: I32 = 0
+}
+
+unsafe var voiceSerial: I32 = 0
+
+fun FindVoice(id: I32) -> I64 {
+    if id > 0 {
+        let ctx = Current()
+        for i in 0..8 { if ctx.audio.voices[i].id == id { return i } }
+    }
+    -1
+}
+
+pub fun Playing(id: I32) -> Bool {
+    let i = FindVoice(id)
+    if i < 0 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let v = Current().audio.voices[i]
+    if v.node == 0 { return MobileVoice(2,id,godot.V{},0.0) }
+    godot.Obj(v.node).Call("is_playing").Boolean()
+}
+
+pub fun StopSound(id: I32) -> Bool {
+    let i = FindVoice(id)
+    if i < 0 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let ctx = Current()
+    let node = ctx.audio.voices[i].node
+    if node == 0 { _ = MobileVoice(3,id,godot.V{},0.0) } else {
+        let player = godot.Obj(node)
+        if player.Valid() { _ = player.Call("stop"); _ = player.Call("queue_free") }
+    }
+    ctx.audio.voices[i] = VoiceSlot{}
+    true
+}
+
+pub fun SetVolume(id: I32, gain: F64) -> Bool {
+    let i = FindVoice(id)
+    if i < 0 || !(gain >= 0.0 && gain <= 1.0) { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let ctx = Current()
+    ctx.audio.voices[i].gain = gain
+    let v = ctx.audio.voices[i]
+    let level = if (ctx.audio.muted & (1 << v.group)) != 0 { 0.0 } else { gain }
+    if v.node == 0 { return MobileVoice(4,id,godot.V{},level) }
+    godot.Obj(v.node).Call("set_volume_linear",godot.Real(level)).slot > 0
+}
+
+pub fun MuteGroup(group: I32,muted: Bool) {
+    if group < 0 || group > 15 { return }
+    let ctx = Current()
+    let flag: I32 = 1 << group
+    if muted { ctx.audio.muted = ctx.audio.muted | flag } else { ctx.audio.muted = ctx.audio.muted & (~flag) }
+    for i in 0..8 {
+        let v = ctx.audio.voices[i]
+        if v.id != 0 && v.group == group { _ = SetVolume(v.id,v.gain) }
+    }
+}
+
+pub fun PauseAudio(paused: Bool) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let ctx = Current()
+    for i in 0..8 {
+        let v = ctx.audio.voices[i]
+        if v.id == 0 { continue }
+        if v.node == 0 { _ = MobileVoice(5,v.id,godot.V{},if paused { 1.0 } else { 0.0 }) } else {
+            _ = godot.Obj(v.node).Call("set_stream_paused",godot.Flag(paused))
+        }
+    }
+}
+
+fun CloseAudio() {
+    for i in 0..8 { _ = StopSound(Current().audio.voices[i].id) }
+}
+
+pub fun PlayWave(data: godot.V,group: I32,gain: F64) -> I32 {
+    if IsPaused() || group < 0 || group > 15 || !(gain >= 0.0 && gain <= 1.0) || data.Type() != 29 || data.Size() < 44 { return 0 }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let ctx = Current()
+    if ctx.token == 0 || voiceSerial == 2147483647 { return 0 }
+    var index = -1
+    for i in 0..8 {
+        let existing = ctx.audio.voices[i].id
+        if existing == 0 || !Playing(existing) { _ = StopSound(existing); index = i; break }
+    }
+    if index < 0 { return 0 }
+    voiceSerial += 1
+    let id = voiceSerial
+    var node: I64 = 0
+    let level = if (ctx.audio.muted & (1 << group)) != 0 { 0.0 } else { gain }
+    if Mobile() {
+        let payload = godot.Singleton("Marshalls").Call("raw_to_base64",data)
+        if !MobileVoice(1,id,payload,level) { return 0 }
+    } else {
+        let stream = godot.Static("AudioStreamWAV","load_from_buffer",data)
+        if stream.Type() != 24 || stream.Id() == 0 { return 0 }
+        let player = godot.NewObject("AudioStreamPlayer")
+        node = player.Id()
+        let child = godot.Node{ id:node }
+        if !Host().AddChild(child) { _ = child.FreeDetached(); return 0 }
+        _ = player.Call("set_stream",stream)
+        _ = player.Call("set_volume_linear",godot.Real(level))
+        _ = player.Call("play")
+        if !player.Call("is_playing").Boolean() { _ = player.Call("queue_free"); return 0 }
+    }
+    ctx.audio.voices[index] = VoiceSlot{ id:id; node:node; group:group; gain:gain }
+    id
+}
+
+fun Put16(data: *U8,index: I64,value: I64) {
+    data[index] = (value & 255) as U8
+    data[index+1] = ((value >> 8) & 255) as U8
+}
+
+// A short, deterministic two-note cue. This is also the audio device check and needs no external asset.
+pub fun Chime() -> I32 {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    var buffer: Array[U8,7982] = Array.Zero()
+    let data = buffer.AsPtr()
+    let riff = "RIFF"
+    let header = "WAVEfmt "
+    let body = "data"
+    for i in 0..4 { data[i] = riff.ByteAt(i); data[36+i] = body.ByteAt(i) }
+    for i in 0..8 { data[i+8] = header.ByteAt(i) }
+    Put16(data,4,7974)
+    Put16(data,16,16)
+    Put16(data,20,1)
+    Put16(data,22,1)
+    Put16(data,24,11025)
+    Put16(data,28,22050)
+    Put16(data,32,2)
+    Put16(data,34,16)
+    Put16(data,40,7938)
+    for i in 0..3969 {
+        let t = if i < 1764 { i } else { i-1764 }
+        let ticks = if i < 1764 { 1764 } else { 2205 }
+        let frequency = if i < 1764 { 659 } else { 880 }
+        let phase = (t*frequency*400/11025)%400
+        let triangle = if phase < 200 { phase-100 } else { 300-phase }
+        let level = if t < 95 { t } else { (ticks-t)*95/(ticks-95) }
+        Put16(data,44+i*2,triangle*level*2)
+    }
+    PlayWave(godot.Bytes(data,buffer.Len()),1,0.65)
+}

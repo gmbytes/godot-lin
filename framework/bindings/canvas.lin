@@ -1,0 +1,140 @@
+//! Retained Godot canvas layers. Commands live on the rendering server until Clear or Close.
+//! Each layer has exactly one owner. A Painter borrows its variants for a single scope.
+@file:NoGC
+@file:When(BuildTarget.HAS_GC)
+@file:Unsafe
+
+pub struct Layer {
+    pub item: Retained = Retained{}
+    pub font: Retained = Retained{}
+    pub mask: Retained = Retained{}
+    pub panel: Retained = Retained{}
+}
+
+pub struct Painter {
+    server: V
+    item: V
+    font: V
+    mask: V
+    panel: V
+}
+
+pub fun Load(path: String) -> V {
+    let loader = Singleton("ResourceLoader")
+    let file = Str(path)
+    if loader.Call("exists",file).Boolean() { return loader.Call("load",file) }
+    V{}
+}
+
+def Layer {
+    pub fun New(owner: Node, order: I64, font: V, mask: V) -> Layer {
+        let mark = Mark()
+        defer { ReleaseTo(mark) }
+        let parent = Obj(owner.id).Call("get_canvas_item")
+        if parent.Type() != 23 || order < -4096 || order > 4096 { return Layer{} }
+        let server = Singleton("RenderingServer")
+        let id = server.Call("canvas_item_create")
+        if id.Type() != 23 { return Layer{} }
+        _ = server.Call("canvas_item_set_parent",id,parent)
+        _ = server.Call("canvas_item_set_z_index",id,Int(order))
+        let result = Layer{ item:id.Keep(); font:font.Keep(); mask:mask.Keep(); panel:NewObject("StyleBoxFlat").Keep() }
+        if result.item.ticket == 0 || result.panel.ticket == 0 || (font.Valid() && result.font.ticket == 0) || (mask.Valid() && result.mask.ticket == 0) {
+            if result.item.ticket == 0 { _ = server.Call("free_rid",id) }
+            result.Close()
+            return Layer{}
+        }
+        result
+    }
+    pub fun Valid(self) -> Bool { self.item.ticket > 0 }
+    pub fun Open(self) -> Painter {
+        let server = Singleton("RenderingServer")
+        let item = self.item.Read()
+        if item.Type() == 23 { _ = server.Call("canvas_item_clear",item) }
+        let texture = self.mask.Read()
+        let mask = if texture.Valid() { texture.Call("get_rid") } else { V{} }
+        Painter{ server:server; item:item; font:self.font.Read(); mask:mask; panel:self.panel.Read() }
+    }
+    pub fun Close(self) {
+        let mark = Mark()
+        defer { ReleaseTo(mark) }
+        let id = self.item.Read()
+        if id.Type() == 23 { _ = Singleton("RenderingServer").Call("free_rid",id) }
+        _ = self.item.Release()
+        _ = self.panel.Release()
+        _ = self.font.Release()
+        _ = self.mask.Release()
+    }
+}
+
+fun Tint(c: I64) -> Color {
+    let a = (c >> 24) & 255
+    Color.New(((c >> 16) & 255) as F32 / (255.0 as F32), ((c >> 8) & 255) as F32 / (255.0 as F32),
+        (c & 255) as F32 / (255.0 as F32), (if a == 0 { 255 } else { a }) as F32 / (255.0 as F32))
+}
+
+pub fun PaintColor(code: I64) -> V {
+    var value = Tint(code)
+    V{ slot: StackPut(20,(&value) as USize,16) }
+}
+
+fun Pt(x: I64, y: I64) -> Vector2 { Vector2.New(x as F32,y as F32) }
+fun PointV(x: I64,y: I64) -> V { XY(x as F64,y as F64) }
+fun Area(x: I64,y: I64,w: I64,h: I64) -> V { Rectangle(x as F64,y as F64,w as F64,h as F64) }
+
+def Painter {
+    pub fun Rect(self,x: I64,y: I64,w: I64,h: I64,code: I64) {
+        let mark = Mark()
+        _ = self.server.Call("canvas_item_add_rect",self.item,Area(x,y,w,h),PaintColor(code))
+        ReleaseTo(mark)
+    }
+
+    pub fun Oval(self,x: I64,y: I64,rx: I64,ry: I64,code: I64) {
+        if rx <= 0 || ry <= 0 { return }
+        let mark = Mark()
+        if self.mask.Valid() {
+            _ = self.server.Call("canvas_item_add_texture_rect",self.item,Area(x-rx,y-ry,rx*2,ry*2),self.mask,Flag(false),PaintColor(code))
+        } else {
+            _ = self.server.Call("canvas_item_add_circle",self.item,PointV(x,y),Real(rx as F64),PaintColor(code),Flag(true))
+        }
+        ReleaseTo(mark)
+    }
+
+    pub fun Dot(self,x: I64,y: I64,r: I64,code: I64) { self.Oval(x,y,r,r,code) }
+
+    pub fun Line(self,x1: I64,y1: I64,x2: I64,y2: I64,width: I64,code: I64) {
+        let mark = Mark()
+        _ = self.server.Call("canvas_item_add_line",self.item,PointV(x1,y1),PointV(x2,y2),PaintColor(code),Real(width as F64),Flag(true))
+        ReleaseTo(mark)
+    }
+
+    pub fun Triangle(self,ax: I64,ay: I64,bx: I64,by: I64,cx: I64,cy: I64,code: I64) {
+        var points: Array[Vector2,3] = [Pt(ax,ay),Pt(bx,by),Pt(cx,cy)]
+        let mark = Mark()
+        var color = Tint(code)
+        let vertices = V{ slot: StackPut(35,points.AsPtr() as USize,24) }
+        let colors = V{ slot: StackPut(37,(&color) as USize,16) }
+        _ = self.server.Call("canvas_item_add_polygon",self.item,vertices,colors)
+        ReleaseTo(mark)
+    }
+
+    pub fun Panel(self,x: I64,y: I64,w: I64,h: I64,radius: I64,code: I64) {
+        let mark = Mark()
+        _ = self.panel.Call("set_bg_color",PaintColor(code))
+        _ = self.panel.Call("set_corner_radius_all",Int(radius))
+        _ = self.panel.Call("draw",self.item,Area(x,y,w,h))
+        ReleaseTo(mark)
+    }
+
+    pub fun Text(self,text: String,x: I64,baseline: I64,width: I64,pts: I64,code: I64) {
+        if !self.font.Valid() { return }
+        let mark = Mark()
+        _ = self.font.Call("draw_string",self.item,PointV(x,baseline),Str(text),Int(1),Real(width as F64),Int(pts),PaintColor(code))
+        ReleaseTo(mark)
+    }
+
+    pub fun Picture(self,texture: V,x: I64,y: I64,width: I64,height: I64,code: I64) {
+        let mark = Mark()
+        _ = self.server.Call("canvas_item_add_texture_rect",self.item,Area(x,y,width,height),texture.Call("get_rid"),Flag(false),PaintColor(code))
+        ReleaseTo(mark)
+    }
+}

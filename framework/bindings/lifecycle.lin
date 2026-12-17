@@ -1,0 +1,74 @@
+//! Godot owns the Node2D. Only its instance ID and a Lin GC handle survive a callback.
+@file:When(BuildTarget.ARCH != .Wasm32)
+@file:NoGC
+@file:Unsafe
+import std.ffi
+
+unsafe var hostNotification: USize = 0
+unsafe var hostInput: USize = 0
+unsafe var inputName: USize = 0
+unsafe var copyVariant: USize = 0
+unsafe var byteAt: USize = 0
+unsafe var pointAt: USize = 0
+unsafe var colorAt: USize = 0
+unsafe var utilityLookup: USize = 0
+
+fun HostVirtual(data: USize, name: *USize, hash: U32) -> USize {
+    if hash == 3754044979 && inputName != 0 && *name == inputName { return hostInput }
+    0
+}
+
+pub unsafe fun SetCallbacks(proc: USize, notification: USize, input: USize) -> Bool {
+    if notification == 0 || input == 0 || proc == 0 { return false }
+    let get = proc as ffi.CFunc[(*ffi.CChar) -> USize]
+    copyVariant = get(ffi.CStr("variant_new_copy"))
+    byteAt = get(ffi.CStr("packed_byte_array_operator_index"))
+    pointAt = get(ffi.CStr("packed_vector2_array_operator_index"))
+    colorAt = get(ffi.CStr("packed_color_array_operator_index"))
+    utilityLookup = get(ffi.CStr("variant_get_ptr_utility_function"))
+    if utilityLookup == 0 || pointAt == 0 || colorAt == 0 || copyVariant == 0 || byteAt == 0 { return false }
+    hostNotification = notification
+    hostInput = input
+    true
+}
+
+fun InstallLifecycle(info: *ClassInfo) {
+    if hostNotification == 0 { return }
+    NewName(&inputName,ffi.CStr("_input"))
+    info.notification_func = hostNotification
+    info.get_virtual_func = ffi.CFunc.Of(HostVirtual).Addr() as USize
+}
+
+fun RemoveLifecycle() {
+    DropSlots()
+    if inputName != 0 { Destroy(21,&inputName) }
+    inputName = 0
+    hostNotification = 0
+    hostInput = 0
+    copyVariant = 0
+    byteAt = 0
+    pointAt = 0
+    colorAt = 0
+    utilityLookup = 0
+}
+
+pub unsafe fun InputID(arg: USize) -> I64 {
+    let get = F_ref_get_object()
+    InstanceId(get(arg))
+}
+
+// Godot forwards print() to the Android application log. stdout alone is not visible there.
+pub fun EnginePrint(value: V) -> Bool {
+    if utilityLookup == 0 || !value.Valid() { return false }
+    let lookup = utilityLookup as ffi.CFunc[(*USize,I64) -> USize]
+    var key: USize = 0
+    NewName(&key,ffi.CStr("print"))
+    let raw = lookup(&key,2648703342)
+    Destroy(21,&key)
+    if raw == 0 { return false }
+    let fn = raw as ffi.CFunc[(USize,*USize,I32) -> Unit]
+    var arg = DataAt(value.slot)
+    var result = RawVariant{}
+    fn((&result) as USize,&arg,1)
+    true
+}

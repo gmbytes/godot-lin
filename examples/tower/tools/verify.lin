@@ -35,15 +35,22 @@ fun Expected() -> List[String] {
 pub fun Main() -> I64 {
 	let expected = Expected()
 	var total = 0
-	for target in ["windows_x86_64", "linux_x86_64", "web_wasm32", "web_2d_wasm32", "wechat_wasm32"] {
+	for target in ["windows_x86_64", "linux_x86_64", "web_wasm32", "web_2d_wasm32", "wechat_wasm32", "android_x86_64", "android_aarch64"] {
 		let folder = "bin/games/tower/" + target
-		for name in ["native_test.log", "packaged.log", "web_test.log"] {
+		let android = target.StartsWith("android_")
+		let logs = if android { ["ldplayer/smoke.log"] } else { ["native_test.log", "packaged.log", "web_test.log"] }
+		for name in logs {
 			let log = folder + "/" + name
 			if !fs.Exists(log) { continue }
 			var wave = 0
 			var runs = 0
 			for raw in fs.ReadText(log).Split("\n") {
-				let line = raw.Trim()
+				var line = raw.Trim()
+				if android {
+					let at = line.IndexOf("TOWER_")
+					if at < 0 { continue }
+					line = line.Slice(at,line.Len())
+				}
 				if line.StartsWith("TOWER_WAVE ") {
 					Check(wave < expected.Len() && line == expected[wave], log + " " + line)
 					wave += 1

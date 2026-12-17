@@ -1,0 +1,188 @@
+//! Exercises real Godot objects and the same NoGC services used by games.
+import godot
+import services
+import std.strings
+
+fun TestBus(t: ^Suite) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    services.Pump()
+    Probe(t,services.Listen("notice",400,true) && !services.Listen("notice",400,false),"subscription uniqueness")
+    Probe(t,services.Emit("notice","one") && services.Emit("notice","two") && services.Pending() == 0,"deferred delivery")
+    services.Pump()
+    let m = services.Receive()
+    Probe(t,m.action == 400 && m.payload.Read().Is("one") && services.Pending() == 0,"one-shot callback")
+    _ = m.payload.Release()
+    Probe(t,services.Listen("notice",401,false) && services.Emit("notice","ignored") && services.Unlisten("notice",401),"unsubscribe before delivery")
+    services.Pump()
+    Probe(t,services.Pending() == 0,"unsubscribe suppresses future callbacks")
+    Probe(t,services.LogPolicy(1,2) && !services.WriteLog(0,"test","ignored"),"filter logs")
+    for text in ["one","two","three"] { _ = services.Log("test",text) }
+    services.Pump()
+    let recent = services.Recent()
+    Probe(t,recent.Size() == 2 && recent.At(0).Get("message").Is("two") && recent.At(1).Get("message").Is("three"),"bounded history")
+    Probe(t,services.DebugPage("tools",godot.Str("ready")) && services.Diagnostics().Get("pages").Get("tools").Is("ready"),"debug page")
+    Probe(t,services.DebugPage("tools",godot.Nil()) && !services.Diagnostics().Get("pages").Get("tools").Valid(),"remove debug page")
+    let id = services.Schedule(1,0,455)
+    let cancelled = services.Schedule(1,1,456)
+    Probe(t,id > 0 && services.CancelTimer(cancelled) && !services.CancelTimer(cancelled),"cancel timer")
+    let before = services.Ticks()
+    Probe(t,services.Suspend(true) && !services.Advance() && services.Ticks() == before && !services.Suspend(true) && services.Suspend(false),"suspend idempotence")
+}
+
+fun TestWindows(t: ^Suite) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let menu = godot.NewObject("Control")
+    let modal = godot.NewObject("Control")
+    let host = services.Host()
+    let a = godot.Node{id:menu.Id()}
+    let b = godot.Node{id:modal.Id()}
+    Probe(t,host.AddChild(a) && host.AddChild(b) && services.RegisterUI("menu",a) && services.RegisterUI("popup",b),"register UI")
+    _ = services.OpenUI("menu")
+    _ = services.OpenUI("popup")
+    _ = services.OpenUI("popup")
+    services.Pump()
+    Probe(t,!menu.Call("is_visible").Boolean() && modal.Call("is_visible").Boolean() && services.TopUI().Is("popup"),"modal stack")
+    _ = services.CloseUI("popup")
+    services.Pump()
+    Probe(t,menu.Call("is_visible").Boolean() && services.TopUI().Is("menu"),"restore previous UI")
+    Probe(t,services.UnregisterUI("menu") && services.UnregisterUI("popup") && !services.TopUI().Valid(),"empty stack")
+    _ = a.QueueFree()
+    _ = b.QueueFree()
+    Probe(t,services.AllowFlow("","boot","") && services.AllowFlow("boot","battle","ok"),"register transitions")
+    _ = services.EnterFlow("boot","")
+    _ = services.EnterFlow("battle","denied")
+    services.Pump()
+    Probe(t,services.Flow().Is("boot"),"guarded transition")
+    _ = services.Listen("flow_exit",410,true)
+    _ = services.Listen("battle",411,true)
+    _ = services.EnterFlow("battle","ok")
+    services.Pump()
+    let exit = services.Receive()
+    let enter = services.Receive()
+    Probe(t,exit.action == 410 && exit.payload.Read().Is("boot") && enter.action == 411 && enter.payload.Read().Is("ok"),"flow exit before enter")
+    _ = exit.payload.Release()
+    _ = enter.payload.Release()
+    Probe(t,services.RegisterScene("start","res://qa_actor.tscn",host) && services.RegisterScene("next","res://qa_actor.tscn",host),"register scene")
+    _ = services.ShowScene("start")
+    services.Pump()
+    let instance = services.Scene()
+    _ = services.ShowScene("start")
+    _ = services.ShowScene("invalid")
+    services.Pump()
+    Probe(t,instance.id != 0 && instance.id == services.Scene().id,"stable scene on failure")
+    _ = services.ShowScene("next")
+    services.Pump()
+    Probe(t,services.Scene().IsValid() && instance.id != services.Scene().id && host.id == services.Host().id,"scene change preserves host")
+    let first = services.RentScene("res://qa_actor.tscn",host)
+    let actor = first.Node()
+    Probe(t,actor.AsNode2D().SetPosition(45,2) && first.Return(),"pool return")
+    let next = services.RentScene("res://qa_actor.tscn",host)
+    let p = next.Node().AsNode2D().GetPosition() ?? godot.Vector2{x:1.0; y:1.0}
+    Probe(t,actor.id == next.Node().id && p.x == 0.0 && p.y == 0.0 && !first.Return(),"pool reset and stale handle")
+    Probe(t,next.Return() && services.TrimPool(0) == 1 && !actor.IsValid(),"pool cleanup")
+}
+
+fun TestStorage(t: ^Suite) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let key = godot.Str("recovery")
+    let sample = services.Dict()
+    _ = services.Set(sample,"coins",godot.Int(10))
+    Probe(t,!services.SaveState("../bad",sample,1) && services.WriteRecord(key,sample,1),"save validation")
+    _ = services.Set(sample,"coins",godot.Int(20))
+    Probe(t,services.WriteRecord(key,sample,1) && services.LoadState("recovery",1).Get("coins").Number() == 20.0 && !services.LoadState("recovery",2).Valid(),"read current data")
+    let path = godot.Str("user://lin/"+GameId()+"/test/recovery.json")
+    Probe(t,services.WriteChecked(path,godot.Str("damaged").Call("to_utf8_buffer")) && services.LoadState("recovery",1).Get("coins").Number() == 10.0,"fallback on torn save")
+    _ = services.WriteSetting("mode","classic",415)
+    _ = services.ReadSetting("mode",416)
+    services.Pump()
+    let put = services.Receive()
+    let get = services.Receive()
+    Probe(t,put.action == 415 && put.status == 1 && get.action == 416 && get.payload.Read().Is("classic"),"preferences through service queue")
+    _ = put.payload.Release()
+    _ = get.payload.Release()
+    Probe(t,services.SetPreference("mode",godot.Nil()),"remove preference")
+    let audio = services.Chime()
+    Probe(t,audio > 0 && services.Playing(audio) && services.SetVolume(audio,0.5) && !services.SetVolume(audio,1.1),"audio channel")
+    services.MuteGroup(1,true)
+    services.PauseAudio(true)
+    services.PauseAudio(false)
+    Probe(t,services.StopSound(audio) && !services.Playing(audio),"audio cleanup")
+}
+
+fun TestNetwork(t: ^Suite) {
+    let root = "http://127.0.0.1:"+t.url
+    let url = godot.Str(root+"/fixture")
+    let name = godot.Str("fixture")
+    let hash = godot.Str("lin-local-test").Call("sha256_text")
+    let none = godot.Nil()
+    Probe(t,services.AllowedURL(url,false) && services.AllowedURL(godot.Str("https://assets.example.com/app"),false),"allowed endpoints")
+    for bad in ["http://invalid.example/file","http://127.0.0.1.evil.com/test","https://host:65536/a","https://user@host/path","ws://host","file:///bad","http://localhost:xx","https://host/\r\nBad"] {
+        Probe(t,!services.AllowedURL(godot.Str(bad),false),"blocked "+bad)
+    }
+    Probe(t,services.Enqueue(url,godot.Str("../bad"),hash,1,503) == 0,"download traversal")
+    let cancel = services.Enqueue(url,none,none,0,501)
+    Probe(t,cancel > 0 && services.CancelTransfer(cancel) && !services.CancelTransfer(cancel),"cancel queued transfer")
+    let called = services.Receive()
+    Probe(t,called.status == -4 && called.source == cancel,"cancel acknowledgement")
+    let other = godot.Str("wrong").Call("sha256_text")
+    t.a = services.Enqueue(url,name,other,0,510)
+    t.b = services.Enqueue(url,name,hash,5,511)
+    t.c = services.Enqueue(url,none,none,-1,512)
+    t.d = services.Enqueue(godot.Str(root+"/missing"),none,none,0,513)
+    t.e = services.Enqueue(godot.Str(root+"/large"),none,none,0,514)
+    Probe(t,t.a*t.b > 0 && services.TransferCount() == 5,"queue downloads")
+    let channel = godot.Str("local")
+    let socket = godot.Str("ws://127.0.0.1:"+t.url+"/socket")
+    Probe(t,services.OpenSocket(channel,socket,520) && !services.OpenSocket(channel,socket,520),"single socket")
+}
+
+fun DriveNetwork(t: ^Suite) {
+    for services.Pending() > 0 {
+        let m = services.Receive()
+        let value = m.payload.Read()
+        if m.action >= 510 && m.action <= 514 {
+            if !t.flag { Probe(t,m.source == t.b,"highest priority first"); t.flag = true }
+            Trace("HTTP "+I64ToString(m.action as I64)+" status="+I64ToString(m.status as I64))
+            if m.action == 510 { Probe(t,m.status == -5 && !value.Valid(),"hash mismatch"); t.mask = t.mask | 1 }
+            if m.action == 511 { Probe(t,m.status == 200 && services.ReadBytes(value,100).Call("get_string_from_utf8").Is("lin-local-test"),"verified download"); t.mask = t.mask | 2 }
+            if m.action == 512 { Probe(t,m.status == 200 && value.Call("get_string_from_utf8").Is("lin-local-test"),"HTTP GET"); t.mask = t.mask | 4 }
+            if m.action == 513 { Probe(t,m.status == 404 && !value.Valid(),"HTTP 404"); t.mask = t.mask | 8 }
+            if m.action == 514 { Probe(t,m.status == -3 && !value.Valid(),"oversized response"); t.mask = t.mask | 16 }
+        }
+        if m.action == 520 {
+            if m.status == 1 { _ = services.SendText("local","echo") }
+            if m.status == 2 {
+                Probe(t,value.Call("get_string_from_utf8").Is("echo"),"WebSocket echo")
+                t.mask = t.mask | 32
+                _ = services.DisconnectChannel("local")
+            }
+            if m.status == 3 { t.mask = t.mask | 64 }
+        }
+        _ = m.payload.Release()
+    }
+    if t.mask == 127 || services.Milliseconds()-t.began > 11000 {
+        Probe(t,t.mask == 127 && services.ChannelCount() == 0 && services.TransferCount() == 0,"network complete "+I64ToString(t.mask))
+        TestDone(t,"SERVICES")
+    }
+}
+
+fun SuiteStep(t: ^Suite,g: ^Game) {
+    if t.step == 0 {
+        TestBus(t)
+        TestWindows(t)
+        TestStorage(t)
+        t.step = 1
+        return
+    }
+    services.Pump()
+    if t.step == 1 {
+        let timer = services.Receive()
+        Probe(t,timer.action == 455 && services.Pending() == 0,"fixed-tick timer fired once")
+        Probe(t,services.Dropped() == 0,"no dropped callbacks")
+        TestNetwork(t)
+        t.step = 2
+    } else { DriveNetwork(t) }
+}

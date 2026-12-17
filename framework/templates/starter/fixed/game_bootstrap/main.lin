@@ -36,6 +36,7 @@ fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64 {
             g.streak += 1
             g.score = rules.ClampScore(g.score + rules.Reward(g.streak) + rules.Combo(g.streak))
             g.offset += 239
+            OnPoint(g)
             _ = services.Emit("point",I64ToString(g.score))
             _ = services.PlaySound("point","effects")
         } else {

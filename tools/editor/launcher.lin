@@ -1,0 +1,11 @@
+//! VS Code's Lin extension accepts an executable path without additional arguments.
+import std.os
+
+pub fun Main() -> I64 {
+    let args = os.Args()
+    if args.Len() == 2 && args[1] == "lsp" { return os.RunCmd("node tools/editor/language.mjs") }
+    if args.Len() == 2 && args[1] == "test" { return os.RunCmd("just unit") }
+    if args.Len() == 2 && args[1] == "version" { return os.RunCmd("just lin version") }
+    Println("Use just lin <command> for the compiler.")
+    1
+}

@@ -42,7 +42,11 @@ export function meadow(data) {
         assert(from+length<=data.length && tag!=='fvar','Expected static font')
         let body = Buffer.from(data.subarray(from,from+length))
         if (tag==='name') body=rename(body)
-        if (tag==='head') {head=pos;body.writeUInt32BE(0,8)}
+        if (tag==='head') {
+            head=pos
+            body.writeUInt32BE(0,8)
+            body.copy(body,28,20,28) // Use the source creation date instead of the local build time.
+        }
         const padded = Buffer.concat([body,Buffer.alloc((-body.length)&3)])
         header.writeUInt32BE(sum(padded),p+4)
         header.writeUInt32BE(pos,p+8)
@@ -57,9 +61,33 @@ export function meadow(data) {
     return output
 }
 
-if (import.meta.main) {
+// Keep QA labels and help dialogs in the same font as the battle UI.
+export function towerText() {
+    let text = '−×＋。！？【】「」·，…　'
+    for (let i=32;i<127;i++) text+=String.fromCharCode(i)
+    for (const dir of ['fixed','hot']) {
+        for (const [name,file] of files('examples/tower/'+dir,p=>p.split('/').includes('.lin'))) {
+            if (!name.endsWith('.lin')) continue
+            for (const match of read(file).matchAll(/"((?:[^"\\\n]|\\.)*)"/gu)) text+=match[1]
+        }
+    }
+    return [...new Set(text)].sort().join('')
+}
+
+function subset(dir) {
     const hb = process.env.LIN_GAME_HB_SUBSET || 'hb-subset'
-    run(hb,['--version'])
+    const args = [source,'--text-file='+dir+'/text.txt']
+    try {
+        run(hb,[...args,'--variations=wght=650','--output-file='+dir+'/subset.ttf'])
+    } catch (err) {
+        if (err.code!=='ENOENT' || process.env.LIN_GAME_HB_SUBSET) throw err
+        // FontTools is also available natively in Windows environments without hb-subset.
+        run('fonttools',['subset',...args,'--no-recalc-timestamp','--output-file='+dir+'/variable.ttf'])
+        run('fonttools',['varLib.instancer',dir+'/variable.ttf','wght=650','-o',dir+'/subset.ttf'])
+    }
+}
+
+if (import.meta.main) {
     const tmp = temporary('bin/cache')
     try {
         const info = spec.noto_sans_sc
@@ -72,12 +100,8 @@ if (import.meta.main) {
             fs.renameSync(file,source)
         }
         assert.equal(digest(source),info.sha256)
-        let text = '−×＋。！？【】「」·，…　'
-        for (let i=32;i<127;i++) text+=String.fromCharCode(i)
-        for (const [name,file] of files('examples/tower/godot',p=>/^(\.godot|framework|addons|packages|tests)$/.test(p)))
-            if (name.endsWith('.gd')) text+=read(file)
-        write(tmp.dir+'/text.txt',[...new Set(text)].join(''))
-        run(hb,[source,'--text-file='+tmp.dir+'/text.txt','--variations=wght=650','--output-file='+tmp.dir+'/subset.ttf'])
+        write(tmp.dir+'/text.txt',towerText())
+        subset(tmp.dir)
         write(tmp.dir+'/meadow.ttf',meadow(fs.readFileSync(tmp.dir+'/subset.ttf')))
         fs.renameSync(tmp.dir+'/meadow.ttf',inside('examples/tower/godot/fonts',font))
         console.log(font,fs.statSync(font).size,'bytes')

@@ -1,0 +1,142 @@
+// VS Code DAP. This adapter can pause and inspect game ticks. It never evaluates code.
+import fs from 'node:fs'
+import path from 'node:path'
+import assert from 'node:assert/strict'
+import {spawn} from 'node:child_process'
+import {createInterface} from 'node:readline'
+import {decode,frame} from './protocol.mjs'
+
+let seq=0, child, debug, stopped=false, sourceBreak=false, functionBreak=false, quitting=false
+const breakpoint=()=>sourceBreak || functionBreak
+const objects = new Map()
+const write = msg=>process.stdout.write(frame({seq:++seq,...msg}))
+const event = (event,body={})=>write({type:'event',event,body})
+const output = (text,category='console')=>event('output',{output:text+'\n',category})
+const get = file=>JSON.parse(fs.readFileSync(file,'utf8'))
+const source = file=>({name:path.basename(file),path:file})
+const reply = (r,body={},error)=>write({type:'response',request_seq:r.seq,command:r.command,success:!error,message:error,body})
+function project(args) {
+    const root = path.resolve(args.cwd)
+    const id = args.game ?? get(root+'/bin/editor/debug.json').game
+    assert(/^[a-z][a-z0-9_]{0,47}$/.test(id),'Invalid game id')
+    const games = ['games','examples'].map(p=>path.join(root,p,id)).filter(p=>fs.existsSync(p+'/game.json'))
+    assert.equal(games.length,1,'Unknown or ambiguous game')
+    const game = games[0]
+    const dir = path.join(root,'bin/games',id,'debug/windows_x86_64/project')
+    const version = get(root+'/plugins/third-party/dependencies.json').godot.version
+    assert(/^\d+\.\d+(?:\.\d+)?-stable$/.test(version))
+    const engine = path.join(root,'bin/deps/godot','Godot_v'+version+'_win64_console.exe')
+    assert(fs.existsSync(dir+'/project.godot') && fs.existsSync(dir+'/.godot') && fs.existsSync(engine),'Run just debug '+id+' before starting the debugger')
+    for (const file of [dir+'/.godot',engine]) assert.equal(fs.realpathSync.native(file).toLowerCase(),path.resolve(file).toLowerCase(),'Unexpected link in debug build')
+    const folder = path.join(game,'fixed/game_bootstrap')
+    for (const name of fs.readdirSync(folder).filter(n=>n.endsWith('.lin'))) {
+        const file = path.join(folder,name)
+        const line = fs.readFileSync(file,'utf8').split('\n').findIndex(l=>/^\s*fun\s+OnTick\s*\(/.test(l))+1
+        if (line>0) return {root,id,file,line,dir,engine,control:dir+'/.godot/lin_control',
+            labels:get(game+'/game.json').debug_view ?? [],headless:args.headless===true,entry:args.stopOnEntry!==false}
+    }
+    throw Error('Cannot locate OnTick in '+folder)
+}
+
+function command(action) {
+    assert(child && child.exitCode===null,'No running game')
+    const tmp = debug.control+'.'+process.pid
+    fs.writeFileSync(tmp,action,{flag:'wx'})
+    fs.renameSync(tmp,debug.control)
+}
+function handleLine(line) {
+    if (!line.startsWith('LIN_DEBUG ')) return output(line,'stdout')
+    let snapshot
+    try { snapshot = JSON.parse(line.substring(10)) }
+    catch { output('Invalid Lin debug snapshot','stderr'); return shutdown() }
+    if (snapshot.reason==='entry' && !debug.entry && !breakpoint()) { command('continue'); return }
+    const {view=[],log=[],pages={},reason,...services} = snapshot
+    const values = Object.fromEntries(view.map((v,i)=>[debug.labels[i] ?? '['+i+']',v]))
+    objects.clear()
+    for (const [i,v] of [values,services,pages,log].entries()) objects.set(i+1,v)
+    stopped=true
+    event('stopped',{threadId:1,reason:breakpoint() && reason!=='pause'?'breakpoint':reason,allThreadsStopped:true})
+}
+function start() {
+    assert(debug && !child,'Invalid debug launch')
+    const args = ['--path',debug.dir]
+    if (debug.headless) args.unshift('--headless')
+    if (fs.existsSync(debug.control)) fs.unlinkSync(debug.control)
+    child=spawn(debug.engine,args,{cwd:debug.root,stdio:['ignore','pipe','pipe'],windowsHide:true,
+        env:{...process.env,APPDATA:path.join(debug.root,'bin/editor/appdata',debug.id)}})
+    createInterface({input:child.stdout}).on('line',handleLine)
+    createInterface({input:child.stderr}).on('line',line=>output(line,'stderr'))
+    child.on('error',e=>output(e.message,'stderr'))
+    child.on('close',code=>{
+        event('exited',{exitCode:code ?? 1})
+        event('terminated')
+        process.stdin.destroy()
+    })
+}
+function shutdown() {
+    if (quitting) return
+    quitting=true
+    if (!child || child.exitCode!==null) { process.stdin.destroy(); return }
+    try { command('exit') } catch { child.kill() }
+    setTimeout(()=>{ if(child.exitCode===null) child.kill() },4000).unref()
+}
+function describe(name,value) {
+    const nested = value!==null && typeof value==='object'
+    const variablesReference = nested ? objects.size+1 : 0
+    if (nested) objects.set(variablesReference,value)
+    return {name,variablesReference,type:Array.isArray(value)?'array':typeof value,
+        value:nested ? (Array.isArray(value)?'Array':'Object')+'('+Object.keys(value).length+')' : JSON.stringify(value)}
+}
+function request(r) {
+    const a=r.arguments ?? {}
+    switch(r.command) {
+        case 'initialize':
+            return reply(r,{supportsConfigurationDoneRequest:true,supportsTerminateRequest:true,
+                supportsEvaluateForHovers:true,supportsFunctionBreakpoints:true})
+        case 'launch':
+            debug=project(a)
+            reply(r)
+            return event('initialized')
+        case 'configurationDone':
+            start()
+            return reply(r)
+        case 'setBreakpoints': case 'setFunctionBreakpoints': {
+            const match = a.source?.path && path.resolve(a.source.path).toLowerCase()===debug.file.toLowerCase()
+            const result=(a.breakpoints ?? []).map(bp=>{
+                const ok = r.command==='setFunctionBreakpoints' ? bp.name==='OnTick' :
+                    match && (bp.line===debug.line || bp.line===debug.line+1)
+                return ok ? {verified:true,line:debug.line,source:source(debug.file)}
+                    : {verified:false,message:'Breakpoints are available at the OnTick function entry.'}
+            })
+            if (match) sourceBreak=result.some(bp=>bp.verified)
+            if (r.command==='setFunctionBreakpoints') functionBreak=result.some(bp=>bp.verified)
+            if (breakpoint() && child && !stopped) command('pause')
+            return reply(r,{breakpoints:result})
+        }
+        case 'threads': return reply(r,{threads:[{id:1,name:'Godot · Lin'}]})
+        case 'stackTrace': return reply(r,{stackFrames:stopped?[{id:1,name:'OnTick',source:source(debug.file),line:debug.line,column:1}]:[],totalFrames:stopped?1:0})
+        case 'scopes': return reply(r,{scopes:['Game','Services','Pages','Log'].map((name,i)=>({name,variablesReference:i+1,expensive:false}))})
+        case 'variables': return reply(r,{variables:Object.entries(objects.get(a.variablesReference)??{}).map(([k,v])=>describe(k,v))})
+        case 'evaluate': {
+            const [scope,...parts]=a.expression.trim().split('.')
+            const index=['game','services','pages','log'].indexOf(scope.toLowerCase())+1
+            let v = objects.get(index)
+            for(const p of parts) v = v!=null && Object.hasOwn(v,p)?v[p]:undefined
+            assert(stopped && v!==undefined,'Read-only watch paths start with Game, Services, Pages or Log')
+            const data=describe(a.expression,v)
+            return reply(r,{result:data.value,variablesReference:data.variablesReference,type:data.type})
+        }
+        case 'next': case 'stepIn': case 'stepOut': case 'continue':
+            assert(stopped,'Game is already running')
+            command(r.command==='continue' && !breakpoint() ? 'continue':'next')
+            stopped=false
+            objects.clear()
+            reply(r,{allThreadsContinued:true})
+            return event('continued',{threadId:1,allThreadsContinued:true})
+        case 'pause': command('pause'); return reply(r)
+        case 'disconnect': case 'terminate': reply(r); return shutdown()
+        default: return reply(r,{},'Unsupported request '+r.command)
+    }
+}
+process.stdin.on('data',decode(r=>{ try { request(r) } catch(e) { reply(r,{},e.message) } }))
+process.stdin.on('end',shutdown)

@@ -1,5 +1,6 @@
 //! 敌人按生成序号排列。战斗模块只维护数值，视图在每次命令结束时同步一次。
 import godot
+import services
 
 fun RetireEnemy(layer: godot.Node, child: godot.Node) -> Bool {
     layer.RemoveChild(child) && child.FreeDetached()
@@ -17,20 +18,6 @@ fun PrepareEnemies(root: godot.Node) -> godot.Node {
     layer
 }
 
-fun SpawnEnemy(layer: godot.Node) -> godot.Node2D {
-    let scene = godot.ResourceLoader.LoadPackedScene("res://view/enemy.tscn")
-    if scene.id == 0 { return godot.Node2D{} }
-    let child = scene.Instantiate()
-    _ = scene.Release()
-    if child.id == 0 { return godot.Node2D{} }
-    let actor = child.AsNode2D()
-    if actor.id == 0 || !layer.AddChild(child) {
-        _ = child.FreeDetached()
-        return godot.Node2D{}
-    }
-    actor
-}
-
 fun PresentEnemies(t: ^Game) -> Bool {
     if t.layer.id == 0 { return false }
     let actors = t.actors
@@ -38,24 +25,25 @@ fun PresentEnemies(t: ^Game) -> Bool {
     var next = 0
     for mob in t.b.mobs {
         for old < t.actorCount && actors[old].serial < mob.id {
-            if !RetireEnemy(t.layer,actors[old].node.AsNode()) { return false }
+            if !actors[old].lease.Return() { return false }
             old += 1
         }
-        var actor = godot.Node2D{}
+        var lease = services.EmptyEntity()
         if old < t.actorCount {
             if actors[old].serial != mob.id { return false }
-            actor = actors[old].node
+            lease = actors[old].lease
             old += 1
         } else {
-            actor = SpawnEnemy(t.layer)
+            lease = services.RentScene("res://view/enemy.tscn",t.layer)
         }
+        let actor = lease.Node().AsNode2D()
         if !actor.SetPosition(mob.pos.x as I32,mob.pos.y as I32) { return false }
-        let view = EnemyView{ serial: mob.id; node: actor }
+        let view = EnemyView{ serial: mob.id; node: actor; lease: lease }
         if next < actors.Len() { actors[next] = view } else { actors.Push(view) }
         next += 1
     }
     for old < t.actorCount {
-        if !RetireEnemy(t.layer,actors[old].node.AsNode()) { return false }
+        if !actors[old].lease.Return() { return false }
         old += 1
     }
     t.actorCount = next

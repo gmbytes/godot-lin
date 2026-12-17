@@ -1,0 +1,125 @@
+//! Drives a loopback CDN through the real nonblocking client, across independent processes.
+import godot
+import services
+import std.strings
+
+fun Scenario(t: ^Suite) -> String {
+    if t.phase == "first" {
+        let names: Array[String,13] = ["invalid","tamper","excluded","future","expired","newapi","signature","broken","interrupted","good","old","good",""]
+        return names[t.step]
+    }
+    if t.phase == "restart" {
+        let names: Array[String,4] = ["restore","old","rollback",""]
+        return names[t.step]
+    }
+    if t.phase == "crash" || t.phase == "again" { return t.phase }
+    if t.phase == "fallback" { return "restore" }
+    if t.phase == "quarantine" {
+        let names: Array[String,4] = ["restore","again","healed",""]
+        return names[t.step]
+    }
+    if t.phase == "recover" {
+        let names: Array[String,4] = ["restore","crash","fixed",""]
+        return names[t.step]
+    }
+    let names: Array[String,3] = ["restore","repair",""]
+    names[t.step]
+}
+
+fun Expected(t: ^Suite) -> I32 {
+    if t.phase == "first" {
+        let codes: Array[I32,12] = [services.BAD_SELECTION,services.BAD_SELECTION,services.OUTSIDE_ROLLOUT,services.EXPIRED,services.EXPIRED,services.UNSUPPORTED,services.BAD_SIGNATURE,services.BAD_PAYLOAD,services.BAD_PAYLOAD,1,services.STALE_UPDATE,services.STALE_UPDATE]
+        return codes[t.step]
+    }
+    if t.phase == "damaged" && t.step == 0 { return services.BAD_PAYLOAD }
+    if t.phase == "quarantine" && t.step == 0 { return services.QUARANTINED }
+    if t.phase != "damaged" && t.step == 1 { return services.STALE_UPDATE }
+    1
+}
+
+fun Condition(t: ^Suite,g: ^Game,name: String) {
+    let rc = services.UpdateStatus()
+    let profile = services.Profile()
+    Trace("UPDATE_CHECK "+t.phase+" "+name+" code="+I64ToString(rc as I64)+" active="+I64ToString(profile))
+    Probe(t,rc == Expected(t),"status for "+name)
+    if t.phase == "first" && t.step < 9 {
+        Probe(t,profile == 0 && services.Generation() == 1 && CurrentPatch() == 0,"partial or rejected download never activates")
+    } else if t.phase == "first" || t.phase == "restart" && t.step < 2 || name == "fixed" || name == "healed" || name == "repair" {
+        Probe(t,profile == 2 && CurrentPatch() == 2 && services.ProfileData(2).Get("download_probe").Boolean(),"signed v2")
+    } else if t.phase == "crash" || t.phase == "again" || t.phase == "fallback" {
+        let expected = if t.phase == "fallback" { 2 } else { 1 }
+        Probe(t,profile == expected && CurrentPatch() == expected && services.AwaitingHealth(),"unconfirmed release")
+        if t.failed == 0 {
+            Trace("LIN_CRASH_TEST_READY")
+            _ = services.WriteChecked(godot.Str(t.directory+"/armed"),godot.Str("yes").Call("to_utf8_buffer"))
+            t.done = true
+            return
+        }
+        TestDone(t,"DOWNLOAD")
+        return
+    } else {
+        Probe(t,profile == 0 && CurrentPatch() == 0,"rollback or quarantine")
+        if t.phase == "recover" && name == "restore" { Probe(t,services.ProfileData(2).Get("download_probe").Boolean(),"previous signed receipt restored") }
+    }
+    if rc == 1 {
+        Probe(t,services.AwaitingHealth() && !services.BeginRestore(0) && services.UpdateStatus() == services.UPDATE_BUSY,"health window excludes a second transaction")
+        Probe(t,services.HealthyUpdate() && !services.AwaitingHealth(),"commit health marker")
+    }
+    Probe(t,services.Host().id == t.node && services.TransferCount() == 0 && services.Pending() == 0,"host and task ownership")
+    t.step += 1
+    t.flag = false
+}
+
+fun Automatic(t: ^Suite,g: ^Game) {
+    if !t.flag {
+        Probe(t,services.TestDirectory(godot.Str(t.directory)),"independent update storage")
+        Probe(t,services.ScheduleUpdate(godot.Str(t.url+"/auto")),"schedule restore then poll")
+        t.flag = true
+    }
+    services.TickUpdate()
+    if services.UpdateReady() { Probe(t,ActivateUpdate(g),"activate scheduled update") }
+    if t.step == 0 && services.Generation() == 2 {
+        Probe(t,services.Profile() == 2 && CurrentPatch() == 2 && services.AwaitingHealth(),"offline signed profile first")
+        t.mask = services.Ticks()
+        t.step = 1
+    }
+    if t.step == 1 && services.Generation() == 3 {
+        Probe(t,services.Ticks() >= t.mask+120 && services.Profile() == 0 && CurrentPatch() == 0,"download begins only after healthy restore")
+        t.mask = services.Ticks()
+        t.step = 2
+    }
+    if t.step == 2 && !services.AwaitingHealth() {
+        Probe(t,services.Ticks() >= t.mask+120 && !services.Updating(),"automatic confirmation of network release")
+        TestDone(t,"DOWNLOAD")
+    }
+}
+
+fun SuiteStep(t: ^Suite,g: ^Game) {
+    if t.phase == "scheduled" { Automatic(t,g); return }
+    if t.step == 0 && !t.flag {
+        Probe(t,services.Profile() == 0 && CurrentPatch() == 0 && services.TestDirectory(godot.Str(t.directory)),"isolated cache root")
+        if t.phase == "first" {
+            Probe(t,!services.BeginUpdate(godot.Str("http://invalid.example"),0) && services.UpdateStatus() == services.BAD_URL,"plaintext denied")
+            let base = godot.Str(t.url+"/good")
+            Probe(t,services.BeginUpdate(base,0) && !services.BeginUpdate(base,0),"one update in flight")
+            services.TickUpdate()
+            Probe(t,services.AbortUpdate() && services.UpdateStatus() == services.CANCELLED && !services.Updating(),"cancel during request")
+            Probe(t,services.BeginRestore(0),"try empty cache")
+            services.TickUpdate()
+            Probe(t,services.UpdateStatus() == services.NO_RECEIPT && !services.Updating(),"empty cache")
+            let key = godot.Str("regression")
+            let bucket = services.RolloutBucket(key)
+            Probe(t,bucket >= 0 && bucket < 10000 && services.RolloutBucket(key) == bucket,"stable installation cohort")
+        }
+    }
+    let name = Scenario(t)
+    if name == "" { TestDone(t,"DOWNLOAD"); return }
+    if !t.flag {
+        let ok = if name == "restore" { services.BeginRestore(0) } else { services.BeginUpdate(godot.Str(t.url+"/"+name),0) }
+        Probe(t,ok,"request "+name)
+        t.flag = true
+    }
+    services.TickUpdate()
+    if services.UpdateReady() { _ = ActivateUpdate(g) }
+    if !services.Updating() { Condition(t,g,name) }
+}

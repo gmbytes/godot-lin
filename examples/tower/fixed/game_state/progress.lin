@@ -1,0 +1,52 @@
+//! Version 2 uses the same result counters and adds a local schema revision.
+import godot
+import services
+import std.strings
+
+fun Record(wins: I64,best: I64) -> godot.V {
+    let data = services.Dict()
+    _ = services.Set(data,"wins",godot.Int(wins))
+    _ = services.Set(data,"best_kills",godot.Int(best))
+    _ = services.Set(data,"revision",godot.Int(2))
+    data
+}
+
+fun Restore(g: ^Game) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let record = services.LoadRecord(godot.Str("results"))
+    if record.Type() == 27 && services.IntRange(record.Get("schema"),1,2) {
+        let value = record.Get("value")
+        let wins = value.Get("wins")
+        let best = if value.Call("has",godot.Str("best_kills")).Boolean() { value.Get("best_kills") } else { value.Get("best") }
+        if services.IntRange(wins,0,1000000) && services.IntRange(best,0,1000000) {
+            _ = OnCommand(g,60,wins.Number() as I64,best.Number() as I64)
+            if record.Get("schema").Number() == 1.0 { _ = services.Migrate("results",1,Record(g.wins,g.bestKills)) }
+        }
+    }
+    if DeviceTest() {
+        let saved = services.LoadState("device_check",1)
+        if saved.Valid() { g.lastSave = saved.Get("round").Number() as I64 }
+        Trace("DEVICE_RESTORE round="+N(g.lastSave))
+    }
+}
+
+fun DeviceCue(g: ^Game) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let id = services.Chime()
+    g.audioOk = services.Playing(id)
+    if services.IsTesting() { _ = services.StopSound(id) }
+    let data = services.Dict()
+    _ = services.Set(data,"round",godot.Int(g.lastSave+1))
+    g.writeOk = services.SaveState("device_check",data,1)
+    if g.writeOk { g.writeOk = services.LoadState("device_check",1).Get("round").Number() as I64 == g.lastSave+1 }
+    Trace("DEVICE_TOUCH n="+N(services.Touches())+" voice="+N(id as I64)+" active="+g.audioOk.ToString()+" saved="+g.writeOk.ToString()+" round="+N(g.lastSave+1))
+    g.dirty = true
+}
+
+fun SaveResults(g: ^Game) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    services.SaveState("results",Record(g.wins,g.bestKills),2)
+}

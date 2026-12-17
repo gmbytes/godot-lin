@@ -5,6 +5,7 @@ import std.strings
 const WINDOWS = "x86_64-windows"
 const WEB = "wasm32-none"
 const STARTER = "framework/templates/starter"
+const GAME_HOST = "framework/templates/game_host"
 const FIXED = "framework/fixed"
 const PLATFORMS = "framework/platforms"
 const BINDING = "plugins/godot-lin-binding"
@@ -24,6 +25,28 @@ fun ValidID(id: String) -> Bool {
 			return false
 		}
 		i += 1
+	}
+	true
+}
+
+fun ValidOrigin(origin: String) -> Bool {
+	if !origin.StartsWith("https://") || origin.Len() < 9 || origin.Len() > 1200 || origin.Contains("..") { return false }
+	let host = origin.Slice(8,origin.Len()).Split("/")[0]
+	let parts = host.Split(":")
+	if parts.Len() > 2 || parts[0] == "" || parts[0].EndsWith(".") || parts[0].StartsWith(".") { return false }
+	if parts[0].Len() > 253 { return false }
+	for label in parts[0].Split(".") {
+		if label.Len() < 1 || label.Len() > 63 || label.StartsWith("-") || label.EndsWith("-") { return false }
+	}
+	if parts.Len() == 2 {
+		let port = Integer(parts[1])
+		if port < 1 || port > 65535 || parts[1].Len() > 5 { return false }
+	}
+	for i in 8..origin.Len() {
+		let ch = origin.ByteAt(i)
+		if ch == b':' && i >= 8 + host.Len() { return false }
+		if ch.IsAsciiDigit() || (ch >= b'A' && ch <= b'Z') || (ch >= b'a' && ch <= b'z') || ch == b'-' || ch == b'.' || ch == b':' || ch == b'/' { continue }
+		if ch != b'_' || i < 8 + host.Len() { return false }
 	}
 	true
 }
@@ -95,6 +118,10 @@ struct Game {
 	root: String
 	packages: String
 	profiles: List[^json.JsonValue]
+	suite: String = ""
+	purpose: String = ""
+	emulator: Bool = false
+	updateOrigin: String = ""
 }
 
 fun LoadGame(id: String, path: String, output: String, keys: String, platform: String) -> Game {
@@ -103,6 +130,11 @@ fun LoadGame(id: String, path: String, output: String, keys: String, platform: S
 	SafePath(keys)
 	let cfg = Json(path + "/game.json")
 	let title = Field(cfg, "title")
+	let origin = Field(cfg, "update_origin")
+	if cfg.Get("update_origin").Stringify() != "null" {
+		Require(ValidOrigin(origin), "update_origin must be an HTTPS directory without credentials or query parameters")
+		Require(!Target(platform).EndsWith("-android") || cfg.Get("internet").Stringify() == "true","Set internet to true for Android remote updates")
+	}
 	Require(ValidID(id) && title != "" && !title.Contains("\"") && !title.Contains("\\") && !title.Contains("\n") && !title.Contains("\r"), "Invalid game title or ID")
 	Require(Field(cfg, "product") == id || cfg.Get("product").Stringify() == "null", "Product must match " + id)
 	let pkg = Field(cfg, "android_id").Split(".")
@@ -132,11 +164,24 @@ fun LoadGame(id: String, path: String, output: String, keys: String, platform: S
 		root: root
 		packages: root + "/packages"
 		profiles: profiles
+		updateOrigin: origin
 	}
 }
 
-fun Project(id: String, platform: String) -> Game {
+fun Channel() -> String {
+	let name = EnvOr("LIN_RELEASE_CHANNEL","local")
+	Require(ValidID(name),"Invalid LIN_RELEASE_CHANNEL")
+	name
+}
+
+fun LocalProject(id: String, platform: String) -> Game {
 	LoadGame(id, GamePath(id), "bin/games/" + id, "keys/games/" + id, platform)
+}
+
+fun Project(id: String, platform: String) -> Game {
+	let name = Channel()
+	if name == "local" { return LocalProject(id,platform) }
+	LoadGame(id, GamePath(id), "bin/games/" + id + "/channels/" + name, "keys/games/" + id, platform)
 }
 
 fun Create(id: String, path: String) {
@@ -152,7 +197,7 @@ fun Create(id: String, path: String) {
 fun ShowPaths(id: String, platform: String) {
 	let paths: List[String] = []
 	if id == "" {
-		for p in ["examples", "games", "plugins/third-party", PLUGIN, FIXED, PLATFORMS, STARTER, "tools", "tests", "docs", "keys", "bin/deps", "bin/games", DIST] {
+		for p in ["examples", "games", "plugins/third-party", PLUGIN, FIXED, "framework/bindings", PLATFORMS, GAME_HOST, STARTER, "tools", "tests", "docs", "keys", "bin/deps", "bin/games", DIST] {
 			paths.Push(p)
 		}
 	} else {

@@ -1,0 +1,19 @@
+[gd_scene format=3]
+
+[sub_resource type="CircleShape2D" id="disc"]
+radius = 10.0
+
+[node name="Root" type="Node"]
+[node name="Label" type="Label" parent="."]
+visible = false
+[node name="Button" type="Button" parent="."]
+visible = false
+[node name="Ship" type="Node2D" parent="."]
+[node name="Trigger" type="Area2D" parent="."]
+position = Vector2(128, 96)
+[node name="Shape" type="CollisionShape2D" parent="Trigger"]
+shape = SubResource("disc")
+[node name="Body" type="CharacterBody2D" parent="."]
+[node name="Shape" type="CollisionShape2D" parent="Body"]
+shape = SubResource("disc")
+[node name="Runtime" type="LinHost" parent="."]

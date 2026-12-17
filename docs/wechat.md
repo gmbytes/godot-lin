@@ -1,80 +1,100 @@
-# 微信小游戏导出与验证
+# 微信小游戏导出与验收
 
-## 在本机开发
+Tower 使用微信开发者工具的「小游戏」模式。导入 [项目根目录](../) 下的 **`bin/dist/tower_wechat_wasm32/`**，目录内应同时有 `game.js`、`game.json` 和 `project.config.json`。工具里显示的名称可以更改，定位工程以路径为准。其他游戏把命令里的 `tower` 替换为游戏 ID。
 
-在项目根目录运行以下命令。把 `tower` 换成其他游戏的目录名即可。
+## 准备环境
+
+在 Windows x64 安装 Git、just、Node.js 24 和微信开发者工具。在仓库根目录运行以下命令。
 
 ```powershell
+just setup
 just plugin
+just web-engine compact_2d
 just preview tower -p wechat
-```
-
-`just plugin` 仅首次或子模块更新后需要。它初始化 [godot-lin-for-mini-game](https://github.com/gmbytes/godot-lin-for-mini-game)，用本机 Lin 测试导出器。预览命令会重新导出、检查文件摘要与画布适配，再同步到 **`bin/dist/tower_wechat_wasm32/`**。首次在微信开发者工具中选择「小游戏 → 导入」，打开这个同时包含 `project.config.json`、`game.json` 和 `game.js` 的目录。以后继续使用同一个目录，执行命令后点「编译」即可。
-
-- 首次导出默认用 `touristappid` 占位。在开发者工具里选择测试号和「不使用云服务」。也可在首次导出前通过 `LIN_GAME_WECHAT_APPID` 指定小游戏 AppID。
-- 重新同步时保留本机 `project.config.json` 和 `project.private.config.json`，包括 AppID、基础库和开发者工具设置。要更换本地 AppID，请在开发者工具内调整。
-- 目录结构相同时只替换有改动的生成文件，可保持工程打开。如果工具锁定了文件，先关闭工程再同步。工具拒绝接管已有的陌生目录，也会检查两份配置以外的本地改动。先备份改动，将有用的业务代码或适配改回源码，再重新同步。
-- 首次迁移会从旧的 `bin/devtools/wechat/tower/` 受管工程读取两份配置，旧目录原样保留。请在开发者工具里重新导入一次新目录。另行解压的 ZIP 不会跟随同步。
-
-## 为什么有两个 WASM 文件
-
-| 文件 | 所在位置 | 职责 |
-|---|---|---|
-| `lin.wasm` | 主包 | Lin 编译的战斗逻辑、状态和预置规则 |
-| `engine/godot.wasm.br` | 引擎分包 | Brotli 压缩的 Godot 引擎，负责场景、渲染和输入 |
-
-小游戏入口 `game.js` 先通过 `WXWebAssembly` 初始化 Lin，再加载 `engine` 分包并启动 Godot。Godot 通过 [JavaScriptBridge](../framework/fixed/game_bootstrap/backend.gd) 访问 [Lin 宿主](../framework/platforms/web/lin_host.js)，按批次交换命令和状态。游戏场景和素材单独放在 `engine/godot.zip`。
-
-这样可以复用 Godot 的单线程 Web 模板，修改游戏逻辑时无需重新编译引擎。代价是要初始化两个实例，跨模块调用也会产生数据转换和复制。两个文件都随小游戏一起发布。切换「花期」或「盛放」会选择内置规则，新增代码仍需重新导出和发布。
-
-## 自动检查与打包
-
-```powershell
-just test tower -p wechat
-just preview tower -p wechat --skip-build
-just bundle tower -p wechat
-```
-
-第一条重新导出并在 Node、Chrome 检查。第二条直接同步已验证的导出物。第三条从原始构建产物打包，不带入开发者工具里的个人修改。仅需构建时用 `just export tower -p wechat`。依赖见[验证记录](validation.md)。
-
-Chrome 先运行游戏自动测试，再执行导出的 `game.js`，用模拟微信 API 加载两个实际 WASM，等待首帧并回放 [Tower 触控步骤](../examples/tower/tests/touch.json)。这条路径能发现画布缺少 `parentElement` 导致 Godot 初始化输入法时报错等问题。Node 负责解压引擎，微信自身的分包加载、解压和设备兼容性仍需在开发者工具与手机上验证。
-
-| 相对于 `bin/` 的目录 | 用途 |
-|---|---|
-| `dist/tower_wechat_wasm32/` | 开发者工具直接导入这个目录。 |
-| `games/tower/wechat_wasm32/packages/fixed/` | 每次导出重建的原始文件，用来归档，隔离开发者工具的个人配置。 |
-| `games/tower/wechat_wasm32/wechat_report.json` | 每个文件的 SHA-256、主包和分包大小。 |
-| `games/tower/wechat_wasm32/web_test.log` | 自动战斗和结算断言。 |
-| `games/tower/wechat_wasm32/wechat_game.log` | 小游戏入口、首帧、触控和规则切换日志，成功结束时输出 `WX_GAME_DONE`。 |
-| `dist/tower_wechat_wasm32.zip` | 给其他人导入的全新工程。接收方解压到独立目录后导入。 |
-
-## 在模拟器验收 Tower
-
-1. 确认项目来源后编译。Tower 控制台应依次出现 `LIN_GAME_READY`、`TOWER_READY Web wasm32 lbc=false` 和 `LIN_GAME_DRAWN`。以实际画出战场和按钮可操作为准，加载进度到 100% 还不能说明首帧成功。
-2. 点「演示」检查 8 波战斗和结算，或点「开始第 1 波」手动游玩。在战斗中点「花期」「盛放」「初始」，检查 `TOWER_PROFILE` 中的版本、伤害和奖励。这里切换的是预编译规则，外部更新限资源。
-
-开发者工具从编辑区或工具栏切回模拟器时，首次点击有时没有传到游戏画布。先点一下模拟器空白区域使其获得焦点，再操作游戏。测试号、模拟器和桌面 Chrome 的结果都不能代替手机验收。
-
-## 启动报错
-
-| 报错 | 排查方法 |
-|---|---|
-| 找不到 `app.json`，环境显示 `mp` | 回到项目列表，选择「小游戏 → 导入」，使用小游戏测试号或小游戏 AppID，导入 `bin/dist/tower_wechat_wasm32/`。确认 `project.config.json` 的 `compileType` 为 `game`。不要导入 `bin/games/` 下的构建目录或补建 `app.json`。 |
-| `crypto is not defined` | 更新导出插件，重新导出并编译。插件在启动前通过微信随机数接口准备 Godot 需要的随机字节。 |
-| `Blob is not defined`，堆栈有 `_godot_js_display_window_icon_set` | 更新导出插件，重新导出并编译。小游戏适配会跳过浏览器标签图标和自定义鼠标图标。 |
-
-使用 Git 获取更新后，在主仓库运行 `git submodule update --init -- plugins/godot-lin-for-mini-game`，再执行 `just preview tower -p wechat`。重新导出时请省略 `--skip-build`。
-
-## 定位启动时的 querySelector 异常
-
-Emscripten 6.0.12 的 `findEventTarget` 直接调用 `globalThis.document?.querySelector`。微信宿主可能已经提供了一个没有该方法的对象。可选链只会跳过空的 `document`，此时创建 WebGL 上下文仍会抛出异常。
-
-[Lin 入口](../tools/workspace/src/mini.lin) 生成单独的 Godot 资源 ZIP，再将引擎、资源、Lin WASM 交给独立插件。插件内嵌的运行时把事件目标转到 `GameGlobal.__adapter.canvas`。标准模板保持原样。没有定制模板时会使用官方 Web 模板做本地验证。发布前要检查手机的 WASM 支持、Brotli 加载和实际分包大小。
-
-如怀疑导入了旧包，用以下命令检查当前导出目录、项目类型和画布适配，再与开发者工具显示的路径对照。命令只读取文件。
-
-```powershell
 just wechat-targets tower
 ```
 
-导出和打包都会检查同一份引擎 JS。若升级引擎或插件后出现 `Unexpected Godot loader`，检查新版引擎代码、导出脚本和对应测试，再更新版本匹配条件。不要在解压目录中手改 `js/libs/godot.js`。
+- `just plugin` 获取并验证[微信导出插件](https://github.com/gmbytes/godot-lin-for-mini-game)。使用 Git 更新项目时同步子模块。
+- `just web-engine compact_2d` 检查带 LinHost 的 2D 引擎。首次从源码构建使用 WSL Ubuntu 24.04，已有匹配模板可以复用。详见[构建环境](validation.md)。
+- `just preview` 生成普通包并同步本机目录。它不连接微信预览服务。首次在开发者工具的「小游戏 → 导入」中选择上述目录，以后在同一工程点「编译」。
+- `just wechat-targets tower` 输出路径、项目名、Lin WASM 摘要前缀和 QA 包标记，校验游戏类型、受管文件、画布和 WebGL 适配。它无法查询微信账号的项目权限。
+
+第一次可在开发者工具中选择小游戏测试号和「不使用云服务」。`touristappid` 只是占位值。可在首次导出前用 `LIN_GAME_WECHAT_APPID` 设置小游戏 AppID。对于已经导入的工程，请在开发者工具里修改本机 AppID。重新同步时保留 `project.config.json`、`project.private.config.json` 和本地基础库设置。
+
+## 切换账号与处理权限
+
+1. 关闭报错弹窗。点击左上角「微信开发者工具 → 切换账号」，也可从右上角头像打开个人中心。用有本项目开发权限的微信扫码登录。[工具界面说明](https://wdk-docs.github.io/wxadev-docs/devtools/page.html)
+2. 再次打开同一目录。核对项目详情中的 AppID 与小游戏后台一致。切换微信登录账号不会自动切换项目 AppID。使用新账号的测试号时，在小游戏导入向导点 AppID 右侧的「测试号」，保持「不使用云服务」。只有 `touristappid` 占位符时无法真机调试。
+3. 先用电脑工具栏的「预览」生成新二维码，在有效期内用同一个有权限的微信号扫码。真机调试用于连调控制台，检查触控和声音只需预览。换号后重新生成预览码。
+
+| 现象 | 处理方式 |
+|---|---|
+| 电脑提示「登录用户不是该小程序的开发者」 | 检查登录账号和 AppID 的归属。请管理员在[微信公众平台](https://mp.weixin.qq.com/)找到对应小游戏的「管理 → 成员管理 → 项目成员」，为该账号配置开发权限。仅有体验权限无法执行真机调试。[小游戏项目说明](https://developer.cloud.tencent.com/article/1624204) |
+| 手机扫码提示「暂无体验权限」 | 核对扫码微信和电脑登录微信。团队测试可由管理员配置体验成员，并提供对应的体验版二维码。预览码、体验版和真机调试分别核验。[成员与版本说明](https://wdk-docs.github.io/wxadev-docs/basic/release.html) |
+| 手机显示「已连接」和白色「加载失败」页，日志中还有腾讯健康系统的未实名提示 | 先用扫码微信在官方小程序「腾讯健康系统」查询游戏实名认证状态，按页面指引由本人处理。通过后退出旧会话，重新扫普通预览码。[腾讯说明第 5.2 节](https://rule.tencent.com/rule/202605130004) |
+| 提示缺少 `app.json`，环境显示 `mp` | 回到「小游戏 → 导入」，检查小游戏 AppID 和 `compileType=game`。导入正确的项目根目录，保留 `game.json`。 |
+
+### 换账号后需要全新导入
+
+如果新账号使用不同的小游戏或测试号，先在开发者工具中关闭旧项目，再运行下列命令。
+
+```powershell
+just device tower -p wechat --fresh
+just wechat-targets tower
+```
+
+**`--fresh` 会重置该受管工程的本机 AppID 和两份开发者工具配置。** 它跳过历史配置迁移和构建机上的默认 AppID，重建后需要在「小游戏 → 导入」中重新选账号下的小游戏或测试号。未受管的目录、被手改的运行文件仍受保护。日常编译省略此参数，保留本机设置。
+
+## 手机验收
+
+```powershell
+just device tower -p wechat
+just wechat-targets tower --simulate
+```
+
+第一条生成独立 QA 包并同步到相同的 `bin/dist` 工程。第二条核对导入目录与 QA 包逐文件一致，然后在 Chrome 运行实际的 Lin 和 Godot WASM。模拟 4 次启动、两次触控和声音播放、重复切后台和返回、主存档损坏后读备份。测试数据只在本地临时浏览器中使用。手机验收要在微信中单独完成。
+
+在开发者工具点「编译」，等到战场和顶部 QA 状态栏出现，再点工具栏的「预览」。预览会通过微信服务传送运行文件。仅验证时无需点「上传」或提交审核。
+
+| 操作 | 通过条件 |
+|---|---|
+| 手机扫码打开 | 看到战场、金币和「开始第 1 波」。在可见控制台中可核对 `LIN_GAME_READY game=tower`、`LIN_GAME_DRAWN game=tower`。 |
+| 点「开始第 1 波」 | 第一波运行，触控数增加，音频和写入出现勾，实际听见短促的双音。音频勾只表示播放请求已交给音频通道。 |
+| 切后台数秒再回来 | 「恢复」增加一次，同局战斗继续，仍能操作。日志中的两条 `DEVICE_LIFECYCLE` 在切换边界应有相同的 tick 和金币。 |
+| 完全退出后重新启动同一版本 | 「读档」比刚才冷启动时增加 1。热返回只会增加「恢复」。QA 存档与通关记录分开。 |
+
+在开发者工具切回模拟器后，若首次点击只让画布获得焦点，再点按钮。需要恢复普通版本时使用 `just preview tower -p wechat`。
+
+### Lin 0.12.0 普通预览验收
+
+2026-12-18 在 Android 微信普通预览中，用户确认可以进入战场，读档大于 0，点第一波可听到双音，切后台再返回后继续运行。旧版已确认完全重启后读档加 1。新版 Chrome 回放另测了主档损坏后的备份恢复。`just updates tower -p wechat` 在本机模拟资源下载与持久化，不会上传项目或替换已打开的预览工程。
+
+### 真机调试时区分微信日志和游戏日志
+
+- 局域网模式要求手机能访问电脑选中的网卡。多网卡时先核对手机与电脑的 Wi-Fi 网段。若一直显示「等待进程」，检查调试窗口的网卡选择，或改用普通预览。
+- 先查看微信返回的文字提示。若出现 `reportUserBehavior`，查找同一条记录中是否有明确的 `alertMsg`。只凭 `-31001`、红色日志、白页或「已连接」均不能判断原因。遇到实名拦截，先完成账号核验，再检查游戏画面。不要分享、粘贴或打开调试日志中的认证链接。
+- 检查游戏日志时，调试台顶部 Filter 可以输入 `-wxapplib -exportkey -ticket -token`，只过滤当前显示。`[Eevee][circlecenter_mixed_circle]` 等信息可能来自微信内置页面。遇到 `getUserGrantInfo`、`gameTransfer:fail` 等提示时，分别核对 Godot 引擎输出、`LIN_GAME_DRAWN` 和手机画面。过滤后会隐藏微信侧的提示，需要查看时清空过滤条件。`LIN_GAME_DRAWN` 只证明绘制回调已执行。后台切换记录有 `tick=0` 时也要在开波后复测，确认战斗进度、金币和后续操作正常。
+- 真机调试中勾选「使用工具端的 Storage」时，读写结果只能证明调试环境行为。另用普通预览在相同手机、相同微信和 AppID 下冷启动验收持久化。日志截图应遮住会话票据和登录链接。
+
+## 入口、构建和打包
+
+入口 `game.js` 先用 `WXWebAssembly` 加载主包中的 `lin.wasm`，再加载引擎分包 `engine/godot.wasm.br` 和场景资源 `engine/godot.zip`。Godot [LinHost 模块](../framework/platforms/web/lin_host/)通过 [WASM 宿主](../framework/platforms/web/lin_host.js) 驱动 Lin。场景绘制、输入和游戏规则使用 Lin。微信版通过 `wx.onHide` 和 `wx.onShow` 去重处理暂停和恢复。规则切换选择包内预置版本，外部更新仅限资源。
+
+```powershell
+just test tower -p wechat
+just bundle tower -p wechat
+just patch tower -p wechat --version 2 --resources-only
+just stage-update tower -p wechat
+just packages tower -p wechat --require-feed
+```
+
+- `just test` 构建普通包，在 Node 和 Chrome 检查加载、战斗、[触控回放](../examples/tower/tests/touch.json)和恢复。Chrome 测试由 Node 解压引擎，微信客户端实际的分包加载和解压仍需实机检查。
+- `just bundle tower -p wechat` 从已验证的普通固定包生成 `bin/dist/tower_wechat_wasm32.zip` 和摘要，保留开发者工具当前打开的 QA 目录。压缩包不复制该目录中的个人设置。若导出时显式提供了 AppID，分享前检查包中配置。
+- 普通构建在 `bin/games/tower/wechat_wasm32/`，QA 构建在 `bin/games/tower/device/wechat_wasm32/`。目录内 `wechat_report.json` 记录文件摘要和体积，`wechat_game.log` 记录回放。普通包结束标志为 `WX_GAME_DONE`，QA 模拟结束标志为 `WX_QA_DONE`。离线更新目录由 `just stage-update` 生成，不上传 CDN。
+- `just export tower -p wechat` 或 `just preview tower -p wechat --skip-build` 会把普通包同步到开发者工具。已有 QA 目录会随之切回普通版。首次迁移可以从 `bin/devtools/wechat/tower/` 的旧受管工程继承配置。构建工具保护未受管目录和个人修改，文件被锁定时先关闭项目。
+
+## 启动报错
+
+- 若看到旧版 `[Loader]`、`[Game] WeChat startup failed` 或 `document.querySelector is not a function`，先用 `just wechat-targets tower` 对照项目目录。旧解压包不会自动同步。Emscripten 的 `findEventTarget` 可能访问缺少选择器的微信宿主对象。当前插件把画布指向 `GameGlobal.__adapter.canvas`，检查用例会覆盖只读宿主和无 DOM 环境。
+- 若出现 `crypto is not defined`、`Blob is not defined`，同步插件并重新导出。插件经微信接口准备随机数，跳过浏览器页签图标等操作。
+- 若出现 `Unexpected Godot loader`，对照引擎生成代码、插件和 [WebGL 回归](../tests/platforms/wechat_targets.js) 修复源头，重新运行 `just web-engine compact_2d` 和 `just device tower -p wechat`。避免在导出目录里手改 `js/libs/godot.js`。

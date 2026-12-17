@@ -140,6 +140,9 @@ fun PatchedCompiler(variant: String) -> String {
 	let stamp = CACHE + "/" + variant + "_compiler.sha256"
 	let exe = Parent(Compiler()) + "/lin_" + variant + ".exe"
 	if fs.Exists(exe) && fs.ReadText(stamp) == fingerprint { return exe }
+	let lock = BuildLock(variant + "_compiler")
+	defer { ReleaseBuildLock(lock) }
+	if fs.Exists(exe) && fs.ReadText(stamp) == fingerprint { return exe }
 	let repo = Repository("lin_" + Version().Replace(".", "_"), spec)
 	let tmp = Temp(CACHE)
 	Snapshot(repo, spec, tmp, [])

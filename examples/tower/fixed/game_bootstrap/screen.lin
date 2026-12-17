@@ -1,0 +1,197 @@
+import godot
+import services
+import std.strings
+import rules
+import src.game
+import src.field
+fun ValidateConfig(data: godot.V) -> Bool {
+    let color = data.Get("accent")
+    color.Type() == 4 && color.Call("is_valid_html_color").Boolean()
+}
+fun OnProfile(g: ^Game,id: I64,data: godot.V) {
+    g.profile = id
+    g.accent = data.Get("accent").Call("trim_prefix",godot.Str("#")).Call("hex_to_int").Integer()
+    g.radius = rules.TouchRadius(61)
+    g.dirty = true
+    Trace("TOWER_PROFILE id="+I64ToString(id)+" damage="+I64ToString(game.Power(0,1))+" reward="+I64ToString(game.Payout(0))+" tick="+I64ToString(g.b.tick))
+}
+fun OnReady(g: ^Game) -> Bool {
+    let font = godot.Load("res://fonts/meadow.ttf")
+    let disc = godot.Load("res://view/disc.tres")
+    if !font.Valid() || !disc.Valid() { Trace("MISSING_RESOURCES"); return false }
+    let host = services.Host()
+    g.landscape = godot.Layer.New(host,0,font,disc)
+    g.players = godot.Layer.New(host,1,font,disc)
+    g.hud = godot.Layer.New(host,2,font,disc)
+    Restore(g)
+    Meadow(g)
+    g.capture = services.HasArg("--preview")
+    g.battlePreview = services.HasArg("--battle")
+    if g.battlePreview { _ = Command(g,42); _ = Command(g,464); _ = Choose(g,1) }
+    g.landscape.Valid() && g.players.Valid() && g.hud.Valid()
+}
+fun OnTick(g: ^Game) {
+    g.frameNo += 1
+    if g.capture && g.frameNo >= 15 {
+        let image = godot.Obj(services.Host().id).Call("get_viewport").Call("get_texture").Call("get_image")
+        let file = if g.battlePreview { "tower_battle.png" } else { "tower.png" }
+        let out = godot.ProjectSettingsApi.GlobalizePath("res://../../../bin/" + file)
+        let saved = godot.ImageApi.SavePng(image,VmString(out))
+        services.Quit(saved ?? 1)
+        return
+    }
+    if g.capture || g.modal != 0 { return }
+    if g.flash > 0 { g.flash -= 1; if g.flash == 0 { g.dirty = true } }
+    if !g.paused && !game.Finished(g.b) {
+        if g.autoPlay {
+            let before = g.demoTick
+            g.demoTick += g.speed
+            if before < 324 && g.demoTick >= 324 { _ = Choose(g,1) }
+            if before < 535 && g.demoTick >= 535 { _ = Choose(g,0) }
+        }
+        if g.autoPlay || g.b.state == game.RUNNING { _ = Command(g,11) }
+    }
+    if g.dirty { _ = services.Host().AsNode2D().QueueRedraw() }
+}
+
+fun OnDraw(g: ^Game) {
+    Actors(g)
+    if g.dirty { Hud(g) }
+}
+
+fun Tip(g: ^Game,text: String) {
+    g.tip = text
+    g.flash = 120
+    g.dirty = true
+    _ = services.Host().AsNode2D().QueueRedraw()
+}
+
+fun Command(g: ^Game,op: I64) -> I64 {
+    let b = g.b
+    let before = b.wave*100000000+b.life*1000000+b.coins*1000+b.kills
+    let cooldown = (b.skill+59)/60
+    let state = b.state
+    let rc = OnCommand(g,op,0,0)
+    if op != 11 {
+        Trace("TOWER_INPUT op="+N(op)+" result="+N(rc)+" tick="+N(b.tick)+" coins="+N(b.coins)+" kills="+N(b.kills)+" paused="+N(if g.paused { 1 } else { 0 }))
+        if rc == -6 { Tip(g,"请先选择一位守卫") }
+        if rc == -7 { Tip(g,"金币不足或已满级") }
+        if rc == -8 { Tip(g,"星落还在冷却") }
+        g.dirty = true
+    }
+    if state != b.state || (b.skill+59)/60 != cooldown || before != b.wave*100000000+b.life*1000000+b.coins*1000+b.kills { g.dirty = true }
+    if game.Finished(b) && OnCommand(g,61,0,0) == 1 { _ = SaveResults(g); g.modal = 3; g.dirty = true }
+    _ = services.Host().AsNode2D().QueueRedraw()
+    rc
+}
+
+fun Choose(g: ^Game,id: I64) -> Bool {
+    let ok = ApplyProfile(g,id)
+    if ok { Tip(g,"已切换   "+RuleName(id)+"规则") } else { Tip(g,"无法切换规则，请检查更新包") }
+    ok
+}
+
+fun Restart(g: ^Game) {
+    g.b = game.NewBattle()
+    g.paused = false
+    g.autoPlay = false
+    g.recorded = false
+    g.demoTick = 0
+    g.speed = 1
+    g.card = -1
+    g.slot = -1
+    g.modal = 0
+    g.flash = 0
+    g.dirty = true
+    _ = Command(g,0)
+    _ = services.TrimPool(0)
+}
+
+fun Go(g: ^Game) {
+    if game.Finished(g.b) { Restart(g) } else if g.paused { _ = Command(g,46) } else { _ = Command(g,44) }
+}
+
+fun Popup(g: ^Game,id: I64) {
+    g.modal = id
+    g.dirty = true
+    _ = services.Host().AsNode2D().QueueRedraw()
+}
+
+fun PressKey(g: ^Game,k: I64) {
+    if k >= 49 && k <= 51 { _ = Command(g,20+k-49) }
+    if k == 32 { Go(g) }
+    if k == 85 { _ = Command(g,40) }
+    if k == 83 { _ = Command(g,41) }
+    if k == 80 { _ = Command(g,46) }
+    if k == 88 { _ = Command(g,45) }
+    if k == 4194305 { _ = Command(g,43) }
+    if k == 4194333 { _ = Command(g,42) }
+    if k == 4194336 { _ = Choose(g,1) }
+    if k == 4194337 { _ = Choose(g,0) }
+    if k == 72 { Popup(g,2) }
+    if k == 4194332 { Popup(g,1) }
+}
+
+fun HitPlot(g: ^Game,x: I64,y: I64) -> I64 {
+    let point = field.Point{ x:x; y:y }
+    for i in 0..field.PLOTS {
+        if field.Near(field.Plot(i),point,g.radius) { return i }
+    }
+    -1
+}
+
+fun Pointer(g: ^Game,x: I64,y: I64) {
+    if y >= 26 && y <= 79 {
+        if x >= 988 && x < 1096 { _ = Command(g,42) }
+        if x >= 1106 && x < 1188 { _ = Command(g,45) }
+        if x >= 1198 && x < 1311 { _ = Command(g,46) }
+        if x >= 1321 && x < 1398 { Popup(g,1) }
+        if x >= 220 && x <= 936 { Popup(g,2) }
+        return
+    }
+    if y >= 786 && y <= 865 {
+        for i in 0..3 {
+            if x >= 40+210*i && x < 239+210*i { g.dragging = i; _ = Command(g,20+i); return }
+            if x >= 683+124*i && x < 796+124*i { _ = Choose(g,i); return }
+        }
+        if x >= 1074 && x < 1396 { Go(g) }
+        return
+    }
+    if g.slot >= 0 && y >= 651 && y <= 714 {
+        if x >= 34 && x < 208 { _ = Command(g,40); return }
+        if x >= 218 && x < 392 { _ = Command(g,41); return }
+    }
+    let index = HitPlot(g,x,y)
+    if index >= 0 { _ = Command(g,30+index) } else if y > 100 && y < 732 { _ = Command(g,43) }
+}
+
+fun OnInput(g: ^Game,input: services.Input) {
+    if g.modal > 0 {
+        if input.pressed && (input.kind == 2 || (input.x >= 538 && input.x <= 902 && input.y >= 554 && input.y <= 628)) {
+            if g.modal == 3 { Restart(g) } else { Popup(g,0) }
+        }
+        return
+    }
+    if input.kind == 2 {
+        if input.pressed { PressKey(g,input.key) }
+        return
+    }
+    if input.key == 2 && input.pressed { _ = Command(g,43); return }
+    if input.key != 1 { return }
+    if input.pressed {
+        g.dragging = -1
+        if DeviceTest() && !g.writeOk { DeviceCue(g) }
+        Pointer(g,input.x,input.y)
+    } else if g.dragging >= 0 {
+        let at = HitPlot(g,input.x,input.y)
+        if at >= 0 { _ = Command(g,30+at) }
+        g.dragging = -1
+    }
+}
+
+fun OnStop(g: ^Game) { g.hud.Close(); g.players.Close(); g.landscape.Close() }
+fun OnPause(g: ^Game, hidden: Bool) {
+    g.dragging = -1
+    Trace("DEVICE_LIFECYCLE hidden="+hidden.ToString()+" resumes="+N(services.Resumes())+" tick="+N(g.b.tick)+" coins="+N(g.b.coins))
+    g.dirty = true
+}

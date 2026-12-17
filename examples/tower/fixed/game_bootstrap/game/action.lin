@@ -17,7 +17,7 @@ fun Spawn(b: ^Battle) {
 	} else if b.wave >= 2 && b.serial % 3 == 0 {
 		kind = 1
 	}
-	let weights = [10, 7, 16, 48]
+	let weights: Array[I64,4] = [10, 7, 16, 48]
 	let hp = (29 + 5 * b.wave * b.wave) * weights[kind] / 10
 	b.mobs.Push(box Mob{
 		id: b.serial
@@ -55,7 +55,7 @@ pub fun Starfall(b: ^Battle) -> Bool {
 }
 
 fun Fire(b: ^Battle) {
-	let reloads = [24, 38, 54]
+	let reloads: Array[I64,3] = [24, 38, 54]
 	for slot in 0..field.PLOTS {
 		let guard = b.guards[slot]
 		if guard.rank == 0 { continue }
@@ -92,13 +92,16 @@ fun Fire(b: ^Battle) {
 	}
 }
 
+// Compact survivors in order. Projectiles and active effects keep their identities.
 fun ResolveShots(b: ^Battle) {
-	let pending: List[^Shot] = []
-	for shot in b.shots {
+	var pending: I64 = 0
+	for read in 0..b.shots.Len() {
+		let shot = b.shots[read]
 		if shot.target.hp <= 0 { continue }
 		shot.age += 1
 		if shot.age < shot.duration {
-			pending.Push(shot)
+			if pending != read { b.shots.Set(pending,shot) }
+			pending += 1
 			continue
 		}
 		Hit(b, shot.target, shot.damage, shot.kind)
@@ -110,7 +113,7 @@ fun ResolveShots(b: ^Battle) {
 			}
 		}
 	}
-	b.shots = pending
+	for b.shots.Len() > pending { _ = b.shots.Pop() }
 }
 
 pub fun Step(b: ^Battle) {
@@ -119,19 +122,22 @@ pub fun Step(b: ^Battle) {
 	if b.skill > 0 {
 		b.skill -= 1
 	}
-	let effects: List[^Effect] = []
-	for effect in b.fx {
+	var effects: I64 = 0
+	for read in 0..b.fx.Len() {
+		let effect = b.fx[read]
 		effect.age += 1
 		if effect.age < effect.duration {
-			effects.Push(effect)
+			if effects != read { b.fx.Set(effects,effect) }
+			effects += 1
 		}
 	}
-	b.fx = effects
+	for b.fx.Len() > effects { _ = b.fx.Pop() }
 	Spawn(b)
 	ResolveShots(b)
-	let active: List[^Mob] = []
-	let speeds = [8, 13, 7, 6]
-	for mob in b.mobs {
+	var active: I64 = 0
+	let speeds: Array[I64,4] = [8, 13, 7, 6]
+	for read in 0..b.mobs.Len() {
+		let mob = b.mobs[read]
 		if mob.hp <= 0 { continue }
 		if mob.flash > 0 {
 			mob.flash -= 1
@@ -149,16 +155,17 @@ pub fun Step(b: ^Battle) {
 			mob.hp = 0
 			b.fx.Push(box Effect{ pos: mob.pos; kind: 5; amount: loss })
 		} else {
-			active.Push(mob)
+			if active != read { b.mobs.Set(active,mob) }
+			active += 1
 		}
 	}
-	b.mobs = active
+	for b.mobs.Len() > active { _ = b.mobs.Pop() }
 	if b.life <= 0 {
 		b.life = 0
 		b.state = 3
 		return
 	}
-	if b.remaining == 0 && active.Len() == 0 {
+	if b.remaining == 0 && active == 0 {
 		b.coins += 20 + 4 * b.wave
 		b.shots.Clear()
 		b.fx.Clear()

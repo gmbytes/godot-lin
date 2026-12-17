@@ -1,0 +1,67 @@
+//! Use the exact game layout for editor analysis, isolated from builds and signing keys.
+import std.fs
+import std.strings
+
+fun SourcePair(source: String, generated: String) -> String {
+    Require(Read(source) == Read(generated),"Editor mapping changes source lines: " + source)
+    "[" + Quote(source) + "," + Quote(generated) + "]"
+}
+
+fun EditorProject(game: Game) -> String {
+    let g = LoadGame(game.id,game.path,game.output + "/editor",game.keys,"windows")
+    let versions = Stage(g,g.root)
+    let work = g.root + "/source"
+    let pairs: List[String] = []
+    for part in ["game_bootstrap","game_state"] {
+        let dir = g.path + "/fixed/" + part
+        for file in Files(dir,[]) {
+            if file.EndsWith(".lin") {
+                pairs.Push(SourcePair(file,work + "/src" + file.Slice(dir.Len(),file.Len())))
+            }
+        }
+    }
+    for part in ["game_bootstrap","game_resources","game_services","game_state","lin_services"] {
+        let dir = FIXED + "/" + part
+        for file in fs.ListWithExt(dir,".lin") {
+            pairs.Push(SourcePair(dir + "/" + file,work + "/services/" + file))
+        }
+    }
+    for file in fs.ListWithExt("framework/bindings",".lin") {
+        pairs.Push(SourcePair("framework/bindings/" + file,work + "/godot/src/" + file))
+    }
+    for name in ["session","native","bytecode"] {
+        let dest = if name == "native" { "host" } else if name == "bytecode" { "policy" } else { name }
+        pairs.Push(SourcePair(GAME_HOST + "/" + name + ".lin",work + "/src/_" + dest + ".lin"))
+    }
+    let patches = g.root + "/versions"
+    Clean(patches)
+    for version in versions {
+        var dest = work + "/rules"
+        if version.version > 0 {
+            dest = patches + "/" + VersionDir(version.version)
+            Copy(FIXED + "/game_rules_base/lin.toml",dest + "/lin.toml")
+            InstallRules(version,dest)
+        }
+        let names = version.sources.Keys()
+        names.Sort()
+        for name in names {
+            let source = version.sources.GetOr(name,"").Replace(g.root + "/modules/",g.path + "/")
+            pairs.Push(SourcePair(source,dest + "/" + name.Slice(5,name.Len()) + ".lin"))
+        }
+    }
+    Println("Lin editor " + g.id + " " + pairs.Len().ToString() + " mapped sources")
+    "[" + String.Join(pairs,",\n") + "]"
+}
+
+fun PrepareEditor(id: String) {
+    let maps: List[String] = []
+    let projects = if id == "" { Games() } else { [id] }
+    Require(projects.Len() > 0,"Use just new <game> before just editor")
+    for game in projects {
+        maps.Push(EditorProject(LocalProject(game,"windows")))
+    }
+    let map = "bin/editor/projects.json"
+    Write(map + ".tmp","{\"projects\":[" + String.Join(maps,",") + "]}\n")
+    Rename(map + ".tmp",map,true)
+    Println("Open godot_lin.code-workspace. Run just editor after adding files or changing game.json.")
+}

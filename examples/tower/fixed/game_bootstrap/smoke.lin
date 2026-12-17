@@ -1,0 +1,179 @@
+//! The same fixed-step replay runs on a real Godot scene in native and WASM packages.
+import godot
+import services
+import src.game
+import rules
+import std.strings
+import std.ffi
+
+struct Checks { total: I64 = 0; failed: I64 = 0 }
+fun Check(c: ^Checks,ok: Bool,name: String) {
+    c.total += 1
+    if !ok { c.failed += 1; Trace("TOWER_CHECK_FAILED "+name) }
+}
+
+fun Security(c: ^Checks,g: ^Game) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let raw = services.ReadBytes(godot.Str("res://packages/manifest.json"),1048576)
+    let proof = services.ReadBytes(godot.Str("res://packages/manifest.sig"),256)
+    Check(c,services.CheckedManifest(raw,proof).Valid(),"verify signed catalog")
+    Check(c,!services.CheckedManifest(raw,raw).Valid(),"reject wrong signature length")
+    let damaged = VmBytes(proof,256)
+    if damaged.Len() == 256 {
+        damaged.Set(0,damaged[0] ^ (1 as U8))
+        let forged = unsafe { pin (damaged) godot.Bytes(damaged.AsPtr(),256) }
+        Check(c,!services.Verify(raw,forged),"reject changed signature")
+    } else { Check(c,false,"RSA proof unavailable") }
+    for field in ["build","target","channel","game","lin","mode","abi"] {
+        let wrong = services.Parse(raw.Call("get_string_from_utf8"))
+        _ = services.Set(wrong,field,godot.Str("wrong"))
+        Check(c,!services.Compatible(wrong),"reject mismatched "+field)
+    }
+    Check(c,!services.Asset(godot.Str("../bloom")).Valid(),"reject unlisted file")
+    Check(c,!services.ValidAsset(godot.Str("config/../ice"),godot.Str("config/../ice.json")),"reject traversal")
+    Check(c,!Choose(g,3) && services.Profile() == 0,"reject unknown version")
+    Check(c,!services.SaveState("../escape",services.Dict(),1),"reject save traversal")
+    let v1 = Record(7,12)
+    Check(c,services.SaveState("schema_probe",v1,1) || services.LoadState("schema_probe",2).Valid(),"save V1")
+    let existing = services.LoadState("schema_probe",2).Valid()
+    Check(c,existing || services.Migrate("schema_probe",1,Record(8,14)),"migrate to V2")
+    Check(c,!services.SaveState("schema_probe",v1,1),"downgrade preserves V2")
+    Check(c,services.LoadState("schema_probe",2).Get("wins").Number() == 8.0,"read migrated data")
+    Check(c,!services.Migrate("schema_probe",1,Record(0,0)),"single-use migration")
+}
+
+fun ReplayKills(c: ^Checks,g: ^Game) {
+    let ticks: Array[I64,4] = [135,183,231,303]
+    let power: Array[I64,4] = [12,18,25,12]
+    let pay: Array[I64,4] = [6,9,12,6]
+    let coins: Array[I64,4] = [186,195,207,213]
+    let host = services.Host().id
+    let b = g.b
+    _ = Command(g,44)
+    for i in 0..4 {
+        let id = if i == 3 { 0 } else { i }
+        let before = ReadView(g,0)
+        let old: List[I32] = []
+        for word in before { old.Push(word) }
+        let ok = Choose(g,id)
+        Check(c,ok && services.Host().id == host && services.Profile() == id,"live switch "+N(id))
+        Check(c,g.radius == (if id == 0 { 61 } else { 65 }),"touch rule")
+        Check(c,CurrentPatch() == (if RuleMode() == "lbc" { id } else { 0 }),"patch id")
+        let now = ReadView(g,0)
+        var same = now.Len() == old.Len()
+        for j in 0..now.Len() {
+            if j != 13 && j != 14 && (j >= old.Len() || now[j] != old[j]) { same = false }
+        }
+        Check(c,same,"state continuity")
+        if i == 1 && services.HasBytecode() {
+            let mark = godot.Mark()
+            let entry = services.Manifest().Get("patches").Get("2")
+            let bytes = services.Prepare(2).code
+            Check(c,services.VerifiedBlob(entry,bytes),"patch hash")
+            Check(c,!services.VerifiedBlob(entry,godot.Str("corrupt").Call("to_utf8_buffer")),"reject corrupt patch")
+            let digest = entry.Get("sha256")
+            _ = services.Set(entry,"sha256",godot.Str("bad"))
+            Check(c,!Choose(g,2) && CurrentPatch() == 1,"failed activation preserves V1")
+            _ = services.Set(entry,"sha256",digest)
+            godot.ReleaseTo(mark)
+        } else if i == 1 {
+            Check(c,services.Manifest().Get("patches").Size() == 0,"preset refuses bytecode")
+        }
+        let victim = if g.actorCount > 0 { g.actors[0].lease } else { services.EmptyEntity() }
+        _ = Command(g,50)
+        Check(c,g.actorCount == b.mobs.Len() && !victim.Node().IsValid() && !victim.Return(),"enemy lease expires after kill")
+        Check(c,b.tick == ticks[i] && b.lastHit == power[i] && b.lastPay == pay[i] && b.coins == coins[i] && b.kills == i+1,"hit and income "+N(i))
+        let mark = godot.Mark()
+        Check(c,godot.LabelApi.GetText(godot.Obj(g.coins.id)).Is(N(b.coins)) && godot.LabelApi.GetText(godot.Obj(g.kills.id)).Is(N(b.kills)),"HUD reflects actual kills")
+        godot.ReleaseTo(mark)
+    }
+}
+
+fun ReplayWaves(c: ^Checks,g: ^Game) {
+    Restart(g)
+    let wins = g.wins
+    Check(c,OnCommand(g,60,-1,0) == -4 && g.wins == wins,"invalid records rejected")
+    let ticks: Array[I64,8] = [419,1030,1738,2948,3945,4885,6071,7726]
+    let balances: Array[I64,8] = [117,119,142,162,190,190,207,247]
+    let kills: Array[I64,8] = [8,18,30,44,60,78,98,119]
+    let b = g.b
+    for i in 0..8 {
+        _ = Command(g,51)
+        Check(c,b.wave == i+1 && b.tick == ticks[i] && b.coins == balances[i] && b.kills == kills[i] &&
+            b.life == (if i == 7 { 11 } else { 12 }) && b.kills+b.leaks == (i+1)*(i+8),"wave "+N(i+1))
+        Check(c,godot.LabelApi.GetText(godot.Obj(g.wave.id)).Is(N(i+1)+" / 8") && godot.LabelApi.GetText(godot.Obj(g.life.id)).Is(N(b.life)),"HUD reflects waves")
+        Trace("TOWER_WAVE "+N(b.wave)+" "+N(b.tick)+" "+N(b.life)+" "+N(b.coins)+" "+N(b.kills)+" "+N(b.leaks))
+    }
+    Check(c,b.state == game.WON,"victory")
+    Check(c,g.wins == wins+1 && g.bestKills >= 119,"statistics")
+    Check(c,OnCommand(g,61,0,0) == 0 && g.wins == wins+1,"recorded once")
+    Check(c,services.LoadState("results",2).Get("wins").Number() as I64 == g.wins,"saved results")
+    Restart(g)
+    Check(c,g.b.state == game.READY && g.b.coins == 180 && g.b.kills == 0 && g.modal == 0,"restart")
+    g.wins = 0
+    Restore(g)
+    Check(c,g.wins == wins+1,"restore after restart")
+}
+
+fun RunSmoke(g: ^Game) {
+    let c = box Checks{}
+    Check(c,services.Host().GetParent().id != 0,"live host")
+    Check(c,ReadView(g,1).Len() == 288,"map shape")
+    Check(c,godot.LabelApi.GetText(godot.Obj(g.coins.id)).Is("180") && godot.LabelApi.GetText(godot.Obj(g.life.id)).Is("12"),"HUD")
+    Check(c,g.b.guards[2].rank == 1 && g.b.guards[0].rank == 0,"initial guard")
+    Security(c,g)
+    Check(c,Command(g,30) == -6,"no implicit purchase")
+    Pointer(g,130,822)
+    Pointer(g,195,320)
+    Check(c,g.b.coins == 120 && g.b.guards[0].rank == 1 && g.slot == 0,"build by pointer")
+    Pointer(g,119,680)
+    Check(c,g.b.coins == 60 && g.b.guards[0].rank == 2,"upgrade")
+    Check(c,Command(g,40) == -7 && g.b.coins == 60,"insufficient gold")
+    Pointer(g,275,680)
+    Check(c,g.b.coins == 150 && g.b.guards[0].rank == 0 && g.slot == -1,"sell")
+    Restart(g)
+    Go(g)
+    _ = Command(g,46)
+    _ = Command(g,11)
+    Check(c,g.paused && g.b.tick == 0,"pause")
+    Go(g)
+    PressKey(g,88)
+    _ = Command(g,11)
+    Check(c,g.b.tick == 2 && g.b.mobs.Len() == 1,"2x spawn")
+    Check(c,(g.layer.GetChildCount() ?? -1) == g.actorCount && g.actorCount == 1,"enemy nodes")
+    let first = g.layer.GetChild(0)
+    let start = first.AsNode2D().GetPosition() ?? godot.Vector2{}
+    Check(c,godot.Obj(first.id).Call("get_scene_file_path").Is("res://view/enemy.tscn") && start.x as I64 == g.b.mobs[0].pos.x,"PackedScene spawn")
+    _ = Command(g,11)
+    let moved = first.AsNode2D().GetPosition() ?? godot.Vector2{}
+    Check(c,g.layer.GetChild(0).id == first.id && (start.x != moved.x || start.y != moved.y) && moved.x as I64 == g.b.mobs[0].pos.x,"same moving actor")
+    Go(g)
+    Check(c,g.b.skill > 0 && Command(g,44) == -8,"skill cooldown")
+    Restart(g)
+    Check(c,!first.IsValid() && (g.layer.GetChildCount() ?? -1) == 0,"reset releases actors")
+    Go(g)
+    for _ in 0..250 { _ = Command(g,11); if g.b.shots.Len() > 0 { break } }
+    Check(c,g.b.shots.Len() > 0 && g.b.lastHit == 0,"shot in flight")
+    Check(c,Choose(g,1),"first patch")
+    for _ in 0..30 { _ = Command(g,11); if g.b.lastHit > 0 { break } }
+    Check(c,g.b.lastHit == 12 && game.Power(0,1) == 18,"projectile keeps initial damage")
+    Restart(g)
+    Check(c,Choose(g,2) && g.radius == 65 && rules.NextSpeed(3) == 4,"cumulative patch")
+    Check(c,Choose(g,0) && g.radius == 61 && rules.NextSpeed(3) == 1,"rollback")
+    ReplayKills(c,g)
+    Check(c,services.PoolStats().reused > 0,"reuse scene instances")
+    let a = services.RentScene("res://view/enemy.tscn",g.layer)
+    let previous = a.Node().id
+    Check(c,previous != 0 && a.Return(),"return to pool")
+    let next = services.RentScene("res://view/enemy.tscn",g.layer)
+    Check(c,!a.Return() && !a.Node().IsValid() && next.Node().id == previous && next.Return(),"stale return cannot release next owner")
+    // Android loads the library and executes callbacks on separate threads.
+    // Force a collection here even when the replay stays below the size threshold.
+    if TargetId() != "wasm32-none" { ffi.GcCollect() }
+    ReplayWaves(c,g)
+    DeviceCue(g)
+    Check(c,g.audioOk && g.writeOk,"audio and persistence")
+    Trace("TOWER_RESULT "+(if c.failed == 0 { "PASS" } else { "FAIL" })+" checks="+N(c.total)+" failures="+N(c.failed)+" code="+(RuleMode()=="lbc").ToString()+" target="+TargetId())
+    if TargetId() != "wasm32-none" { services.EndTest(if c.failed == 0 { 0 } else { 1 }) }
+}

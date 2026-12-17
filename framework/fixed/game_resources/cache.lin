@@ -1,0 +1,236 @@
+//! Verified byte cache. A live lease pins its dependency graph and survives eviction.
+//! A catalog swap invalidates reads through old leases. Release remains idempotent.
+@file:NoGC
+@file:Unsafe
+import godot
+
+struct Cached {
+    name: godot.Retained = godot.Retained{}
+    bytes: godot.Retained = godot.Retained{}
+    generation: I64 = 0
+    stamp: I64 = 0
+    size: I64 = 0
+    refs: I32 = 0
+    depCount: I32 = 0
+    deps: Array[I32,8] = Array.Zero()
+}
+
+struct Reader { token: I32 = 0; index: I32 = 0 }
+struct Cache {
+    items: Array[Cached,32] = Array.Zero()
+    readers: Array[Reader,64] = Array.Zero()
+    used: I64 = 0
+    limit: I64 = 25165824
+    clock: I64 = 0
+    hits: I64 = 0
+    misses: I64 = 0
+    evicted: I64 = 0
+}
+
+unsafe var assetSerial: I32 = 0
+pub struct AssetLease { token: I32 = 0; context: I32 = 0 }
+
+def AssetLease {
+    pub fun Read(self) -> godot.V {
+        if self.token <= 0 || self.context != scope { return godot.V{} }
+        let c = &Current().cache
+        let lease = c.readers[self.token % 64]
+        if lease.token != self.token || c.items[lease.index].generation != Generation() { return godot.V{} }
+        c.items[lease.index].bytes.Read()
+    }
+
+    pub fun Release(self) -> Bool {
+        if self.token <= 0 || self.context != scope { return false }
+        let c = &Current().cache
+        let lease = c.readers[self.token % 64]
+        if lease.token != self.token { return false }
+        c.readers[self.token % 64] = Reader{}
+        c.items[lease.index].refs -= 1
+        true
+    }
+}
+
+pub struct Memory {
+    pub bytes: I64
+    pub limit: I64
+    pub hits: I64
+    pub misses: I64
+    pub evicted: I64
+    pub entries: I32 = 0
+    pub leases: I32 = 0
+}
+
+pub fun CacheStats() -> Memory {
+    let c = &Current().cache
+    var stats = Memory{bytes:c.used; limit:c.limit; hits:c.hits; misses:c.misses; evicted:c.evicted}
+    for i in 0..32 { if c.items[i].bytes.ticket != 0 { stats.entries += 1 } }
+    for i in 0..64 { if c.readers[i].token != 0 { stats.leases += 1 } }
+    stats
+}
+
+fun Evict(index: I32) {
+    let c = &Current().cache
+    let slot = &c.items[index]
+    for i in 0..slot.depCount { c.items[slot.deps[i]].refs -= 1 }
+    _ = slot.name.Release()
+    if slot.bytes.Release() { c.evicted += 1 }
+    c.used -= slot.size
+    c.items[index] = Cached{}
+}
+
+// Prefer inactive generations, then the least recently used unpinned root.
+// Evicting a root also removes exactly one reference from each direct dependency.
+fun FindVictim() -> I32 {
+    let c = &Current().cache
+    var index: I32 = -1
+    for i in 0..32 {
+        let item = &c.items[i]
+        if item.refs != 0 || item.name.ticket == 0 { continue }
+        if item.generation != Generation() { return i as I32 }
+        if index < 0 || item.stamp < c.items[index].stamp { index = i as I32 }
+    }
+    index
+}
+
+pub fun TrimAssets(target: I64) -> Bool {
+    if target < 0 { return false }
+    for Current().cache.used > target {
+        let index = FindVictim()
+        if index < 0 { return false }
+        Evict(index)
+    }
+    true
+}
+
+pub fun SetCacheLimit(bytes: I64) -> Bool {
+    if scope == 0 || bytes < 1 || bytes > 268435456 || !TrimAssets(bytes) { return false }
+    Current().cache.limit = bytes
+    true
+}
+
+fun DropAssets() {
+    let c = &Current().cache
+    for i in 0..32 {
+        _ = c.items[i].name.Release()
+        _ = c.items[i].bytes.Release()
+    }
+    Current().cache = Cache{}
+}
+
+fun PinAsset(key: godot.V,depth: I32) -> I32 {
+    if key.Type() != 4 || depth >= 16 || scope == 0 { return -1 }
+    let base = godot.Mark()
+    defer { godot.ReleaseTo(base) }
+    let c = &Current().cache
+    let generation = Generation()
+    var index: I32 = -1
+    for i in 0..32 {
+        let item = &c.items[i]
+        if item.name.ticket == 0 { index = i as I32; continue }
+        if item.generation != generation || !Same(item.name.Read(),key) { continue }
+        if item.bytes.ticket == 0 { return -1 }
+        item.refs += 1
+        c.clock += 1
+        item.stamp = c.clock
+        c.hits += 1
+        return i as I32
+    }
+    let entry = Manifest().Get("assets").Call("get",key)
+    if entry.Type() != 27 { return -1 }
+    let size = entry.Get("size").Number() as I64
+    if size < 1 || size > c.limit { return -1 }
+    if index < 0 {
+        index = FindVictim()
+        if index < 0 { return -1 }
+        Evict(index)
+    }
+    let item = &c.items[index]
+    item.name = key.Keep()
+    if item.name.ticket == 0 { return -1 }
+    item.generation = generation
+    item.refs = 1
+    c.misses += 1
+    let deps = entry.Get("dependencies")
+    if deps.Valid() {
+        if deps.Type() != 28 || deps.Size() > 8 { Evict(index); return -1 }
+        for i in 0..deps.Size() {
+            let dependency = PinAsset(deps.At(i),depth+1)
+            if dependency < 0 { Evict(index); return -1 }
+            item.deps[i] = dependency
+            item.depCount += 1
+        }
+    }
+    if !TrimAssets(c.limit-size) { Evict(index); return -1 }
+    let data = Blob(entry,false)
+    if data.Type() != 29 { Evict(index); return -1 }
+    item.bytes = data.Keep()
+    if item.bytes.ticket == 0 { Evict(index); return -1 }
+    c.clock += 1
+    item.stamp = c.clock
+    item.size = size
+    c.used += size
+    index
+}
+
+pub fun AcquireAsset(key: godot.V) -> AssetLease {
+    if scope == 0 { return AssetLease{} }
+    let c = &Current().cache
+    for _ in 0..64 {
+        if assetSerial == 2147483647 { break }
+        assetSerial += 1
+        let slot = assetSerial % 64
+        if c.readers[slot].token != 0 { continue }
+        let index = PinAsset(key,0)
+        if index < 0 { break }
+        c.readers[slot] = Reader{token:assetSerial; index:index}
+        return AssetLease{token:assetSerial; context:scope}
+    }
+    AssetLease{}
+}
+
+pub fun Asset(key: godot.V) -> godot.V {
+    let lease = AcquireAsset(key)
+    let data = lease.Read()
+    _ = lease.Release()
+    data
+}
+
+// Validate the entire graph before mounting any files. A negative height marks
+// a node on the current DFS path. A cached positive height bounds shared tails.
+fun Height(assets: godot.V,key: godot.V,visited: godot.V,depth: I64) -> I64 {
+    if depth >= 16 || key.Type() != 4 { return -1 }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let path = visited.Call("get",key)
+    if path.Type() == 2 { return path.Integer() }
+    let entry = assets.Call("get",key)
+    if entry.Type() != 27 || !visited.Call("set",key,godot.Int(-1)).Boolean() { return -1 }
+    var height: I64 = 1
+    if entry.Call("has",godot.Str("dependencies")).Boolean() {
+        let edges = entry.Get("dependencies")
+        if edges.Type() != 28 || edges.Size() > 8 { return -1 }
+        for i in 0..edges.Size() {
+            let dep = edges.At(i)
+            if dep.Type() != 4 || edges.Call("count",dep).Integer() != 1 { return -1 }
+            let sub = Height(assets,dep,visited,depth+1)
+            if sub < 1 || sub >= 16 { return -1 }
+            if sub >= height { height = sub + 1 }
+        }
+    }
+    if !visited.Call("set",key,godot.Int(height)).Boolean() { return -1 }
+    height
+}
+
+pub fun ValidDependencies(assets: godot.V) -> Bool {
+    if assets.Type() != 27 || assets.Size() > 2048 { return false }
+    let base = godot.Mark()
+    defer { godot.ReleaseTo(base) }
+    let visited = Dict()
+    let keys = assets.Call("keys")
+    for i in 0..assets.Size() {
+        let mark = godot.Mark()
+        if Height(assets,keys.At(i),visited,0) < 1 { return false }
+        godot.ReleaseTo(mark)
+    }
+    true
+}

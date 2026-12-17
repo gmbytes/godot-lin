@@ -46,5 +46,9 @@
     "TOWER_PROFILE id=0 damage=12 reward=6",
     "paused=1"
   ],
+  "wechat_pause": {
+    "after": "battle",
+    "pattern": "DEVICE_LIFECYCLE hidden=(true|false) resumes=(\\d+) tick=(\\d+) coins=(\\d+)"
+  },
   "timeline": "TOWER_PROFILE id=\\d+ .*?tick=(\\d+)"
 }

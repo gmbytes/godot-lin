@@ -11,12 +11,13 @@
     "templates_url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz"
   },
   "lin": {
-    "version": "0.11.1",
+    "version": "0.12.0",
     "repository": "https://github.com/mogud/lin.git",
-    "commit": "ecce5bf7287e53ac42f95ddbd529290ec494419e",
-    "windows_url": "https://github.com/mogud/lin/releases/download/0.11.1/lin-0.11.1-windows-x86_64.zip",
-    "windows_sha256": "914693eadc460f0f035d3743c9e7adce297d5b3c123acd800d2a06ca9cbcd763",
-    "compiler_sha256": "3bd640a08e476dd77df1cc14242c35033b5f322ab1ccc1cce9bdab74cc7f1bb9"
+    "commit": "2250d5207d443b5311087327c4f53885afb73577",
+    "windows_url": "https://github.com/mogud/lin/releases/download/0.12.0/lin-0.12.0-windows-x86_64.zip",
+    "windows_sha256": "494bdc527a6ffb363819b7a47db8e8b87529d1f54e8040cf59587776eb42a41a",
+    "compiler_sha256": "35a825529ca9ce09fd37e6ac9e6f0b0d6156b5030cbe02cf835006159b3d229a",
+    "vscode_sha256": "d5f3a80e45cb066d2763c3ed9b074c94e3a102a557f793eca59aee124d79b11c"
   },
   "noto_sans_sc": {
     "url": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",

@@ -1,0 +1,102 @@
+//! The VM owns the managed game's GC handle. The framework stores only numeric service tokens.
+@file:Unsafe
+import std.ffi
+import godot
+import services
+
+fun Allocate(nodeId: I64) -> USize {
+    let node = godot.Node{ id: nodeId }
+    let vm = box GameVM{ node: node; token: services.Acquire(node) }
+    ffi.GcHandle.New(vm).raw as USize
+}
+
+fun FreeState(raw: USize) {
+    let handle = ffi.GcHandle.FromRaw(raw as U64)
+    if let .Some(vm) = handle.Get[GameVM]() { _ = services.Release(vm.token) }
+    _ = handle.Free()
+}
+
+fun Dispatch(data: USize, obj: USize, args: *USize, argc: I64, result: USize, err: *godot.CallError) {
+    err.error = 0
+    var rc: I64 = -1
+    if argc == 3 && godot.Kind(args[0]) == 2 && godot.Kind(args[1]) == 2 && godot.Kind(args[2]) == 2 {
+        if let .Some(vm) = ffi.GcHandle.FromRaw(obj as U64).Get[GameVM]() {
+            rc = CommandVM(vm,godot.IntValue(args[0]),godot.IntValue(args[1]),godot.IntValue(args[2]))
+        }
+    }
+    godot.ReturnInt(result,rc)
+}
+
+fun ReadFrame(data: USize, obj: USize, args: *USize, argc: I64, result: USize, err: *godot.CallError) {
+    err.error = 0
+    if argc == 1 && godot.Kind(args[0]) == 2 {
+        if let .Some(vm) = ffi.GcHandle.FromRaw(obj as U64).Get[GameVM]() {
+            if let .Some(game) = vm.game {
+                let words = ReadView(game,godot.IntValue(args[0]))
+                if words.Len() > 0 && words.Len() <= 4096 {
+                    pin (words) { godot.ReturnWords(result,words.AsPtr(),words.Len()) }
+                    return
+                }
+            }
+        }
+    }
+    var empty: I32 = 0
+    godot.ReturnWords(result,&empty,0)
+}
+
+fun HostNotification(raw: USize, what: I32, reversed: U8) {
+    if let .Some(vm) = ffi.GcHandle.FromRaw(raw as U64).Get[GameVM]() {
+        NotifyVM(vm,what,0,false)
+    }
+}
+
+fun HostInput(raw: USize, args: *USize, result: USize) {
+    if let .Some(vm) = ffi.GcHandle.FromRaw(raw as U64).Get[GameVM]() {
+        NotifyVM(vm,-1,godot.InputID(args[0]),false)
+    }
+}
+
+fun Fingerprint() -> godot.V {
+    let os = godot.Singleton("OS")
+    let name = os.Call("get_name")
+    if !name.Is("Windows") && !name.Is("Linux") { return godot.V{} }
+    let file = if name.Is("Windows") { godot.Str("game.dll") } else { godot.Str("libgame.so") }
+    let path = services.Join(godot.Str("res://addons/godot_lin/bin/"),file)
+    let exe = os.Call("get_executable_path").Call("get_base_dir")
+    let src = if services.Exists(path) { path } else { exe.Call("path_join",file) }
+    return godot.Static("FileAccess","get_sha256",src)
+}
+
+fun Trace(text: String) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if !godot.EnginePrint(godot.Str(text)) { Println(text) }
+}
+fun OnInit(data: USize, level: I32) {
+    if level != 2 { return }
+    InitRules()
+    if godot.Register(ffi.CFunc.Of(Dispatch).Addr() as USize, ffi.CFunc.Of(ReadFrame).Addr() as USize, ffi.CFunc.Of(Allocate).Addr() as USize, ffi.CFunc.Of(FreeState).Addr() as USize) {
+        Println("LIN_INIT #" + I64ToString(CurrentPatch()))
+    }
+}
+
+fun OnExit(data: USize, level: I32) {
+    if level == 2 {
+        Println("LIN_HANDLES " + I64ToString(ffi.GcHandle.ActiveCount()))
+        Println("LIN_CONTEXTS " + I64ToString(services.ActiveCount()))
+        godot.Stop()
+        Println("LIN_EXIT")
+    }
+}
+
+@Export("lin_godot_init")
+pub fun InitExtension(proc: USize, lib: USize, init: *godot.InitInfo) -> U8 {
+    if !godot.Start(proc, lib) { return 0 }
+    if !godot.SetCallbacks(proc,ffi.CFunc.Of(HostNotification).Addr() as USize,ffi.CFunc.Of(HostInput).Addr() as USize) { return 0 }
+    Println("LIN_ABI 4.8")
+    init.minimum_initialization_level = 2
+    init.userdata = 0
+    init.initialize = ffi.CFunc.Of(OnInit).Addr() as USize
+    init.deinitialize = ffi.CFunc.Of(OnExit).Addr() as USize
+    1
+}

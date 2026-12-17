@@ -12,9 +12,10 @@ const digest = crypto.createHash("sha256").update(bytes).digest("hex");
 const moduleBytes = new WebAssembly.Module(bytes);
 for (const item of WebAssembly.Module.imports(moduleBytes)) {
   assert.equal(item.module,"env");
-  assert.match(item.name,/^gd_(receive|frame|lookup|label|move|flag|scene|call|protocol)$/);
+  assert.match(item.name,/^gd_(frame|log|test|build|top|pop|type|put|get|callv|keep|drop|signal|command|mobile|storage|audio|request|files)$/);
 }
-const steps = process.argv[3] ? JSON.parse(fs.readFileSync(process.argv[3],"utf8")) : [];
+const exportsList = WebAssembly.Module.exports(moduleBytes).map(x=>x.name);
+for (const name of ["lin_notify","lin_command","lin_frame","memory"]) assert(exportsList.includes(name),name);
 async function check(legacy) {
   const adapter = {window: {}};
   const globals = {__adapter: adapter};
@@ -37,26 +38,13 @@ async function check(legacy) {
   assert.equal(legacy?globals.LinGame:adapter.window.LinGame,game);
   assert.equal(calls,1);
   assert.equal(game.test,false);
-  const run=(...op)=>JSON.parse(game.dispatch(...op));
-  require("./wechat_scene")(game);
-  const init=run(0);
-  assert(init.value>=0);
-  assert.equal(run(-2,1).value,-3);
-  assert.equal(run(-3).value,0);
-  assert.equal(run(-4,2147483647).value,-3);
-  for (const step of steps) {
-    const result=run(...step.command);
-    assert(result.value>=0,JSON.stringify(step));
-    if (step.value!==undefined) assert.equal(result.value,step.value);
-    const view=JSON.parse(game.snapshot(step.kind || 0));
-    for (const [index,expected] of Object.entries(step.view || {})) {
-      assert.equal(view[Number(index)],expected,JSON.stringify(step));
-    }
-    if (step.flags) assert.equal(result.batch.filter(x=>x[0]==="flag").length,step.flags);
-  }
+  assert.equal(game.dispatch(0),-1,"Commands before the engine is attached must fail");
+  assert.equal(game.dispatch(-2,1),-1);
+  assert.equal(game.snapshot(0),"[]");
+  assert.throws(()=>game.attach({}),/Variant ABI/);
 }
 (async()=>{
   await check(false);
   await check(true);
-  console.log("PASS local WXWebAssembly contract; "+steps.length+" game steps x 2 loaders; no WeChat device");
+  console.log("PASS WXWebAssembly handoff with both loader shapes. Gameplay runs in the WebGL test.");
 })().catch(error=>{console.error(error); process.exitCode=1;});

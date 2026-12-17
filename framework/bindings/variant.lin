@@ -1,0 +1,116 @@
+//! Borrowed Godot Variant slots. Scopes nest across callbacks. Do not store a slot after ReleaseTo.
+@file:NoGC
+@file:Unsafe
+
+pub struct V { pub slot: I32 = 0 }
+
+pub fun Mark() -> I32 { StackHeight() }
+
+pub fun ReleaseTo(mark: I32) {
+    if mark >= 0 && mark <= StackHeight() { StackPop(mark) }
+}
+
+pub fun Int(n: I64) -> V {
+    var number = n
+    V{ slot: StackPut(2,(&number) as USize,8) }
+}
+
+pub fun Flag(ok: Bool) -> V {
+    var flag: U8 = if ok { 1 } else { 0 }
+    V{ slot: StackPut(1,(&flag) as USize,1) }
+}
+
+pub fun Real(n: F64) -> V {
+    var value = n
+    V{ slot: StackPut(3,(&value) as USize,8) }
+}
+
+pub fun XY(x: F64,y: F64) -> V {
+    var pair = Vector2.New(x as F32,y as F32)
+    V{ slot: StackPut(5,(&pair) as USize,8) }
+}
+
+pub fun Rectangle(x: F64,y: F64,w: F64,h: F64) -> V {
+    var values: Array[F32,4] = [x as F32,y as F32,w as F32,h as F32]
+    V{ slot: StackPut(7,values.AsPtr() as USize,16) }
+}
+
+pub fun RGBA(red: F64,green: F64,blue: F64,alpha: F64) -> V {
+    var values: Array[F32,4] = [red as F32,green as F32,blue as F32,alpha as F32]
+    V{ slot: StackPut(20,values.AsPtr() as USize,16) }
+}
+
+pub fun Obj(id: I64) -> V {
+    var number = id
+    V{ slot: StackPut(24,(&number) as USize,8) }
+}
+
+pub fun Nil() -> V { V{ slot: StackPut(0,0,0) } }
+
+pub unsafe fun Bytes(data: *U8, length: I64) -> V {
+    if length < 0 || length > 16777216 || (length > 0 && data as USize == 0) { return V{} }
+    V{ slot: StackPut(29,data as USize,length as I32) }
+}
+
+pub unsafe fun Utf8(data: *U8, length: I64) -> V {
+    if !ValidBytes(data,length) || length > 16777216 { return V{} }
+    V{ slot: StackPut(4,data as USize,length as I32) }
+}
+
+/// Keep a resource or engine value across frames. Each successful retain needs exactly one release.
+pub struct Retained { pub ticket: I32 = 0 }
+
+def Retained {
+    pub fun Read(self) -> V {
+        if self.ticket <= 0 { return V{} }
+        var t = self.ticket
+        V{ slot: StackPut(-2,(&t) as USize,4) }
+    }
+    pub fun Release(self) -> Bool { self.ticket > 0 && DropSlot(self.ticket) == 1 }
+}
+
+def V {
+    pub fun Keep(self) -> Retained { Retained{ ticket: KeepSlot(self.slot) } }
+    pub fun Type(self) -> I32 { StackType(self.slot) }
+    pub fun Valid(self) -> Bool { self.Type() > 0 }
+    pub fun Boolean(self) -> Bool {
+        var value: U8 = 0
+        StackGet(self.slot,1,(&value) as USize,1) == 1 && value != 0
+    }
+    pub fun Integer(self) -> I64 {
+        var value: I64 = 0
+        _ = StackGet(self.slot,2,(&value) as USize,8)
+        value
+    }
+    pub fun Number(self) -> F64 {
+        if self.Type() == 2 { return self.Integer() as F64 }
+        var value: F64 = 0.0
+        _ = StackGet(self.slot,3,(&value) as USize,8)
+        value
+    }
+    pub fun Id(self) -> I64 {
+        var value: I64 = 0
+        _ = StackGet(self.slot,24,(&value) as USize,8)
+        value
+    }
+    pub fun Position(self) -> Vector2 {
+        var result = Vector2{}
+        _ = StackGet(self.slot,5,(&result) as USize,8)
+        result
+    }
+    // Returns required byte count. If capacity is insufficient, the buffer is untouched.
+    pub unsafe fun Copy(self, data: *U8, capacity: I64) -> I64 {
+        let kind = self.Type()
+        if (kind != 29 && kind != 4) || capacity < 0 || capacity > 16777216 || (capacity > 0 && data as USize == 0) { return -1 }
+        StackGet(self.slot,kind,data as USize,capacity as I32) as I64
+    }
+    pub unsafe fun InvokeUtf8(self, data: *U8, length: I64, args: Slice[V]) -> V {
+        if self.slot <= 0 || !ValidBytes(data,length) || length <= 0 || length > 256 || args.Len() > 16 { return V{} }
+        var values: Array[I32,16] = Array.Zero()
+        for i in 0..args.Len() {
+            if args[i].slot <= 0 { return V{} }
+            values[i] = args[i].slot
+        }
+        V{ slot: StackCall(self.slot,data,length as I32,values.AsPtr(),args.Len() as I32) }
+    }
+}

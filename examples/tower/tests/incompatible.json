@@ -6,5 +6,9 @@
   "src/main.lin": [
     "rules.TouchRadius(61)",
     "rules.TouchRadius(61, 0)"
+  ],
+  "src/screen.lin": [
+    "rules.TouchRadius(61)",
+    "rules.TouchRadius(61, 0)"
   ]
 }

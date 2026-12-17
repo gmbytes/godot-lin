@@ -1,0 +1,139 @@
+//! Two verified copies per slot. Failed writes never overwrite the last known-good save.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub fun Dict() -> godot.V { Parse(godot.Str("{}")) }
+pub fun Set(obj: godot.V, name: String, value: godot.V) -> Bool {
+    obj.Type() == 27 && obj.Call("set",godot.Str(name),value).Boolean()
+}
+
+pub fun Absolute(path: godot.V) -> godot.V {
+    godot.Singleton("ProjectSettings").Call("globalize_path",path)
+}
+
+fun Folder() -> godot.V {
+    Join(Join(godot.Str("user://lin/"),Identity().Get("game")),godot.Str(if IsTesting() { "/test/" } else { "/state/" }))
+}
+
+// Packaged res:// assets stay in Godot. WeChat persists downloads under its user sandbox.
+fun MobilePath(path: godot.V) -> Bool {
+    if !Mobile() || path.Type() != 4 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    path.Call("begins_with",godot.Str("user://lin/")).Boolean()
+}
+
+pub fun EnsureDir(path: godot.V) -> Bool {
+    if MobilePath(path) { return MobileFile(3,path.slot,0,0) == 1 }
+    let status = godot.Static("DirAccess","make_dir_recursive_absolute",Absolute(path))
+    status.Type() == 2 && status.Integer() == 0
+}
+
+pub fun DeleteFile(path: godot.V) -> Bool {
+    if !Exists(path) { return true }
+    if MobilePath(path) { return MobileFile(4,path.slot,0,0) == 1 }
+    let status = godot.Static("DirAccess","remove_absolute",Absolute(path))
+    status.Type() == 2 && status.Integer() == 0
+}
+
+pub fun RenameFile(src: godot.V,dest: godot.V) -> Bool {
+    if MobilePath(src) || MobilePath(dest) {
+        return MobilePath(src) && MobilePath(dest) && MobileFile(5,src.slot,dest.slot,0) == 1
+    }
+    let status = godot.Static("DirAccess","rename_absolute",Absolute(src),Absolute(dest))
+    status.Type() == 2 && status.Integer() == 0
+}
+
+pub fun WriteChecked(path: godot.V,bytes: godot.V) -> Bool {
+    if path.Type() != 4 || bytes.Type() != 29 || bytes.Size() <= 0 || bytes.Size() > 16777216 { return false }
+    let base = godot.Mark()
+    defer { godot.ReleaseTo(base) }
+    if MobilePath(path) {
+        if MobileFile(6,path.slot,bytes.slot,0) != 1 { return false }
+    } else {
+        let file = godot.Static("FileAccess","open",path,godot.Int(2))
+        if !file.Valid() { return false }
+        let ok = file.Call("store_buffer",bytes).Boolean()
+        _ = file.Call("flush")
+        _ = file.Call("close")
+        if !ok { return false }
+    }
+    let after = ReadBytes(path,bytes.Size())
+    after.Type() == 29 && Same(Digest(bytes),Digest(after))
+}
+
+fun SavePath(slot: godot.V) -> godot.V { Join(Join(Folder(),slot),godot.Str(".json")) }
+
+fun RawSave(path: godot.V,backup: Bool) -> godot.V {
+    if Mobile() { return MobileLoad(path,backup) }
+    let file = if backup { Join(path,godot.Str(".bak")) } else { path }
+    let bytes = ReadBytes(file,1048576)
+    if bytes.Type() != 29 { return godot.V{} }
+    bytes.Call("get_string_from_utf8")
+}
+
+fun Decode(raw: godot.V) -> godot.V {
+    if raw.Type() != 4 || raw.Call("is_empty").Boolean() { return godot.V{} }
+    let record = Parse(raw)
+    if record.Type() != 27 || !Same(record.Get("game"),Identity().Get("game")) || !IntRange(record.Get("schema"),1,2147483647) { return godot.V{} }
+    let data = record.Get("payload")
+    if data.Type() != 4 || !Same(data.Call("sha256_text"),record.Get("checksum")) { return godot.V{} }
+    let content = Parse(data)
+    if content.Type() != 27 { return godot.V{} }
+    _ = Set(record,"value",content)
+    record
+}
+
+pub fun LoadRecord(slot: godot.V) -> godot.V {
+    if !SafeName(slot) { return godot.V{} }
+    let path = SavePath(slot)
+    let primary = Decode(RawSave(path,false))
+    if primary.Valid() { return primary }
+    Decode(RawSave(path,true))
+}
+
+pub fun LoadState(slot: String,schema: I64) -> godot.V {
+    let record = LoadRecord(godot.Str(slot))
+    if record.Type() != 27 || !IntRange(record.Get("schema"),schema,schema) { return godot.V{} }
+    record.Get("value")
+}
+
+pub fun WriteRecord(slot: godot.V,value: godot.V,schema: I64) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if !SafeName(slot) || value.Type() != 27 || schema < 1 || schema > 2147483647 { return false }
+    let record = Dict()
+    let payload = Json(value)
+    if !Set(record,"schema",godot.Int(schema)) || !Set(record,"game",Identity().Get("game")) ||
+       !Set(record,"payload",payload) || !Set(record,"checksum",payload.Call("sha256_text")) { return false }
+    let text = Json(record)
+    let bytes = text.Call("to_utf8_buffer")
+    if bytes.Size() <= 0 || bytes.Size() > 1048576 { return false }
+    let path = SavePath(slot)
+    let previous = RawSave(path,false)
+    let valid = Decode(previous)
+    let fallback = if valid.Valid() { valid } else { Decode(RawSave(path,true)) }
+    // A downgraded client must not clobber a newer save it cannot interpret.
+    if fallback.Type() == 27 && fallback.Get("schema").Number() > schema as F64 { return false }
+    if Mobile() { return MobileSave(path,text,if valid.Valid() { previous } else { godot.Str("") }) }
+    if !EnsureDir(Folder()) { return false }
+    let temp = Join(path,godot.Str(".tmp"))
+    let backup = Join(path,godot.Str(".bak"))
+    if !WriteChecked(temp,bytes) { return false }
+    if valid.Valid() {
+        if !DeleteFile(backup) || !RenameFile(path,backup) { return false }
+    } else if !DeleteFile(path) { return false }
+    if RenameFile(temp,path) { return true }
+    if !Exists(path) && Exists(backup) { _ = RenameFile(backup,path) }
+    false
+}
+
+pub fun SaveState(slot: String,value: godot.V,schema: I64) -> Bool { WriteRecord(godot.Str(slot),value,schema) }
+
+// A migration is single-step and copy-on-write. The caller provides the transformed dictionary.
+pub fun Migrate(slot: String,from: I64,updated: godot.V) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    from > 0 && from < 2147483647 && LoadState(slot,from).Type() == 27 && SaveState(slot,updated,from+1)
+}

@@ -1,0 +1,79 @@
+//! Web has one root. All calls into the game VM use scalar WASM imports.
+@file:Unsafe
+import godot
+import services
+
+unsafe var active: ?^GameVM = .None
+
+@Extern("gd_log", lib: "env")
+fun Output(p: I32, n: I32)
+@Extern("gd_test", lib: "env")
+fun WebTest() -> I32
+
+@Extern("gd_build", lib: "env")
+fun ReadBuild(p: I32, size: I32) -> I32
+fun Fingerprint() -> godot.V {
+    var buf: Array[U8,64] = Array.Zero()
+    if ReadBuild(buf.AsPtr() as I32,64) != 64 { return godot.Str("") }
+    godot.Utf8(buf.AsPtr(),64)
+}
+
+fun Trace(text: String) {
+    pin (text) { Output(text.AsPtr() as I32,text.Len() as I32) }
+}
+
+@Export("lin_notify")
+pub fun WebEvent(what: I32, first: I32, second: I32) {
+    if what == 13 {
+        let node = godot.Node{ id: 1 }
+        active = .Some(box GameVM{ node:node; token:services.Acquire(node) })
+    }
+    if let .Some(vm) = active {
+        if what == -2 {
+            let op = godot.SignalCommand(first)
+            if op > 0 { _ = CommandVM(vm,op as I64,second as I64,0) }
+            return
+        }
+        NotifyVM(vm,what,first as I64,what == 13 && WebTest() != 0)
+        if what == 11 {
+            _ = services.Release(vm.token)
+            active = .None
+        }
+    }
+}
+
+@Export("lin_command")
+pub fun WebStep(op: I32, first: I32, second: I32) -> I32 {
+    if let .Some(vm) = active {
+        let mark = godot.Mark()
+        let previous = services.SwapServices(vm.token)
+        defer { godot.ReleaseTo(mark); _ = services.SwapServices(previous) }
+        if op <= 0 && services.IsTesting() {
+            if let .Some(game) = vm.game {
+                if op == -3 { return 0 }
+                if op == 0 { Restart(game); return 0 }
+                if op == -1 || op == -4 {
+                    let id = if op == -1 { 0 } else { first as I64 }
+                    if ApplyProfile(game,id) { return 0 }
+                }
+            }
+            return -3 as I32
+        }
+        return CommandVM(vm,op as I64,first as I64,second as I64) as I32
+    }
+    -1 as I32
+}
+
+@Extern("gd_frame", lib: "env")
+fun FrameReady(p: I32, n: I32)
+
+@Export("lin_frame")
+pub fun ReadFrame(kind: I32) {
+    if let .Some(vm) = active {
+        if let .Some(game) = vm.game {
+            let words = ReadView(game,kind as I64)
+            if words.Len() == 0 || words.Len() > 4096 { return }
+            pin (words) { FrameReady(words.AsPtr() as I32, words.Len() as I32) }
+        }
+    }
+}

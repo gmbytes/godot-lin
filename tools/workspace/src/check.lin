@@ -32,6 +32,56 @@ fun Generate(mode: String) {
 	Println(text.Trim())
 }
 
+fun CheckApiClasses() {
+    let work = Temp(API_ROOT)
+    StageBinding(work,false,[],true)
+    StageServices(work)
+    Run(Compiler(),["check",work + "/godot","--deny-warnings"],"",API_ROOT + "/classes.log")
+    Run(Compiler(),["check",work + "/services","--deny-warnings"],"",API_ROOT + "/services.log")
+    Run("node",["tests/nogc.mjs",Absolute(Compiler()),work],"","")
+    RemoveTree(work)
+    Println("PASS Godot.Lin generated API type check")
+}
+
+fun CheckScenes() {
+	let tmp = Temp("bin/games")
+	let id = "binding_check"
+	let folder = tmp + "/games/" + id
+	Create(id,folder)
+	let editor = folder + "/godot"
+	Write(editor + "/main.tscn", Read("tests/runtime/bindings.tscn"))
+	for file in ["enemy.tscn","stage_3d.tscn","paint.tres","cube.tres","tone.tres"] {
+		Copy(BINDING + "/tests/project/" + file,editor + "/" + file)
+	}
+	let actions = folder + "/tests"
+	Clean(actions)
+	Write(actions + "/touch.json","{\"steps\":[{\"wait\":\"BINDING_RESULT PASS\"}],\"expect\":[\"BINDING_RESULT PASS\"]}")
+	let output = tmp + "/products/" + id
+	for platform in ["windows","web","wechat"] {
+		var g = LoadGame(id,folder,output,"keys/tests/"+id,platform)
+		g.suite = "bindings"
+		if platform == "windows" {
+			WindowsBuild(g)
+			Smoke(g,1)
+			Require(Read(g.root + "/native_test.log").Contains("BINDING_3D enabled"), "Native 3D required")
+		} else {
+			ExportGame(g,true)
+			var log = g.root + "/web_test.log"
+			if platform == "wechat" {
+				Write(g.root+"/page.html",WebPage(g))
+				Run("node",["tools/exporters/wechat/exporter.mjs","test",g.id,g.root,g.path],"","")
+				log = g.root + "/wechat_game.log"
+			} else {
+				Run("node",["tests/platforms/web.mjs","fixture",g.id,g.path,g.platform,g.root],"","")
+				Require(Read(log).Contains("BINDING_3D enabled"),"Full Web 3D required")
+			}
+			Require(Read(log).Contains("BINDING_RESULT PASS") && !Read(log).Contains("CHECK_FAILED"),log)
+		}
+		Println("PASS binding scene " + platform)
+	}
+	RemoveTree(tmp)
+}
+
 fun CheckStarter(platform: String) {
 	let tmp = Temp("bin/games")
 	let id = "port_check"
@@ -66,7 +116,7 @@ fun IsExact(p: String) -> Bool {
 }
 
 fun CheckGame(folder: String) {
-	for item in ["game.json", "fixed/game_bootstrap/main.lin", "fixed/game_state/state.lin", "fixed/game_rules_base", "godot/main.tscn", "godot/main.gd", "godot/project.godot", "godot/tests/smoke.gd"] {
+	for item in ["game.json", "fixed/game_bootstrap/main.lin", "fixed/game_state/state.lin", "fixed/game_rules_base", "godot/main.tscn", "godot/project.godot", "fixed/game_bootstrap/smoke.lin", "fixed/game_bootstrap/screen.lin"] {
 		Require(IsExact(folder + "/" + item), "Missing " + folder + "/" + item)
 	}
 	for module in ModuleNames() {
@@ -82,11 +132,11 @@ fun CheckGame(folder: String) {
 	}
 	let editor = folder + "/godot"
 	for file in Files(editor, EditorSkip(editor)) {
-		if !Has([".gd", ".tscn", ".godot", ".tres"], path.Path.New(file).Ext()) {
+		if !Has([".tscn", ".godot", ".tres"], path.Path.New(file).Ext()) {
 			continue
 		}
 		for item in Read(file).Split("\"") {
-			if !item.StartsWith("res://") || !Has([".gd", ".tscn", ".tres", ".ttf"], path.Path.New(item).Ext()) {
+			if !item.StartsWith("res://") || !Has([".tscn", ".tres", ".ttf"], path.Path.New(item).Ext()) {
 				continue
 			}
 			let ref = item.Slice(6, item.Len())
@@ -125,7 +175,7 @@ fun SourceFiles() -> List[String] {
 }
 
 fun CheckWorkspace() {
-	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/web.lin", "src/codes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "web/bridge.js", "web/scene.gd", "tools/bindgen/lin.toml"] {
+	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/web.lin", "src/codes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml"] {
 		Require(IsExact(BINDING + "/" + part), "Missing Godot.Lin binding: " + part)
 	}
 	let ids = Games()
@@ -137,13 +187,13 @@ fun CheckWorkspace() {
 			Links(file)
 		}
 	}
-	for name in ["tools", "tests", "docs", FIXED, PLATFORMS, STARTER, "tools/workspace/lin.toml", "tools/workspace/src/main.lin", "tools/bundle/main.mjs", "tools/shared", "tools/exporters", "tools/release", "tests/platforms", "tests/runtime"] {
+	for name in ["tools", "tests", "docs", FIXED, PLATFORMS, STARTER, GAME_HOST, "tools/workspace/lin.toml", "tools/workspace/src/main.lin", "tools/bundle/main.mjs", "tools/shared", "tools/exporters", "tools/release", "tests/platforms", "tests/runtime"] {
 		Require(IsExact(name), name)
 	}
 	for file in fs.ListEntries("tools") {
 		Require(file == "readme.md" || fs.IsDirectory("tools/" + file), "Keep each tool in its own folder: " + file)
 	}
-	Require(!fs.Exists("templates") && !fs.Exists("platform"), "Obsolete root folders")
+	Require(!fs.Exists("templates") && !fs.Exists("platform") && !fs.Exists("runtime"), "Obsolete root folders")
 	for id in ids {
 		let g = Project(id, "windows")
 		let pkg = Field(Json(g.path + "/game.json"), "android_id")
@@ -155,13 +205,21 @@ fun CheckWorkspace() {
 		}
 	}
 	CheckGame(STARTER)
+	for name in ["native", "web", "session", "bytecode", "preset"] {
+		Require(IsExact(GAME_HOST + "/" + name + ".lin"), "Missing game host template: " + name)
+	}
 	let seen: Set[String] = Set.New()
 	for dir in SourceFolders() {
 		for file in Files(dir, skip) {
 			Require(!seen.Has(file.ToLower()), "Case conflict: " + file)
 			seen.Add(file.ToLower())
+            let ext = path.Path.New(file.ToLower()).Ext()
+            Require(!Has([".gd",".gdc",".gde"], ext) && !file.EndsWith(".gd.uid"), "GDScript is outside the Lin runtime contract: " + file)
+            if file.EndsWith(".lin") && (file.StartsWith("framework/bindings/") || file.StartsWith("framework/fixed/") || file.StartsWith("framework/platforms/")) {
+                Require(Has(Read(file).Replace("\r","").Split("\n"),"@file:NoGC"),"Framework file requires @file:NoGC: "+file)
+            }
 			for part in file.Split("/") {
-				if part == ".keep" { continue }
+				if part == ".keep" || part == "SCsub" { continue }
 				let stem = part.Split(".")[0]
 				Require(ValidID(stem) && part.ToLower() == part, "Expected lower_snake_case: " + file)
 			}

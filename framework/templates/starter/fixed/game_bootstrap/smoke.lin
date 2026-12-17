@@ -1,0 +1,68 @@
+import godot
+import services
+import std.strings
+
+struct Probes { count:I64 = 0; failed:I64 = 0 }
+fun Expect(t: ^Probes,ok: Bool,label: String) {
+    t.count += 1
+    if !ok { t.failed += 1; Trace("STARTER_CHECK_FAILED "+label) }
+}
+fun ProfileValues(g: ^Game,expected: List[I64]) -> Bool {
+    let data = ReadView(g,1)
+    for i in 0..6 { if data[i] as I64 != expected[i] { return false } }
+    true
+}
+fun RunSmoke(g: ^Game) {
+    let t = box Probes{}
+    let a = [2,1,42,0,3,9999]
+    let b = [3,2,50,0,3,9999]
+    let c = [3,2,50,2,4,10000]
+    Expect(t,ProfileValues(g,a),"six initial modules")
+    let levels = services.Parse(services.Asset(godot.Str("config/levels")).Call("get_string_from_utf8"))
+    Expect(t,levels.Get("rows").At(0).Get("label").Is("Warm up"),"table")
+    Expect(t,g.hint == "Tap the moving star","localization")
+    Expect(t,!services.Language("missing") && services.Text("not_found","fallback").Is("fallback"),"language fallback")
+    let rows = services.Parse(godot.Str("[{\"id\":\"a\",\"v\":3},{\"id\":\"b\",\"v\":4}]"))
+    Expect(t,services.IndexRows("level",rows,"id"),"index rows")
+    _ = services.Set(rows.At(1),"id",godot.Str("a"))
+    Expect(t,!services.IndexRows("level",rows,"id") && services.Row("level",godot.Str("b")).Get("v").Number() == 4.0,"atomic duplicate rejection")
+    Expect(t,services.PutValue("session/hp",godot.Int(17)) && services.Value("session/hp").Integer() == 17 && services.RemoveBranch("session") == 1 && !services.Value("session/hp").Valid(),"session values")
+    Expect(t,services.SetPreference("probe",godot.Flag(true)) && services.Preference("probe").Boolean() && services.SetPreference("probe",godot.Nil()),"preferences")
+    let cache = services.CacheStats()
+    let lease = services.AcquireAsset(godot.Str("config/plain"))
+    Expect(t,lease.Read().Type() == 29 && services.CacheStats().hits > cache.hits,"asset cache hit")
+    Expect(t,!services.TrimAssets(0) && services.CacheStats().entries == 4,"pinned dependencies")
+    Expect(t,lease.Release() && !lease.Release() && !lease.Read().Valid(),"stale asset handle")
+    Expect(t,services.TrimAssets(0) && services.CacheStats().bytes == 0,"evict dependency graph")
+    Expect(t,services.SetCacheLimit(1) && !services.Asset(godot.Str("textures/star")).Valid(),"reject over budget")
+    Expect(t,services.SetCacheLimit(cache.limit) && services.Asset(godot.Str("config/plain")).Valid(),"load after trim")
+    let cycle = services.Parse(godot.Str("{\"a\":{\"dependencies\":[\"b\"]},\"b\":{\"dependencies\":[\"a\"]}}"))
+    Expect(t,!services.ValidDependencies(cycle),"reject dependency cycle")
+    let missing = services.Parse(godot.Str("{\"a\":{\"dependencies\":[\"missing\"]}}"))
+    Expect(t,!services.ValidDependencies(missing),"reject missing dependency")
+    let root = services.Host()
+    Expect(t,godot.Obj(root.GetNode("../Target/Core").id).Call("get_texture").Id() != 0,"texture")
+    let audio = services.PlayWave(services.Asset(godot.Str("audio/point")),1,0.5)
+    Expect(t,audio != 0 && services.StopSound(audio),"sound")
+    Expect(t,ApplyProfile(g,1) && ProfileValues(g,b),"first patch")
+    Expect(t,ApplyProfile(g,0) && ProfileValues(g,a),"revert")
+    let hit = root.GetButton("../Target/Hit")
+    let action = godot.Callable.New(root,3)
+    Expect(t,g.connected && hit.Pressed().IsConnected(action) && !hit.Pressed().Connect(action),"one listener")
+    Expect(t,Contains(g,g.x,g.y) && !Contains(g,g.x+40,g.y+40),"circular hit test")
+    let pos = g.target.GetPosition() ?? godot.Vector2{}
+    Expect(t,pos.x as I64 == g.x && pos.y as I64 == g.y,"position")
+    _ = godot.Obj(hit.id).Call("emit_signal",godot.Key("pressed"))
+    Expect(t,g.score == 2,"signal delivery")
+    Expect(t,ApplyProfile(g,2) && ProfileValues(g,c),"six cumulative modules")
+    Expect(t,g.score == 2,"score retained")
+    Expect(t,services.Manifest().Get("profiles").Get("2").Get("modules").Size() == 6,"manifest")
+    Expect(t,OnCommand(g,1,g.x,g.y) == 5,"V2 reward")
+    Expect(t,ApplyProfile(g,0) && g.score == 5,"rollback")
+    Restart(g)
+    Expect(t,g.score == 0 && hit.Pressed().IsConnected(action),"restart")
+    _ = godot.Obj(hit.id).Call("emit_signal",godot.Key("pressed"))
+    Expect(t,g.score == 2,"one callback after reset")
+    Trace("STARTER_RESULT "+(if t.failed == 0 { "PASS" } else { "FAIL" })+" checks="+I64ToString(t.count)+" code="+(RuleMode()=="lbc").ToString())
+    if TargetId() != "wasm32-none" { services.EndTest(t.failed) }
+}

@@ -92,6 +92,43 @@ unsafe fun Wide(p: String) -> *U16 {
 	}
 }
 
+// An exclusive file handle synchronizes CLI processes. Windows releases the
+// handle even after a failed build. An existing file alone never blocks a run.
+@Extern("CreateFileW", lib: "kernel32")
+unsafe fun OpenExclusive(name: *U16, access: U32, sharing: U32, security: I64, creation: U32, flags: U32, template: I64) -> I64
+
+@Extern("GetLastError", lib: "kernel32")
+unsafe fun BuildLockError() -> U32
+
+@Extern("CloseHandle", lib: "kernel32")
+unsafe fun CloseBuildHandle(handle: I64) -> I32
+
+fun BuildLock(name: String) -> I64 {
+	Require(ValidID(name), name)
+	Dir(CACHE)
+	let path = CACHE + "/" + name + ".lock"
+	SafePath(path)
+	unsafe {
+		let file = Wide(path)
+		defer { ffi.Free(file as *ffi.CVoid) }
+		for i in 0..1200 {
+			// GENERIC_WRITE, no sharing, OPEN_ALWAYS.
+			let handle = OpenExclusive(file, 0x40000000, 0, 0, 4, 0x80, 0)
+			if handle != -1 { return handle }
+			let code = BuildLockError()
+			Require(code == 32, "Cannot lock " + path + " (Windows " + code.ToString() + ")")
+			if i == 0 { Println("Waiting for " + name) }
+			time.SleepMillis(100)
+		}
+	}
+	Require(false, "Timed out waiting for " + path)
+	-1
+}
+
+fun ReleaseBuildLock(handle: I64) {
+	unsafe { Require(CloseBuildHandle(handle) != 0, "Cannot close build lock") }
+}
+
 fun CheckLink(p: String) {
 	unsafe {
 		let ptr = Wide(p)

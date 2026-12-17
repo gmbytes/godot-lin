@@ -35,11 +35,16 @@ fun DistDigest(dir: String) -> String {
 	hash.Sha256Hex(String.Join(items, "\0"))
 }
 
+fun PublishWechat(g: Game, fresh: Bool) {
+	let action = if fresh { "fresh" } else { "preview" }
+	Run("node", ["tools/exporters/wechat/exporter.mjs", action, g.id, g.root, g.path], "", "")
+}
+
 fun Publish(g: Game) {
 	Require(!Has(["ios", "macos"], g.platform), "Apple link probes are not standalone exports")
 	if g.platform == "wechat" {
 		// 微信导入工程保留本机 AppID 和开发者工具设置。
-		Run("node", ["tools/exporters/wechat/exporter.mjs", "preview", g.id, g.root, g.path], "", "")
+		PublishWechat(g,false)
 		return
 	}
 	let source = g.packages + "/fixed"
@@ -69,7 +74,8 @@ fun Publish(g: Game) {
 		Copy("docs/third_party.md", staged + "/notices/third_party.md")
 		let font = g.editor + "/fonts/ofl.txt"
 		if fs.Exists(font) { Copy(font, staged + "/notices/ofl.txt") }
-		let notice = DEPS + "/templates/compact_2d/godot_copyright.txt"
+		let variant = if g.platform == "web" { "full" } else { "compact_2d" }
+		let notice = TemplateDir(variant) + "/godot_copyright.txt"
 		if fs.Exists(notice) { Copy(notice, staged + "/notices/godot.txt") }
 	}
 	let digest = DistDigest(staged)

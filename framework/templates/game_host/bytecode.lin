@@ -1,0 +1,34 @@
+//! Local/test channels allowed to load signed cumulative bytecode.
+@file:Unsafe
+import std.hot
+import godot
+
+unsafe var reloads: I64 = 0
+unsafe var lastId: I64 = 0
+
+fun InitRules() {
+    hot.OnReload((report: ^hot.HotReport) => {
+        reloads += 1
+        lastId = report.patchId as I64
+    })
+}
+
+fun CurrentPatch() -> I64 { hot.ActivePatchId() as I64 }
+
+fun SwitchRules(game: ^Game, version: I64, patch: I64, functions: I64, payload: godot.V) -> Bool {
+    if patch == 0 { hot.RevertAll(); return CurrentPatch() == 0 }
+    let data = VmBytes(payload,1048576)
+    if data.Len() == 0 || functions <= 0 { return false }
+    let before = reloads
+    match hot.LoadPatch(data) {
+        .Err(reason) => { Println("LIN_REJECT " + reason); return false }
+        .Ok(report) => {
+            if reloads != before + 1 || lastId != patch || report.patchedFuncs != functions || CurrentPatch() != patch {
+                hot.RevertAll()
+                return false
+            }
+            Println("LIN_PATCH " + I64ToString(patch) + " functions=" + I64ToString(functions))
+        }
+    }
+    true
+}

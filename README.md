@@ -8,7 +8,7 @@
 
 ### 1. 在 Windows 上运行 Tower
 
-使用 Windows x64 和 PowerShell。已安装 Git 和 [just](https://github.com/casey/just) 的用户可以直接克隆仓库。使用 WinGet 安装时，在下面两条命令执行完后重新打开 PowerShell。
+使用 Windows x64 和 PowerShell。准备 Git、[just](https://github.com/casey/just) 和 [Node.js 24](https://nodejs.org/dist/latest-v24.x/)。用 WinGet 安装 Git 和 just 后，重新打开 PowerShell，检查 `node --version`。
 
 ```powershell
 winget install --exact --id Git.Git
@@ -29,11 +29,13 @@ just setup
 just run tower
 ```
 
-`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.11.1** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。运行 Windows 示例无需修改 Godot 源码、安装 Python、Node.js 或全局 Lin，也无需初始化微信插件。
+`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.12.0** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
+
+**升级 Lin**　执行 `just setup` 和 `just lin version`，再为各目标重新构建固定包和更新包。不要把旧版 `game.lbc` 投放到新版运行时。Windows 与 WASM 使用官方编译器，Linux、Android 和 Apple 的宿主适配及检查方法见[工具链说明](docs/validation.md#lin-工具链)。
 
 从旧版本更新 Git 工作区时用 `git pull --recurse-submodules` 同步锁定的子模块。源码 ZIP 由 `just bundle` 生成，已包含绑定源码。原有游戏的服务调用迁移见[移植指南](docs/porting.md)。
 
-看到「苔光防线」后，点击「开始第 1 波」手动游玩，或按 **F2** 自动演示 8 波。战斗中按 **F5** 切到「花期」，按 **F6** 回到「初始」。按 **F1** 查看帮助、**F3** 打开调试面板、**H** 查看战报。
+看到「苔光防线」后，点击「开始第 1 波」手动游玩，或按 **F2** 自动演示 8 波。战斗中按 **F5** 切到「花期」，按 **F6** 回到「初始」。按 **F1** 查看帮助、**P** 暂停或继续、**H** 查看战报。
 
 <details>
 <summary>查看 Windows 和 Android 运行截图</summary>
@@ -60,6 +62,8 @@ just run tower
 | 运行自动测试 | `just test tower` | 检查战斗、规则切换和结算，成功时输出 `TOWER_RESULT PASS` |
 | 导出 Windows 版 | `just export tower` | 直接运行 `bin/dist/tower_windows_x86_64/tower.exe` |
 | 打包已导出的 Windows 版 | `just bundle tower` | 生成 `bin/dist/tower_windows_x86_64.zip`，需要 Node.js 24 |
+| 准备 VS Code | `just editor tower`、`just vscode` | 前者生成编辑工程，后者向当前 VS Code 安装语言和游戏帧调试扩展 |
+| 调试与验证 | `just test-editor` | 启动真实 Lin 语言服务和 Godot，验证补全、跳转、断点与逐帧调试 |
 | 查看当前项目的路径 | `just paths tower` | 列出源码、密钥目录和构建产物位置 |
 
 编辑场景时，先执行 `just build tower`，用 `bin/deps/godot/` 下的 Godot 编辑器导入 [project.godot](examples/tower/godot/project.godot)。修改玩法从 [Lin 入口](examples/tower/fixed/game_bootstrap/main.lin) 开始。重新编译前先关闭占用 `game.dll` 的游戏和编辑器。分发 Windows 版时保留整个导出目录，解压后运行 `tower.exe`。
@@ -69,25 +73,27 @@ just run tower
 | 平台参数 | 成品路径（相对于 `bin/dist/`） |
 |---|---|
 | `windows`、`linux` | `tower_windows_x86_64/`、`tower_linux_x86_64/` |
-| `web`、`web-2d` | `tower_web_wasm32/`、`tower_web_2d_wasm32/`，后者需额外的精简模板 |
+| `web`、`web-2d` | `tower_web_wasm32/`、`tower_web_2d_wasm32/`，分别使用 `full` 和 `compact_2d` 引擎 |
 | `wechat` | `tower_wechat_wasm32/`，可直接导入微信开发者工具 |
 | `android` | `tower_android_x86_64/tower_x86_64.apk` |
 | `android-arm64` | `tower_android_aarch64/tower_arm64_v8a.apk` |
 
 ### 3. 在微信开发者工具里运行
 
-准备 Git、Node.js 24 和微信开发者工具。在完成 `just setup` 后执行下面两条命令。
+完成 `just setup` 后，准备微信开发者工具和带 LinHost 的 Web 引擎。首次从源码构建使用 WSL Ubuntu 24.04，也可使用[构建手册](docs/validation.md)指定的已编译模板。
 
 ```powershell
 just plugin
-just preview tower -p wechat
+just web-engine compact_2d
+just device tower -p wechat
+just wechat-targets tower
 ```
 
-1. `just plugin` 首次获取并测试[微信导出插件](https://github.com/gmbytes/godot-lin-for-mini-game)。只在使用微信平台时需要。
-2. 在微信开发者工具选择 **小游戏 → 导入**，打开 **`bin/dist/tower_wechat_wasm32/`**。确认目录中有 `game.js`、`game.json` 和 `project.config.json`。首次可选择小游戏测试号和「不使用云服务」。提示找不到 `app.json` 时，请回到项目列表按小游戏重新导入这个目录。
-3. 点击「编译」。看到战场后点击「演示」，检查八波结算。修改源码后重新执行 `just preview tower -p wechat`，再在同一工程中编译。本机 AppID 和开发者工具设置会保留。
+1. 在开发者工具选择 **小游戏 → 导入**，打开 **`bin/dist/tower_wechat_wasm32/`**。检查 `game.js`、`game.json`、`project.config.json` 和 `compileType=game`。
+2. 编译后确认战场及 QA 状态栏可见。电脑端从「微信开发者工具 → 切换账号」登录有项目开发权限的微信号。点「预览」后用同一微信号扫码。点击「开始第 1 波」，检查声音、后台恢复和重新启动后读档。
+3. `just wechat-targets tower --simulate` 在本地 Chrome 回放 QA 包。`just test tower -p wechat` 回归普通包。`just bundle tower -p wechat` 打包普通版并保留 QA 工程。`just preview tower -p wechat` 可以切回普通版。
 
-如需本地自动检查，安装 Chrome 后运行 `just test tower -p wechat`。该命令在 Node.js 和 Chrome 中模拟微信环境。开发者工具、手机验收和打包步骤见[微信小游戏指南](docs/wechat.md)。
+账号权限、切换版本和 `querySelector` 启动错误见[微信小游戏指南](docs/wechat.md)。
 
 ## 创建自己的游戏
 
@@ -104,7 +110,10 @@ just run forest_run
 | 目录 | 用途 |
 |---|---|
 | [examples/tower/](examples/tower/) | 独立示例的 Lin 战斗和路径、场景、资源与测试 |
-| [framework/fixed/](framework/fixed/) | 启动、状态、资源和通用服务 |
+| [framework/fixed/](framework/fixed/) | Lin NoGC 启动、状态、资源和通用服务 |
+| [framework/bindings/](framework/bindings/) | Lin NoGC 跨平台 Godot 调用与绘制 |
+| [framework/templates/game_host/](framework/templates/game_host/) | 随游戏编译的生命周期、原生 / WASM 入口和规则切换 |
+| [framework/templates/starter/](framework/templates/starter/) | 创建新游戏的初始文件 |
 | [plugins/godot-lin-binding/](https://github.com/gmbytes/godot-lin-binding) | 无 GC 的 Lin 绑定、API 生成器和独立验证工程，所有目标共用 |
 | [framework/platforms/](framework/platforms/) | 原生、Web、微信等运行后端和导出配置 |
 | [plugins/third-party/](plugins/third-party/README.md) | 随工程提交的第三方库源码、许可证与依赖清单 |
@@ -116,9 +125,9 @@ just run forest_run
 
 ## Godot API 绑定
 
-游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。绑定当前选取 39 个类、296 个 Godot 方法签名、86 组读写属性和 26 个信号。六份生成的 Lin 源码全部使用 `@file:NoGC`。`just unit` 会移除测试副本中的手写字符串适配，强制用 `--bare` 链接每个生成的场景入口和数学类型构造器。离线生成器、游戏状态、Godot 和 JS 宿主有各自的内存管理。详见[绑定使用说明](plugins/godot-lin-binding/README.md)。
+游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。基础绑定覆盖 39 个类、296 个 Godot 方法签名、86 组读写属性和 26 个信号。可在游戏的 `game.json` 中设置 `api_classes`，按需生成 `godot.ImageApi` 一类的调用。`just check --api` 还会对 985 个运行时类、15,214 个方法做生成与类型检查。具体功能受目标模板支持范围限制。六份生成的 Lin 源码全部使用 `@file:NoGC`。`just unit` 会移除测试副本中的手写字符串适配，强制用 `--bare` 链接每个生成的场景入口和数学类型构造器。离线生成器、游戏状态、Godot 和 JS 宿主有各自的内存管理。详见[绑定使用说明](plugins/godot-lin-binding/README.md)。
 
-[起步模板](framework/templates/starter/fixed/game_bootstrap/main.lin)通过 `Pressed().Connect(...)` 接收点击，用 `GetPosition()` 读取移动目标的位置。[Tower](examples/tower/fixed/game_bootstrap/enemies.lin)加载 `PackedScene`、生成敌人、逐帧移动，并移除和释放离场的节点。[独立 3D 场景](plugins/godot-lin-binding/tests/project/stage_3d.tscn)验证角色、网格、相机和变换。
+[起步模板](framework/templates/starter/fixed/game_bootstrap/main.lin)通过 `Pressed().Connect(...)` 接收点击，用 `GetPosition()` 读取移动目标的位置。[Tower](examples/tower/fixed/game_bootstrap/enemies.lin)加载 `PackedScene`、生成敌人、逐帧移动，并把离场节点归还给对象池。[场景测试](tests/runtime/bindings.lin)涵盖节点与信号、资源管理、数学类型和频繁调用。
 
 ```powershell
 just binding                 # 检查绑定包，编译 Windows 和 WASM 验证程序
@@ -136,24 +145,25 @@ just check --starter -p web  # 隔离验证起步模板，另支持 windows、we
 | 平台 | 验证范围 | 规则更新 |
 |---|---|---|
 | Windows x86_64、Linux x86_64 | Windows 已验证，Linux 使用 WSL | 累计 Lin 字节码补丁 |
-| Android x86_64、ARM64 | 提供雷电测试命令，迁移后待复测 | 开发包支持字节码补丁 |
-| Web、Web 2D | 标准 Web 已验证，2D 版需预制模板 | 包内预置规则 |
-| 微信小游戏 | Node、Chrome 本地验证，待微信客户端复测 | 包内预置规则 |
-| iOS、macOS ARM64 | 提供交叉链接探测，未在设备验证 | 包内预置规则 |
+| Android x86_64、ARM64 | 雷电两种 ABI 通过，ARM64 手机通过触控、双音、后台恢复和冷启动读档 | 开发包支持字节码补丁 |
+| Web、Web 2D | 两种引擎均通过 Chrome WebGL 2 测试 | 包内预置规则 |
+| 微信小游戏 | 开发者工具、Chrome 回放和微信普通预览真机均通过 | 包内预置规则 |
+| iOS、macOS ARM64 | 已交叉链接，未完成 Xcode 导出和设备验证 | 包内预置规则 |
 
 原生开发包可以在运行中应用签名的 `game.lbc`。Web、微信和 Apple 目标只接收资源更新，新增规则需重新导出固定包。平台工具、实测范围和限制见[验证手册](docs/validation.md)。
 
 ```powershell
 just live tower
 just updates tower
+just web-engine full
 just preview tower -p web
 ```
 
-Web 预览、微信任务、打包和网络测试使用 Node.js 24 内置模块。Web 预览会打印本地网址，按 Ctrl+C 结束服务。其他平台的额外工具和命令见[构建和验证](docs/validation.md)。
+Web 预览、微信任务、打包和网络测试使用 Node.js 24 内置模块。Web 预览会打印本地网址，用 HTTP 访问页面，直接双击 `index.html` 会导致 WASM 加载失败。按 Ctrl+C 结束服务。其他平台的额外工具和命令见[构建和验证](docs/validation.md)。
 
 ## 工程文档
 
-[目录规划](docs/layout.md) · [移植指南](docs/porting.md) · [热更新设计](docs/plans/godot_lin_hot_update.md) · [命名规范](docs/naming.md) · [微信小游戏](docs/wechat.md) · [空包测量](tests/empty_sizes/readme.md)
+[目录规划](docs/layout.md) · [移植指南](docs/porting.md) · [编辑与调试](docs/editor.md) · [签发和恢复](docs/updates.md) · [热更新设计](docs/plans/godot_lin_hot_update.md) · [命名规范](docs/naming.md) · [微信小游戏](docs/wechat.md) · [空包测量](tests/empty_sizes/readme.md)
 
 执行 `just --list` 查看命令，使用 `just paths tower -p wechat` 定位产物。可用 [VS Code 工作区](godot_lin.code-workspace) 隐藏缓存和生成副本。
 
