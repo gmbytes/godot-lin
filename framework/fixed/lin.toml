@@ -7,3 +7,4 @@ shared = true
 [dependencies]
 rules = { path = "./rules" }
 godot = { path = "./godot" }
+services = { path = "./services" }

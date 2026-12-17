@@ -1,4 +1,4 @@
-//! Batched service calls. They are consumed outside simulation steps on the Godot main thread.
+//! 游戏服务队列由宿主管理，独立于无 GC 的 Godot 绑定。
 @file:Unsafe
 pub struct ServiceContext {
     outbox: ?List[I32] = .None

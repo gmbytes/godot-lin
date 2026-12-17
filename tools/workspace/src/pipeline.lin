@@ -25,18 +25,17 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 			Copy(file, dest)
 		}
 	}
-	let bindings = FIXED + "/godot_lin"
-	Copy(bindings + "/lin.toml", work + "/godot/lin.toml")
-	Copy(bindings + "/generated/scene.lin", work + "/godot/scene.lin")
-	let backend = if g.target == WEB { "web" } else { "native" }
-	for src in [bindings + "/runtime", PLATFORMS + "/" + backend] {
-		for name in fs.ListWithExt(src, ".lin") {
-			let dest = if name == "entry.lin" { "/src/_host.lin" } else { "/godot/" + name }
-			Copy(src + "/" + name, work + dest)
-		}
+	// 将实际编译的依赖纳入固定包摘要，排除工具、测试和子模块元数据。
+	Copy(BINDING + "/lin.toml", work + "/godot/lin.toml")
+	for name in fs.ListWithExt(BINDING + "/src", ".lin") {
+		Copy(BINDING + "/src/" + name, work + "/godot/src/" + name)
 	}
+	for name in ["lin.toml", "services.lin"] {
+		Copy(FIXED + "/lin_services/" + name, work + "/services/" + name)
+	}
+	let backend = if g.target == WEB { "web" } else { "native" }
+	Copy(PLATFORMS + "/" + backend + "/entry.lin", work + "/src/_host.lin")
 	if g.target != WEB {
-		Copy(bindings + "/generated/abi.lin", work + "/godot/abi.lin")
 		Copy(FIXED + "/game_rules_base/lin.toml", work + "/rules/lin.toml")
 		let policy = if Preset(g) { "preset" } else { "bytecode" }
 		Copy(PLATFORMS + "/policies/" + policy + ".lin", work + "/src/_policy.lin")
@@ -68,7 +67,7 @@ fun FixedDigest(g: Game, work: String) -> String {
 		} else {
 			"godot"
 		}
-		let skip = if folder == g.editor { EditorSkip(folder) } else { [".godot", ".lin", FIXED + "/godot_lin/generator"] }
+		let skip = if folder == g.editor { EditorSkip(folder) } else { [".godot", ".lin"] }
 		for file in Files(folder, skip) {
 			if file.EndsWith(".uid") || file.EndsWith(".import") { continue }
 			state.Append(prefix + file.Slice(folder.Len(), file.Len()) + "\0" + Digest(file))

@@ -33,7 +33,20 @@ install:
 lin *$LIN_ARGS="version": install
     & '{{lin}}' ($env:LIN_ARGS -split ' '); exit $LASTEXITCODE
 
-_tools: install
+# 只在缺少绑定源码时初始化子模块，源码压缩包可以离线使用。
+_binding:
+    $p = 'plugins/godot-lin-binding'; \
+    if (!(Test-Path -LiteralPath "$p/lin.toml")) { git submodule update --init -- $p; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+
+# 独立检查无 GC 绑定、原生和 WASM 调用
+binding: install _binding
+    $env:LIN = (Resolve-Path -LiteralPath '{{lin}}').Path; just --justfile plugins/godot-lin-binding/justfile test; exit $LASTEXITCODE
+
+# 为所有目标架构编译无 GC 绑定验证程序，不安装或启动游戏
+binding-all: _tools binding
+    & '{{tool}}' binding-all; exit $LASTEXITCODE
+
+_tools: install _binding
     $ErrorActionPreference = 'Stop'; \
     $path = '{{tool}}'; \
     $sources = Get-ChildItem -Path tools/workspace/src/*.lin,tools/workspace/lin.toml,plugins/third-party/dependencies.json,justfile; \
@@ -137,7 +150,7 @@ web-sizes *$LIN_ARGS: _tools
     & '{{tool}}' web-sizes; exit $LASTEXITCODE
 
 # 运行工作区测试
-unit: _tools
+unit: _tools binding
     & '{{tool}}' unit; exit $LASTEXITCODE
 
 # 构建最小 Lin 工程

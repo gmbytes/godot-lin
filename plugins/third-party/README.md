@@ -19,4 +19,4 @@ just test tower
 | `templates/` | 校验过的 Godot 导出模板 |
 | `downloads/` | SDK 归档和可选字体原件 |
 
-Tower 直接使用工作区内的示例源码。微信任务另用 `just plugin` 初始化 [godot-lin-for-mini-game](https://github.com/gmbytes/godot-lin-for-mini-game) 子模块。浏览器测试、微信 Brotli 压缩和其他可选工具使用 Node.js 24 内置模块，无需安装额外软件包。更多平台配置见[验证手册](../../docs/validation.md)。
+Tower 直接使用工作区内的示例源码。Git 工作区缺少绑定时，`just setup` 会用 Git 初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块。微信任务另用 `just plugin` 初始化 [godot-lin-for-mini-game](https://github.com/gmbytes/godot-lin-for-mini-game) 子模块。浏览器测试、微信 Brotli 压缩和其他可选工具使用 Node.js 24 内置模块，无需安装额外软件包。更多平台配置见[验证手册](../../docs/validation.md)。

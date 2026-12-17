@@ -29,6 +29,16 @@ export function* sources() {
     for (const dir of ['docs','examples','games','framework','tools','tests','plugins/third-party']) {
         for (const [name,file] of files(dir,p=>ignored(dir+'/'+p))) yield [dir+'/'+name,file]
     }
+    // 源码 ZIP 没有主仓库的 Git 元数据，必须自带固定版本的绑定。
+    const binding = 'plugins/godot-lin-binding'
+    for (const name of ['.gitignore','.gitattributes','LICENSE','README.md','justfile','lin.toml'])
+        yield [binding+'/'+name,binding+'/'+name]
+    for (const folder of ['src','tools/bindgen','tests']) {
+        const dir = binding+'/'+folder
+        for (const [name,file] of files(dir,ignored)) {
+            if (/\.(?:lin|toml|mjs|gd|gdextension|godot|tscn)$/.test(name)) yield [dir+'/'+name,file]
+        }
+    }
     const plugin = 'plugins/godot-lin-for-mini-game'
     if (exists(plugin+'/lin.toml')) {
         for (const name of ['.gitignore','.gitattributes','LICENSE','README.md','justfile','lin.toml','main.lin','export_test.lin'])

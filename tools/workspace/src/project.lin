@@ -7,6 +7,7 @@ const WEB = "wasm32-none"
 const STARTER = "framework/templates/starter"
 const FIXED = "framework/fixed"
 const PLATFORMS = "framework/platforms"
+const BINDING = "plugins/godot-lin-binding"
 
 fun ValidID(id: String) -> Bool {
 	if id.Len() == 0 || id.Len() > 48 || id.Contains("__") || id.EndsWith("_") {

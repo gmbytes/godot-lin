@@ -1,9 +1,10 @@
 //! Minimal independent game. Replace these commands and the matching Godot view to port your game.
 import godot
+import services
 import rules
 
 fun NewGame(root: godot.Node) -> ^Game {
-    _ = godot.Log("Round","Ready")
+    _ = services.Log("Round","Ready")
     box Game{ target: root.GetNode2D("../Target"); display: root.GetLabel("../Score") }
 }
 
@@ -24,8 +25,8 @@ fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64 {
             g.streak += 1
             g.score = rules.ClampScore(g.score + rules.Reward(g.streak) + rules.Combo(g.streak))
             g.offset += 239
-            _ = godot.Emit("point",I64ToString(g.score))
-            _ = godot.PlaySound("point","effects")
+            _ = services.Emit("point",I64ToString(g.score))
+            _ = services.PlaySound("point","effects")
         } else {
             g.streak = 0
             g.score = rules.ClampScore(g.score - rules.Penalty(g.score))

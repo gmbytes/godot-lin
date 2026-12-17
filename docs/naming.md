@@ -15,8 +15,9 @@
 ## 标准项目结构
 
 ```text
+plugins/godot-lin-binding/ 独立子模块，Lin 包名为 godot
 framework/fixed/
-  godot_lin/               绑定生成器、生成结果和服务接口
+  lin_services/            游戏服务队列，Lin 包名为 services
   game_bootstrap/          启动、后端适配、版本、更新与消息桥
   game_rules_base/         默认规则包的编译配置
   game_state/              存档读写与备份

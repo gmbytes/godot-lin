@@ -33,10 +33,12 @@ fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64
 fun ReadView(g: ^Game, kind: I64) -> List[I32]
 ```
 
-- `NewGame` 接收挂在场景根节点下的 `LinHost`。例如 `root.GetLabel("../Score")` 获取同级 Label。`root.GetNode2D("../Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已经释放的对象需要重新绑定。实际接口见[生成的场景绑定](../framework/fixed/godot_lin/generated/scene.lin)。
+- `NewGame` 接收挂在场景根节点下的 `LinHost`。例如 `root.GetLabel("../Score")` 获取同级 Label。`root.GetNode2D("../Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已经释放的对象需要重新绑定。实际接口见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
 - `app.host.dispatch(0)` 重建实例状态并传入 `op=0` 刷新画面。首次启动要求返回非负数。`dispatch(1, x, y)`、`dispatch(2)` 在模板中分别表示点击和推进一帧。自定义操作和服务回复使用不同的正数区间，负数留给宿主。避免每个精灵每帧跨语言调用，优先批量传入操作和取回快照。
 - `app.host.snapshot()` 返回默认 `PackedInt32Array`。可用非负 `kind` 区分界面、战斗和调试数据。模板中默认数组是横坐标、纵坐标、命中半径、得分、连击、逻辑帧号。负数通道供服务队列使用。
-- 原生后端由 Lin 直接调用 GDExtension C 接口。WASM 侧使用同名接口，通过 JS 和 Godot 宿主处理命令。Web 当前每个页面一个游戏实例。添加新的 Godot 方法时先改[生成器](../framework/fixed/godot_lin/generator/generate.gd)，再补原生、WASM 的具体调用与失效测试。生成绑定后运行 `just check --api`。当前覆盖 Label、Button、Node2D 的部分方法。
+- 原生后端由 Lin 直接调用 GDExtension C 接口。WASM 侧使用同名接口，返回 `true` 表示命令已经入队，宿主执行时仍会检查节点有效性。Web 当前每个页面一个游戏实例。添加新的 Godot 方法时先改[生成器](../plugins/godot-lin-binding/tools/bindgen/scene.lin)，再补原生、WASM 的具体调用与失效测试。运行 `just generate`、`just check --api` 和 `just binding-all`。当前覆盖 Label、Button、Node2D 的部分方法。
+
+**旧项目迁移**　保留节点操作的 `import godot`，在使用服务的 Lin 文件中添加 `import services`。把 `godot.Log`、`godot.Emit`、`godot.PlaySound`、`godot.ReplyBytes` 等[服务方法](../framework/fixed/lin_services/services.lin)的前缀改为 `services.`。绑定层独立使用无 GC 包，服务和热更新继续由宿主管理。运行 `just build <id>` 重建固定包，再生成匹配的新补丁。
 
 Godot 的启动代码可以从[完整场景](../framework/templates/starter/godot/main.gd)缩减。以下节选展示顺序，`valid` 和 `on_release` 的实现在该场景中。
 
@@ -58,11 +60,11 @@ func _physics_process(_delta):
 
 ## 管理服务
 
-[Runtime](../framework/fixed/game_bootstrap/runtime.gd) 统一管理生命周期。Lin 通过[服务接口](../framework/fixed/godot_lin/runtime/services.lin)提交请求，Godot 通过[消息桥](../framework/fixed/game_bootstrap/service_bridge.gd)执行。先在场景中注册游戏自有的面板、流程、场景和资源键。可参考[服务测试](../tests/runtime/services.gd)的注册方式。
+[Runtime](../framework/fixed/game_bootstrap/runtime.gd) 统一管理生命周期。Lin 通过[服务接口](../framework/fixed/lin_services/services.lin)提交请求，Godot 通过[消息桥](../framework/fixed/game_bootstrap/service_bridge.gd)执行。先在场景中注册游戏自有的面板、流程、场景和资源键。可参考[服务测试](../tests/runtime/services.gd)的注册方式。
 
 | 功能 | Godot 入口 | Lin 入口或接入方式 |
 |---|---|---|
-| 日志、诊断、事件 | `app.log`、`app.diagnostics`、`app.events` | `godot.Log`、`godot.Emit`，开发面板 F3 |
+| 日志、诊断、事件 | `app.log`、`app.diagnostics`、`app.events` | `services.Log`、`services.Emit`，开发面板 F3 |
 | UI、流程、场景 | `app.ui`、`app.flow`、`app.scenes` | `OpenUI`、`CloseUI`、`EnterFlow`、`ShowScene` |
 | 实体、对象复用、声音 | `app.entities`、`app.sound` | `PlaySound("point","effects")`。实体池由 Godot 视图根据快照管理。 |
 | URL 请求、下载、WebSocket | `app.transfers`、`app.network` | `Fetch`、`Download`、`ConnectChannel`、`SendText`、`DisconnectChannel` |
@@ -70,7 +72,7 @@ func _physics_process(_delta):
 | 偏好和存档 | `app.settings`、`app.state` | `WriteSetting`、`ReadSetting`、`Save`、`Load`。存档根值为 JSON 对象，`_lin_release` 是内部保留槽位。 |
 | 版本、下载与恢复 | `app.releases`、`app.updates` | `PullUpdate`、`CancelUpdate`、`RestoreUpdate` |
 
-带 `reply` 参数的请求填写正数操作码。返回的布尔值表示入队情况。宿主在后续轮询时回调 `OnCommand(g, reply, status, token)`，回调内用 `godot.ReplyBytes()` 读取消息。普通服务成功返回 1，失败为负数。HTTP 返回状态码，WebSocket 的 1、2、3 分别代表连接、文本和二进制。单条回复最多 8192 字节，超出收到 -2。大文件使用 `Download`，按摘要验证后返回本地路径。累计请求队列和回复队列均有上限，调用方要处理拒绝和超时。
+带 `reply` 参数的请求填写正数操作码。返回的布尔值表示入队情况。宿主在后续轮询时回调 `OnCommand(g, reply, status, token)`，回调内用 `services.ReplyBytes()` 读取消息。普通服务成功返回 1，失败为负数。HTTP 返回状态码，WebSocket 的 1、2、3 分别代表连接、文本和二进制。单条回复最多 8192 字节，超出收到 -2。大文件使用 `Download`，按摘要验证后返回本地路径。累计请求队列和回复队列均有上限，调用方要处理拒绝和超时。
 
 ## 规则和资源如何升级
 

@@ -44,6 +44,16 @@
  		} else if isMacOS {
  			self.fnAddrs.Set("_start", self.asm.Pos())
  			self.definedSyms.Add("_start")
+@@ -4627,6 +4653,9 @@
+ 		}
+ 		if !isStatic {
+ 			lk.EmitCoreRuntime(entrySym, entryRetNonVoid, spec)
++		} else if spec.IsApple() {
++			// Bare static libraries still need the code generator's struct copy/zero helpers.
++			lk.EmitArm64MemcpyAndMemset()
+ 		}
+ 		for fn in userIr.funcs {
+ 			if !fn.isBodyLowered { continue }
 --- a/compiler/backend/linker_static.lin
 +++ b/compiler/backend/linker_static.lin
 @@ -903,6 +903,7 @@

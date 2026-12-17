@@ -14,6 +14,10 @@ function sandbox(t) {
 
 test('source package excludes credentials, generated files and SDKs',()=>{
     const entries = new Map(sources())
+    const binding = 'plugins/godot-lin-binding/'
+    for (const file of ['lin.toml','src/scene.lin','src/abi.lin','src/interface.lin','src/native.lin','src/nodes.lin','src/web.lin','tools/bindgen/main.lin','tests/probe/src/common.lin','tests/web.mjs'])
+        assert(entries.has(binding+file),file)
+    for (const name of entries.keys()) assert(!name.startsWith(binding+'bin/') && !name.startsWith(binding+'.git/'),name)
     for (const name of ['justfile','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/bundle/main.mjs','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)
     for (const name of entries.keys()) assert(!/^(keys|bin)\/|\/\.git\/|\.pem$|\.keystore$/i.test(name),name)
     assert(!ignored('plugins/third-party/math/src/vector.lin'))
@@ -22,6 +26,17 @@ test('source package excludes credentials, generated files and SDKs',()=>{
     assert(ignored('games/new_game/godot/framework/game_bootstrap/runtime.gd'))
     assert(ignored('examples/demo/godot/addons/godot_lin/bin/game.dll'))
     assert.throws(()=>safeBytes('readme.txt','keys/renamed.txt'),/private path/)
+})
+
+test('Godot bindings are separate from game services and checked with NoGC',()=>{
+    const root = 'plugins/godot-lin-binding/'
+    assert.match(read(root+'lin.toml'),/^bare = true$/m)
+    for (const file of fs.readdirSync(root+'src').filter(f=>f.endsWith('.lin'))) {
+        const src=read(root+'src/'+file)
+        assert.match(src,/^@file:NoGC$/m,file)
+        assert.doesNotMatch(src,/\bGcHandle\b|\bimport (?:services|rules|std\.hot)\b/,file)
+    }
+    assert(!exists('framework/fixed/godot_lin/generated/scene.lin'))
 })
 
 test('private keys cannot be smuggled into a file with another extension',t=>{

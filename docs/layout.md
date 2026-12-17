@@ -6,12 +6,13 @@
 godot-lin/
 ├── justfile                 工作区命令入口
 ├── plugins/                 扩展与第三方库
+│   ├── godot-lin-binding/   Lin 绑定与生成器（Git 子模块）
 │   ├── godot-lin-for-mini-game/  独立微信导出插件（Git 子模块）
 │   └── third-party/         依赖清单、第三方库源码与许可证
 ├── examples/tower/          仓库内唯一的游戏示例
 ├── games/                   自建游戏，首次执行 new 时创建
 ├── framework/               所有游戏共用
-│   ├── fixed/               运行时、API 绑定和服务
+│   ├── fixed/               启动、运行时和服务
 │   ├── platforms/           各平台启动、宿主和导出配置
 │   └── templates/starter/   新项目的初始内容
 ├── tools/                   构建、导出和发布
@@ -26,6 +27,7 @@ godot-lin/
 
 ### 扩展、依赖和下载目录
 
+- [godot-lin-binding](../plugins/godot-lin-binding/README.md) 是所有游戏使用的 Lin 绑定包。`just setup` 会补齐缺失的子模块。源码 ZIP 包含生成源码和生成器，可以直接构建。
 - `plugins/godot-lin-for-mini-game/` 是独立发布的微信导出器。主仓库用 Git 子模块固定提交，运行 `just plugin` 时初始化。
 - [plugins/third-party/](../plugins/third-party/README.md) 放依赖清单、直接参与构建且随项目维护的库源码和许可证。当前没有内置第三方库源码。
 - `bin/deps/` 放自动下载或解压的 Godot、Lin SDK、导出模板和交叉编译用的源码。普通 Tower 开发执行 `just setup` 即可。
@@ -39,9 +41,9 @@ godot-lin/
 | 改游戏初始规则、局内状态 | 游戏目录下的 `fixed/` | `just test <id>` |
 | 增加一版规则、配置或贴图 | 游戏目录下的 `hot/`、`resources/` 和 `game.json` | [版本和发布](porting.md) |
 | 改一个游戏的界面 | 游戏目录下的 `godot/` 负责场景和输入，`fixed/game_rules_base/game_ui.lin` 负责初始行为 | `just run <id>` |
-| 改所有游戏的 UI、日志、事件、网络、下载或调试 | [game_services/](../framework/fixed/game_services/) 与 [Lin 服务接口](../framework/fixed/godot_lin/runtime/services.lin) | `just services <id>` |
+| 改所有游戏的 UI、日志、事件、网络、下载或调试 | [game_services/](../framework/fixed/game_services/) 与 [Lin 服务接口](../framework/fixed/lin_services/services.lin) | `just services <id>` |
 | 改启动、版本、资源或存档 | [game_bootstrap/](../framework/fixed/game_bootstrap/) · [game_resources/](../framework/fixed/game_resources/) · [game_state/](../framework/fixed/game_state/) | `just live <id>` 和 `just updates <id>` |
-| 添加 Godot API | [生成器](../framework/fixed/godot_lin/generator/generate.gd)、[原生后端](../framework/platforms/native/) 与 [Web 后端](../framework/platforms/web/) | 重新生成绑定，再执行 `just check --api` |
+| 添加 Godot API | [生成器](../plugins/godot-lin-binding/tools/bindgen/scene.lin)、[原生节点](../plugins/godot-lin-binding/src/nodes.lin) 与 [WASM 导入](../plugins/godot-lin-binding/src/web.lin) | `just generate`、`just check --api`、`just binding-all` |
 | 处理微信宿主差异 | [平台脚本](https://github.com/gmbytes/godot-lin-for-mini-game)、[导出适配](../tools/exporters/wechat/) | `just test <id> -p wechat`，再用[开发者工具](wechat.md)验证 |
 | 修改新游戏默认内容 | [starter/](../framework/templates/starter/) | `just check --starter`，只影响之后新建的游戏 |
 

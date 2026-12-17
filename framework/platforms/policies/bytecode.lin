@@ -21,7 +21,10 @@ fun RuleCommand(s: ^Game, op: I64, args: *USize, n: I64) -> I64 {
         let expected = godot.IntValue(args[1])
         let count = godot.IntValue(args[3])
         let before = reloads
-        let bytes = godot.CopyPayload(args[2])
+        let bytes = match ReadPayload(args[2],1048576) {
+            .Some(data) => data
+            .None => { return -3 }
+        }
         if expected <= 0 || count <= 0 || bytes.Len() == 0 { return -3 }
         match hot.LoadPatch(bytes) {
             .Err(reason) => {

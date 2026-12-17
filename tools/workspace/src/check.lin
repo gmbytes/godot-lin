@@ -2,13 +2,30 @@ import std.fs
 import std.path
 import std.strings
 
+// Windows 和 WASM 由子模块的 just test 编译。这里沿用游戏使用的 ELF 和 Apple 编译器。
+fun CheckBindingTargets() {
+	let dest = "bin/reports/bindings"
+	Dir(dest)
+	for platform in ["linux", "android", "android-arm64", "macos", "ios"] {
+		let apple = platform == "ios" || platform == "macos"
+		let compiler = PatchedCompiler(if apple { "apple" } else { "elf" })
+		let mode = if platform == "ios" { "--static" } else { "--shared" }
+		let ext = if platform == "ios" { ".a" } else if apple { ".dylib" } else { ".so" }
+		let output = dest + "/" + OutputName(platform) + ext
+		Run(compiler, ["build", BINDING + "/tests/probe", "--bare", "--no-cache", mode, "--target", Target(platform), "-o", output], "", "")
+		Require(fs.Exists(output) && Read(output).Contains("lin_godot_init"), "Missing GDExtension entry: " + output)
+	}
+	Println("PASS Godot.Lin bare cross-builds (compile only)")
+}
+
 fun Generate(mode: String) {
 	let api = "bin/godot-api"
 	Dir(api)
-	Dir(FIXED + "/godot_lin/generated")
-	Run(Absolute(Engine()), ["--headless", "--dump-extension-api", "--dump-gdextension-interface"], api, api + "/dump.log")
+	Run(Absolute(Engine()), ["--headless", "--dump-extension-api", "--dump-gdextension-interface-json"], api, api + "/dump.log")
 	let log = api + "/generator.log"
-	Run(Engine(), ["--headless", "--path", FIXED + "/godot_lin/generator", "--script", "generate.gd", "--", Absolute(""), mode], "", log)
+	let generator = "bin/tools/godot_bindgen.exe"
+	Run(Compiler(), ["build", BINDING + "/tools/bindgen", "-o", generator], "", "")
+	Run(generator, [api, BINDING + "/src", mode], "", log)
 	let text = Read(log)
 	Require(text.Contains("Godot.Lin:") && !text.Contains("ERROR:"), text)
 	Println(text.Trim())
@@ -97,6 +114,9 @@ fun SourceFiles() -> List[String] {
 }
 
 fun CheckWorkspace() {
+	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/web.lin", "tools/bindgen/lin.toml"] {
+		Require(IsExact(BINDING + "/" + part), "Missing Godot.Lin binding: " + part)
+	}
 	let ids = Games()
 	let packages: Set[String] = Set.New()
 	let skip: List[String] = [".godot", ".lin"]

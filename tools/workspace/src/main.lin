@@ -141,8 +141,13 @@ pub fun Main() -> I64 {
 	let args = os.Args()
 	Require(args.Len() >= 2 && os.Env("LIN_ROOT") != "", "Use just --list")
 	let cmd = args[1]
+	if cmd == "binding-all" {
+		CheckBindingTargets()
+		return 0
+	}
 	if cmd == "unit" {
 		Run(Compiler(), ["test", "tools/workspace"], "", "")
+		Run("node", [BINDING + "/tests/web.mjs"], "", "")
 		Run("node", ["--test", "tests/workspace.mjs"], "", "")
 		return 0
 	}

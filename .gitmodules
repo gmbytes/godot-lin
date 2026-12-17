@@ -1,3 +1,6 @@
 [submodule "plugins/godot-lin-for-mini-game"]
 	path = plugins/godot-lin-for-mini-game
 	url = https://github.com/gmbytes/godot-lin-for-mini-game.git
+[submodule "plugins/godot-lin-binding"]
+	path = plugins/godot-lin-binding
+	url = https://github.com/gmbytes/godot-lin-binding.git

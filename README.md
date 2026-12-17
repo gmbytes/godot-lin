@@ -29,7 +29,9 @@ just setup
 just run tower
 ```
 
-`just setup` 首次联网下载并校验 Lin **0.11.1** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。运行 Windows 示例无需安装 Python、Node.js 或全局 Lin，也无需初始化微信插件。
+`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.11.1** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。运行 Windows 示例无需修改 Godot 源码、安装 Python、Node.js 或全局 Lin，也无需初始化微信插件。
+
+从旧版本更新 Git 工作区时用 `git pull --recurse-submodules` 同步锁定的子模块。源码 ZIP 由 `just bundle` 生成，已包含绑定源码。原有游戏的服务调用迁移见[移植指南](docs/porting.md)。
 
 看到「苔光防线」后，点击「开始第 1 波」手动游玩，或按 **F2** 自动演示 8 波。战斗中按 **F5** 切到「花期」，按 **F6** 回到「初始」。按 **F1** 查看帮助、**F3** 打开调试面板、**H** 查看战报。
 
@@ -102,7 +104,8 @@ just run forest_run
 | 目录 | 用途 |
 |---|---|
 | [examples/tower/](examples/tower/) | 独立示例的 Lin 战斗和路径、场景、资源与测试 |
-| [framework/fixed/](framework/fixed/) | Godot.Lin 绑定、启动、状态、资源和通用服务 |
+| [framework/fixed/](framework/fixed/) | 启动、状态、资源和通用服务 |
+| [plugins/godot-lin-binding/](https://github.com/gmbytes/godot-lin-binding) | 无 GC 的 Lin 绑定、API 生成器和独立验证工程，所有目标共用 |
 | [framework/platforms/](framework/platforms/) | 原生、Web、微信等运行后端和导出配置 |
 | [plugins/third-party/](plugins/third-party/README.md) | 随工程提交的第三方库源码、许可证与依赖清单 |
 | [tools/](tools/readme.md) · [tests/](tests/) | 编译、导出、发布和回归测试 |
@@ -110,6 +113,18 @@ just run forest_run
 | `bin/` | 本机产物、验证工程、导出包和报告，下载内容放在 `bin/deps/`，Git 忽略 |
 | `keys/` | 本机签名私钥和 Android 测试密钥库，Git 忽略，需单独备份 |
 | `data/` | 本机参考资料，Git 忽略，构建不依赖此目录 |
+
+## Godot API 绑定
+
+游戏通过 `import godot` 调用节点 API，通过 `import services` 访问日志、音效和更新等宿主服务。绑定包使用 `@file:NoGC`，并独立通过 `--bare` 编译。游戏状态、Godot 引擎和 JS 宿主仍有自己的内存管理。具体边界和平台验证见[绑定计划](docs/plans/godot_lin_hot_update.md)。
+
+```powershell
+just binding                 # 检查绑定包，编译 Windows 和 WASM 验证程序
+just check --api             # 对照 Godot 4.8 检查生成物，不修改绑定源码
+just binding-all             # 额外交叉编译 Linux、Android 两种架构、macOS 和 iOS
+```
+
+修改绑定时在 `plugins/godot-lin-binding/` 开发，回主目录运行 `just generate` 和 `just unit`。先提交并推送子模块，再在主仓库提交新的子模块指针。更改固定绑定后需要重新构建游戏和热更新基线。
 
 ## 平台与更新能力
 

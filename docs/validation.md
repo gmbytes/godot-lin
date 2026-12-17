@@ -6,6 +6,7 @@
 
 ```powershell
 just lin version
+just binding
 just check --api --starter
 just unit
 just test tower --repeat 2
@@ -16,7 +17,8 @@ just services tower
 just verify-tower
 ```
 
-- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。加 `--api` 会核对 58 个字段偏移、6 个方法哈希与 3 个节点类型。加 `--starter` 会在独立临时路径建项、编译并运行。
+- `just binding` 运行子模块的生成器单测，使用 `--bare` 检查并编译 Windows 和 WASM 验证程序。`just unit` 还会用 Node.js 执行 WASM 测试。
+- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。加 `--api` 会核对 58 个字段偏移、6 个类方法哈希、2 个内置数组方法、23 个 C 接口与 3 个节点类型。加 `--starter` 会在独立临时路径建项、编译并运行。
 - Tower 本地实现的 Windows 测试共 78 项。演示在第 7726 帧完成八波，生命 11、金币 247、击败 119、漏怪 1。每波守恒条件由示例自行断言。
 - `just live tower` 检查不兼容接口、累计代码更新、资源更新、损坏拒绝和回滚。`just updates tower` 检查下载验签、重启恢复和缓存复用。`just services tower` 在本机回环地址测试 HTTP 和 WebSocket。
 - 本机验证日志位于 `bin/games/<id>/<目标>/`。使用 `just paths tower -p windows` 定位。测试的用户数据写入独立目录。
@@ -26,6 +28,8 @@ just verify-tower
 仓库已经带有游戏字体。只有改动中文字符集时才需要 `just font`，该命令使用 Node.js 和 HarfBuzz 的 `hb-subset`，可通过 `LIN_GAME_HB_SUBSET` 指定可执行文件。原始字体下载到 `bin/deps/downloads/`，校验摘要后生成 `examples/tower/godot/fonts/meadow.ttf`。
 
 ## 可选平台
+
+`just binding-all` 为 7 个目标编译独立的无 GC 验证工程。Windows 和 WASM 产物在 `plugins/godot-lin-binding/bin/`，额外的 ELF、Apple 产物在 `bin/reports/bindings/`。首次交叉编译需要 Git 和 Lin 编译器源码。该命令不安装应用、不签名，也不代表设备通过。原生节点、WASM 导入和独立验证环境见[绑定说明](../plugins/godot-lin-binding/README.md)。
 
 微信、浏览器、集成测试、归档和体积测量使用 Node.js 24 内置模块。无需安装额外软件包。Chrome 可通过 `CHROME` 指定路径。导出模板按范围下载并校验 SHA-256。
 

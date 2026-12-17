@@ -1,6 +1,6 @@
 # Godot 4.8 × Lin 跨平台接入与热更新计划
 
-2026-12-17 · 实施版 2.1 · Godot 4.8 Standard 单精度 · Lin 0.11.1 · 无 .NET
+2026-12-17 · 实施版 2.3 · Godot 4.8 Standard 单精度 · Lin 0.11.1 · 无 .NET
 
 [工程目录规划](../layout.md)给出游戏、共用框架、平台、工具和产物的对应关系。[命名规范](../naming.md)说明磁盘名称和设计名称的转换。
 
@@ -11,7 +11,7 @@
 | 编号 | 约束 | 实现边界 | 验收条件 |
 |---|---|---|---|
 | C1 | **一套 Lin 业务源码。** | 战斗、技能、AI、任务和 UI 行为共用同一份 Lin 源码。业务层只依赖公共接口，不引用平台 SDK，不按操作系统分叉玩法。 | 各端从同一源码版本构建。给定相同的规则版本、配置、随机种子和输入序列，伤害、奖励及最终对局状态一致。 |
-| C2 | **一套 Godot API 绑定。** | 以同一份 Godot.Lin 接口定义生成公共类型和方法。原生 C FFI 与 Web 桥接分别实现底层调用，业务调用方式保持一致。 | 同一段 Lin 场景代码在各游戏后端完成节点查找、移动、文本更新、信号收发和释放。缺失能力必须在构建检查或运行时明确报告。 |
+| C2 | **一套 Godot API 绑定。** | Lin 生成器读取 Godot 导出的接口描述，生成同一套公共类型和方法。原生端用 Lin FFI 直接调用 GDExtension C API，Web 和微信使用 WASM 宿主。 | 同一段 Lin 场景代码在各游戏后端完成节点查找、移动、文本更新、信号收发和释放。验证实际场景变化、执行时序和错误返回。缺失能力必须在构建检查或运行时明确报告。 |
 | C3 | **一套资源管理系统。** | 全端共用资源 ID、清单格式、依赖解析、加载、缓存、释放和版本切换规则。格式转换、包路径、下载和存储由后端适配。 | 同一资源 ID 在各端加载对应资源。验证缓存命中、切场景释放、资源升级、损坏回退和离线重启。业务不拼接平台路径。 |
 | C4 | **一套版本与热更新管理系统。** | 共用版本清单、兼容性检查、验签、更新决策、激活记录和故障恢复流程。后端按能力执行 LBC、资源与配置更新或平台发版。 | 同一发布计划在不同渠道选择正确的更新方式。错基线、坏签名和越权代码包均被拒绝。中断后可恢复，支持 LBC 的端额外验证同局替换与回滚。 |
 | C5 | **多个平台运行后端。** | 原生、浏览器、微信等后端通过公共接口接入，封装宿主启动、输入、生命周期、文件、网络和平台 SDK。新增平台沿用 C1 至 C4。 | 新增后端无需复制业务、绑定或管理系统。每端独立构建并在目标环境完成同一个可玩场景，记录支持范围和测试结果。 |
@@ -55,9 +55,11 @@
 - Tower 第 1 版改变战斗结算和触控半径。第 2 版替换战斗和变速规则并保留第 1 版触控半径。已经发出的攻击继续使用发出时的数值。回到版本 0 后重新使用内置逻辑。
 - Web、微信和当前 Apple 方案将同一组源码预编译进固定包。可以切换已编译版本、更新允许的资源。新增代码必须发布新固定包。通用入口拒绝加载外部 LBC。
 
-## 2. Lin 直接调用 Godot
+## 2. Godot API 绑定计划
 
-`framework/fixed/godot_lin/generator/generate.gd` 读取本机编辑器导出的 `extension_api.json` 和 `gdextension_interface.h`。现有生成器检查 6 个 C 结构体、58 个字段偏移、6 个方法签名和哈希，并生成类型化节点访问方法。覆盖的是示例已使用并具备后端实现的子集。扩展 API 时要同步补充参数转换、生命周期与两个后端的验证。
+**目标是整个 Lin 绑定层无 GC。** [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 是独立的 Lin 包。主仓库通过 Git 子模块锁定提交，游戏继续 `import godot`。原生端直接使用 GDExtension C API，Web 和微信共用 WASM 导入。开发和导出都不需要修改或重编译 Godot。
+
+### 调用方式和职责
 
 ```lin
 let label = root.GetLabel("../Coins")
@@ -69,9 +71,52 @@ _ = ship.SetVisible(true)
 _ = button.SetDisabled(false)
 ```
 
-原生端用 Lin FFI 注册 GDExtension 类 `LinHost`，通过 Godot C 接口查找和校验节点，强类型调用使用 MethodBind 和 ptrcall。节点只保留实例 ID。参考本机 `data/lin-godot` 的实例管理思路，用 Lin 0.11.1 的 `ffi.GcHandle` 为每个宿主保活独立状态和服务队列，释放节点时归还句柄。主线程内完成 Godot 调用。
+| 所属仓库 | 职责 |
+|---|---|
+| [godot-lin-binding](../../plugins/godot-lin-binding/README.md) | [Lin 生成器](../../plugins/godot-lin-binding/tools/bindgen/)、[公共节点方法](../../plugins/godot-lin-binding/src/scene.lin)、原生函数指针、WASM 导入以及独立验证工程。可以单独作为 Lin 依赖。 |
+| godot-lin | 初始化、游戏状态、回调、热更新、[服务队列](../../framework/fixed/lin_services/services.lin)和 Web 消息处理。游戏用 `import services` 访问服务。 |
+| [godot-lin-for-mini-game](https://github.com/gmbytes/godot-lin-for-mini-game) | 微信环境适配、模板和小游戏导出。复用 Web 的游戏源码和绑定。 |
 
-WASM 端将同样的接口编译为导入调用，宿主按批次把命令交给 Godot。当前 Web 会话承载一个 Lin 主实例。涉及信号的交互由 Godot 控件或事件系统转为命令，异步结果通过服务队列返回 Lin。未实现任意 Godot 信号的全自动绑定。
+所有场景操作在主线程执行。以 `SetPosition` 为例，两端的执行时序不同。
+
+- **原生**　Godot 经[扩展入口](../../framework/platforms/native/entry.lin)提供函数地址查询器。[绑定](../../plugins/godot-lin-binding/src/native.lin)在启动时解析并缓存 C 接口，通过 `classdb_get_method_bind` 按声明类、方法名和签名哈希获取 MethodBind。[节点适配](../../plugins/godot-lin-binding/src/nodes.lin)按实例 ID 重新获取对象，检查类型并在栈上构造 `Vector2`，最后调用 `object_method_bind_ptrcall`。`true` 表示对象检查通过且已调用方法。
+- **Web 和微信**　[WASM 导入](../../plugins/godot-lin-binding/src/web.lin)调用 `gd_move`。[JS 宿主](../../framework/platforms/web/lin_host.js)收集命令，[Godot 端](../../framework/fixed/game_bootstrap/backend.gd)按顺序执行。`true` 表示命令已入队，失效对象等错误在执行批次时报告。当前保留双 WASM，每个会话一个 Lin 主实例。
+
+### 从 Godot 生成绑定
+
+[工作区工具](../../tools/workspace/src/check.lin)调用同一个 Godot 4.8 Standard 编辑器导出两份 JSON，存放在 Git 忽略的 `bin/godot-api/`。生成代码随子模块提交。主工程将实际使用的绑定源码计入固定包摘要，更新后重新生成固定包和补丁基线。
+
+| 输入 | 生成和检查 |
+|---|---|
+| `--dump-gdextension-interface-json` | `gdextension_interface.json` 描述 C 类型、句柄、回调与函数签名。生成 `abi.lin` 和 `interface.lin`，核对 6 个结构体、58 个字段偏移、23 个 C 接口。原生 64 位布局在启动时用 `SizeOf` 和 `OffsetOf` 复核。 |
+| `--dump-extension-api` | `extension_api.json` 提供精度、类型大小、继承、方法参数和哈希。校验 6 个类方法与 2 个内置数组方法，生成按声明类区分的哈希和 `scene.lin`。当前覆盖 3 种节点查找和 6 个写方法。 |
+
+### 无 GC 的边界
+
+整个绑定包声明 `bare = true`，每个绑定源文件使用 `@file:NoGC`。初始化、节点查找、属性写入、参数转换和错误路径都受约束。新增方法如果需要创建托管对象，应改为借用调用方缓冲区或把分配移到宿主。
+
+- **字符串**　带运行时的游戏可以使用原有的字符串接口。通过 `pin` 在本次调用期间借用已有 UTF-8 数据。独立 `--bare` 构建使用 `GetLabelUtf8` 等指针和字节长度接口，避免引用 Lin 字符串运行时。字符串格式化由调用方负责。
+- **数组**　`BorrowBytes` 检查长度后返回限于当前 Variant 生命周期的视图。跨调用保留的数据由宿主复制。`ReturnWords` 从调用方缓冲区写入 Godot 管理的数组。禁止将借用指针保存到下一帧。
+- **生命周期**　场景节点只保存实例 ID。原生入口负责每个 `LinHost` 的 `ffi.GcHandle`、服务上下文和释放回调。绑定只传递不透明句柄。Web 命令和回传结果不持有 Lin 的裸指针。
+- **测量范围**　离线生成器、游戏运行时、外部回调、Godot 对象和 JS 命令队列可能分配内存。这些开销分别测量。整个游戏仍保留热更新和托管状态。
+
+### P6 的实施顺序
+
+| 阶段 | 交付和验收 | 状态 |
+|---|---|---|
+| P6.0 生成器 | 迁移到独立 Lin 子模块。两次生成一致，错误签名、版本、布局和过期哈希可检出。 | 已完成 |
+| P6.1 全绑定无 GC | 独立构建 Windows、Linux、Android 两种架构、macOS、iOS 和 WASM。检查实际节点移动、中文、数组边界、释放和错误类型。 | 各架构编译通过，运行范围见下文 |
+| P6.2 扩展类型与方法 | 保留整数坐标入口，支持小数向量。验证继承和默认值。用 `Node2D.set_position(Vector2)` 与 `Control.set_position(Vector2, bool)` 验证同名方法的参数和哈希各自独立。 | 待实施 |
+| P6.3 跨端读写 | 以移动后读取位置为例，使用请求标识回传结果。验证写后读、无效节点、批次失败和重置时未完成的请求。 | 待实施 |
+| P6.4 信号与释放 | 用按钮 `pressed` 验证连接和断开。场景切换后无旧回调。资源加载需定义 `RefCounted` 的引用归属。 | 待实施 |
+| P6.5 持续回归 | 每个新增 API 都要有调用场景、签名检查、无 GC 编译、支持平台和失败用例。按需求扩展场景实例化、输入、动画与音频。 | 持续进行 |
+
+### 绑定验收
+
+- `just generate` 更新子模块内的生成源码，`just check --api --starter` 检查生成物和独立新游戏。`just unit` 包含生成器、无 GC 包和 WASM 运行测试。
+- `just binding-all` 交叉编译各架构的独立绑定验证工程。Linux、Android 使用 ELF 修正版 Lin 编译器，Apple 使用支持 ARM64 静态库内存操作的修正版。本机编译器由 0.11.1 的固定提交构建，补丁留在主工程。
+- 本轮 Windows x64 和 QEMU Linux x86_64 下的 Godot 通过 9 个节点方法、1 万次移动和释放测试。Chrome WebGL 2 与模拟微信宿主使用同一份裸 WASM 验证了场景读回。Android 仅检查两种 ELF 产物，macOS 检查动态库和入口，iOS 完成静态库交叉链接。各端仍须按[验证手册](../validation.md)和[微信指南](../wechat.md)记录设备结果。
+- 上层回归使用 `just test tower --repeat 2`、`just live tower`、`just services tower`、`just test tower -p web` 和 `just test tower -p wechat`。
 
 ## 3. 平台和编译约束
 
@@ -114,6 +159,6 @@ WASM 端将同样的接口编译为导入调用，宿主按批次把命令交给
 | P3 | Windows / Linux 导出、雷电两种 ABI 验证、Chrome 标准与 2D Web 实测 | 见[验证记录](../validation.md) |
 | P4 | 微信生成匹配模板和小游戏工程。Apple 生成固定包输入 | 微信导出和打包已验证，Apple 待复测 |
 | P5 | 微信开发者工具和真机触控、后台恢复、音频、离线存档、包大小和首帧。Apple 通过 Xcode 链接、签名并验证真机。Android 补实体 ARM64 设备 | 按[微信验收步骤](../wechat.md)和各平台要求复测 |
-| P6 | 扩展 Godot API 覆盖面、资源依赖、管理器 API 和跨会话迁移。上线前验证真实 HTTPS 分发、异常断电与生产签名 | 后续工作 |
+| P6 | 按第 2 节推进无 GC 绑定和跨端 API。资源依赖、管理器 API 和跨会话迁移另行推进。上线前验证真实 HTTPS 分发、异常断电与生产签名 | 生成器和独立绑定包已接入，后续从 P6.2 扩展 |
 
 现有测试覆盖一个游戏会话、规则函数切换和受限格式资源更新。没有把任意场景、任意脚本、动态链接库或整套 Godot API 纳入热更新。跨版本持久化由各游戏定义字段与迁移策略。
