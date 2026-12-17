@@ -48,8 +48,25 @@ async function test() {
             async instantiate(path,imports) { return WebAssembly.instantiate(await (await fetch(path)).arrayBuffer(),imports) }
         },GameGlobal,test);\n`)
     write(dir+'/index.html',page)
-    const {browser} = await import('../../../tests/platforms/web.mjs')
+    const {browser,captureChrome} = await import('../../../tests/platforms/web.mjs')
     await browser(id,src,folder,dir,false)
+    // 再用小游戏原始入口测试分包、输入法初始化和触控。普通 Web 页绕过了适配器。
+    for (const name of ['game.js','adapter.js','js/libs/godot.js'])
+        write(dir+'/'+name,fs.readFileSync(fixed+'/'+name))
+    const touch = src+'/tests/touch.json'
+    const recipe = exists(touch) ? json(touch) : {steps:[],expect:[]}
+    save(dir+'/touch.json',recipe.steps)
+    fs.copyFileSync('tests/platforms/wechat_game.js',dir+'/wechat_game.js')
+    const messages = await captureChrome(folder,dir,{
+        transform:html=>html.split('<script')[0]+'<script type="module" src="wechat_game.js"></script></body></html>',
+        finished:/WX_GAME_DONE|MINI_START_FAILED/
+    })
+    const result = messages.join('\n')
+    write(folder+'/wechat_game.log',result+'\n')
+    assert(!/WEB_FAILURE|ERROR:|MINI_START_FAILED|success=false/.test(result),result)
+    for (const token of ['LIN_GAME_READY game='+id+' ', 'LIN_GAME_DRAWN game='+id+' ', ...recipe.expect,'WX_GAME_DONE'])
+        assert(result.includes(token),'Missing '+token+'\n'+result)
+    console.log('PASS game.js, WebGL first frame and',recipe.expect.length,'touch checks (Chrome simulation)')
 }
 inside(root+'/bin/games',folder)
 switch (action) {

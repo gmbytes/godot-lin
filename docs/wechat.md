@@ -16,6 +16,17 @@ just preview tower -p wechat
 - 若开发者工具锁定文件，先关闭这个工程再同步。工具拒绝接管已有的陌生目录，也会检查两份配置以外的本地改动。先备份改动，将有用的业务代码或适配改回源码，再重新同步。
 - 从 ZIP 解压的目录不会跟随同步。已经使用旧路径的机器需要重新导入一次新目录。若开发者工具出现信任提示，由使用者确认来源后操作。
 
+## 为什么有两个 WASM 文件
+
+| 文件 | 所在位置 | 职责 |
+|---|---|---|
+| `lin.wasm` | 主包 | Lin 编译的战斗逻辑、状态和预置规则 |
+| `engine/godot.wasm.br` | 引擎分包 | Brotli 压缩的 Godot 引擎，负责场景、渲染和输入 |
+
+小游戏入口 `game.js` 先通过 `WXWebAssembly` 初始化 Lin，再加载 `engine` 分包并启动 Godot。Godot 通过 [JavaScriptBridge](../framework/fixed/game_bootstrap/backend.gd) 访问 [Lin 宿主](../framework/platforms/web/lin_host.js)，按批次交换命令和状态。游戏场景和素材单独放在 `engine/godot.zip`。
+
+这样可以复用 Godot 的单线程 Web 模板，修改游戏逻辑时无需重新编译引擎。代价是要初始化两个实例，跨模块调用也会产生数据转换和复制。两个文件都随小游戏一起发布。切换「花期」或「盛放」会选择内置规则，新增代码仍需重新导出和发布。
+
 ## 自动检查与打包
 
 ```powershell
@@ -26,11 +37,15 @@ just bundle tower -p wechat
 
 第一条重新导出并在 Node、Chrome 检查。第二条直接同步已验证的导出物。第三条从原始构建产物打包，不带入开发者工具里的个人修改。仅需构建时用 `just export tower -p wechat`。依赖见[验证记录](validation.md)。
 
+Chrome 先运行游戏自动测试，再执行导出的 `game.js`，用模拟微信 API 加载两个实际 WASM，等待首帧并回放 [Tower 触控步骤](../examples/tower/tests/touch.json)。这条路径能发现画布缺少 `parentElement` 导致 Godot 初始化输入法时报错等问题。Node 负责解压引擎，微信自身的分包加载、解压和设备兼容性仍需在开发者工具与手机上验证。
+
 | 相对于 `bin/` 的目录 | 用途 |
 |---|---|
 | `devtools/wechat/tower/` | 本机验证，只导入这里。 |
 | `games/tower/wechat_wasm32/packages/fixed/` | 每次导出都会重建。 |
 | `games/tower/wechat_wasm32/wechat_report.json` | 每个文件的 SHA-256、主包和分包大小。 |
+| `games/tower/wechat_wasm32/web_test.log` | 自动战斗和结算断言。 |
+| `games/tower/wechat_wasm32/wechat_game.log` | 小游戏入口、首帧、触控和规则切换日志，成功结束时输出 `WX_GAME_DONE`。 |
 | `dist/tower_wechat_wasm32.zip` | 给其他人导入的全新工程。接收方解压到独立目录后导入。 |
 
 ## 在模拟器验收 Tower

@@ -1,0 +1,74 @@
+// 仅由本机测试页加载。保留导出的 game.js 和两个 WASM，用 Chrome 提供 WebGL。
+const stage = document.getElementById('canvas')
+const {width:windowWidth,height:windowHeight} = stage
+const metrics = () => ({windowWidth,windowHeight,pixelRatio:1,platform:'devtools'})
+const delay = ms => new Promise(resolve => setTimeout(resolve,ms))
+const handlers = {}
+const messages = []
+let pending = Promise.resolve()
+function report(...args) {
+    const line = args.map(arg=>arg?.stack || String(arg)).join(' ')
+    messages.push(line)
+    pending = pending.then(()=>fetch('/__test',{method:'POST',body:line}))
+}
+function fail(error) { report('WEB_FAILURE',error) }
+addEventListener('error',e=>fail(e.error || e.message))
+addEventListener('unhandledrejection',e=>fail(e.reason))
+Object.assign(console,{log:report,info:report,warn:report,error:fail})
+
+// 微信画布没有浏览器的 parentElement，不能把真实 DOM 节点直接交给适配器。
+window.GameGlobal = {canvas:{
+    getContext:stage.getContext.bind(stage),
+    get width(){return stage.width}, set width(v){stage.width=v},
+    get height(){return stage.height}, set height(v){stage.height=v}
+}}
+window.WXWebAssembly = Object.create(WebAssembly)
+WXWebAssembly.instantiate = async (name,imports) => {
+    if (name !== 'lin.wasm' && name !== 'engine/godot.wasm.br') throw Error(name)
+    const file = name === 'lin.wasm' ? name : 'godot.wasm'
+    return WebAssembly.instantiate(await (await fetch(file)).arrayBuffer(),imports)
+}
+
+async function waitFor(text) {
+    for (let i=0;i<400;i++) {
+        if (messages.some(line=>line.includes(text))) return
+        await delay(100)
+    }
+    throw Error('Missing '+text)
+}
+
+async function play() {
+    const pack = await (await fetch('godot.zip')).arrayBuffer()
+    window.wx = {
+        getSystemInfoSync:metrics, getWindowInfo:metrics,
+        createCanvas:()=>document.createElement('canvas'), createImage:()=>new Image(),
+        onShow(){}, onHide(){}, onError(){},
+        onTouchStart:fn=>handlers.start=fn, onTouchEnd:fn=>handlers.end=fn,
+        onTouchMove:fn=>handlers.move=fn, onTouchCancel:fn=>handlers.cancel=fn,
+        loadSubpackage({name,success,fail}) {
+            if (name !== 'engine' || !GameGlobal.LinGame) return fail(Error(name))
+            success()
+        },
+        getFileSystemManager:()=>({readFileSync(name) {
+            if (name !== 'engine/godot.zip') throw Error(name)
+            return pack
+        }})
+    }
+    await import('./game.js')
+    await waitFor('LIN_GAME_DRAWN')
+    const steps = await (await fetch('touch.json')).json()
+    for (const step of steps) {
+        if (typeof step === 'string') continue // 设备截图标记
+        if (Number.isInteger(step)) { await delay(step); continue }
+        if (step.wait) { await waitFor(step.wait); continue }
+        const [clientX,clientY] = step
+        const point = {identifier:1,clientX,clientY,pageX:clientX,pageY:clientY,screenX:clientX,screenY:clientY}
+        await delay(300)
+        handlers.start({changedTouches:[point],touches:[point],timeStamp:performance.now()})
+        await delay(80)
+        handlers.end({changedTouches:[point],touches:[],timeStamp:performance.now()})
+    }
+    await delay(450)
+    report('WX_GAME_DONE')
+}
+play().catch(fail)

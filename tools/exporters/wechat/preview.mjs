@@ -12,7 +12,9 @@ export function fingerprints(dir) {
     return Object.fromEntries([...files(dir)].map(([name,file])=>[name,digest(file)]))
 }
 export function verifyGlue(dir) {
-    const eventPatch = read('plugins/godot-lin-for-mini-game/runtime/event_targets.js').trim()
+    const runtime = 'plugins/godot-lin-for-mini-game/runtime'
+    const eventPatch = read(runtime+'/event_targets.js').trim()
+    assert.equal(digest(dir+'/adapter.js'),digest(runtime+'/adapter.js'),'Outdated WeChat adapter. Export again')
     const name = 'js/libs/godot.js'
     const table = json(dir+'/.godot-mini-game-export.json').output_artifacts
     assert.equal(table[name].sha256,digest(dir+'/'+name),'Modified engine glue')

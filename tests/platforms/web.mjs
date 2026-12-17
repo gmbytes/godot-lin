@@ -39,21 +39,16 @@ async function serve(dir, port, message, transform) {
     return {server,url:'http://127.0.0.1:'+server.address().port+'/'}
 }
 
-export async function browser(id,src,base,dir,benchmark) {
-    const script = src+'/tests/browser.json'
-    const actions = exists(script) ? json(script) : []
+export async function captureChrome(base,dir,{transform,query='',finished}) {
     const messages = []
     const {promise,resolve} = Promise.withResolvers()
-    const transform = html => html.replace('<body>','<body><script>window.benchActions='+
-        JSON.stringify(actions).replaceAll('</','<\\/')+';'+read('tests/platforms/browser_timing.js')+'</script>')
-        .replace('console.log(text);','window.markStartup(text);console.log(text);')
     const {server,url} = await serve(dir,0,msg=>{
         messages.push(msg)
-        if (/LIN_GAME_DRAWN|_RESULT |WEB_FAILURE|ERROR:|verification failed|init failed/.test(msg)) resolve()
-    },benchmark?transform:null)
+        if (finished.test(msg) || /WEB_FAILURE|ERROR:|verification failed|init failed/.test(msg)) resolve()
+    },transform)
     const temp = temporary(base,'chrome_')
     const proc = spawn(chrome,['--headless','--no-first-run','--no-default-browser-check',
-        '--user-data-dir='+path.resolve(temp.dir),'--enable-logging=stderr',url+(benchmark?'':'?smoke=1')],
+        '--user-data-dir='+path.resolve(temp.dir),'--enable-logging=stderr',url+query],
         {stdio:['ignore','ignore','pipe'],windowsHide:true})
     let diagnostics = ''
     proc.stderr.on('data',chunk => { diagnostics = (diagnostics+chunk).slice(-4000) })
@@ -69,6 +64,20 @@ export async function browser(id,src,base,dir,benchmark) {
         server.close()
         try { temp.close() } catch { console.warn('Chrome profile in use:',temp.dir) }
     }
+    assert(messages.length, 'No result from Chrome\n'+diagnostics)
+    return messages
+}
+
+export async function browser(id,src,base,dir,benchmark) {
+    const script = src+'/tests/browser.json'
+    const actions = exists(script) ? json(script) : []
+    const transform = html => html.replace('<body>','<body><script>window.benchActions='+
+        JSON.stringify(actions).replaceAll('</','<\\/')+';'+read('tests/platforms/browser_timing.js')+'</script>')
+        .replace('console.log(text);','window.markStartup(text);console.log(text);')
+    const messages = await captureChrome(base,dir,{
+        transform:benchmark?transform:null, query:benchmark?'':'?smoke=1',
+        finished:benchmark?/LIN_GAME_DRAWN/:/_RESULT /
+    })
     if (benchmark) {
         assert(messages[0]?.includes('LIN_GAME_DRAWN'),messages.slice(-2).join('\n'))
         const sample = JSON.parse(messages[0])
@@ -79,7 +88,7 @@ export async function browser(id,src,base,dir,benchmark) {
     write(base+'/web_test.log',log+'\n')
     assert(log.includes('LIN_GAME_READY game='+id+' target=wasm32-none mode=preset') &&
         log.includes('_RESULT PASS') && log.includes('code=false') &&
-        !/ERROR:|CHECK_FAILED|TypeError:|ReferenceError:|WEB_FAILURE/.test(log), log || 'No result from Chrome\n'+diagnostics)
+        !/ERROR:|CHECK_FAILED|TypeError:|ReferenceError:|WEB_FAILURE/.test(log), log)
     console.log(messages.find(m=>m.includes('_RESULT PASS')))
 }
 

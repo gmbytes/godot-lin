@@ -94,6 +94,13 @@ async function run(readOnly) {
     assert.equal(typeof host.Engine, "function");
     const canvas = host.__adapter.canvas;
     assert.equal(canvas !== nativeCanvas, readOnly);
+    // Godot 4.8 在初始化输入法时会向画布的父节点添加元素。
+    const doc = host.__adapter.document;
+    assert.equal(canvas.parentElement, doc.body);
+    const ime = doc.createElement("div");
+    canvas.parentElement.appendChild(ime);
+    assert.equal(ime.parentNode, doc.body);
+    doc.body.removeChild(ime);
     checkTargets(path.join(folder, "js/libs/godot.js"), host.__adapter);
     const received = [];
     for (const name of ["touchstart", "touchend", "mousedown", "mouseup"]) {
