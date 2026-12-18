@@ -98,17 +98,26 @@ try {
     // text controller must survive both switches, and the old scene returns on rollback.
     const page='ui/pages/settings/settings.tscn'
     const shared='framework/fixed/'+page, generatedPage=src+'/godot/framework/'+page
-    const hasSettings=json(src+'/game.json').features?.includes('settings')
+    const features=json(src+'/game.json').features || []
+    const hasSettings=features.includes('settings')
+    const hasMount=features.includes('ui_mount')
+    const shell='framework/fixed/ui/mount/ui_root.tscn'
+    const generatedRoot=src+'/godot/framework/ui/mount/ui_root.tscn'
+    const initialRoot=read(dir+'/'+shell)
+    const updatedRoot=initialRoot.replace('layer = 10','layer = 10\nmetadata/sdk_revision = 2')
+    assert.notEqual(initialRoot,updatedRoot)
+    if(hasMount) assert.equal(read(generatedRoot),initialRoot)
     const originalPage=read(dir+'/'+shared)
     const updatedPage=originalPage.replace('text = "Settings"','text = "Settings (updated)"')
     assert.notEqual(originalPage,updatedPage)
     if(hasSettings) assert.equal(read(generatedPage),originalPage)
     kit(vendor,'0.0.2',all=>{
         all.find(([name])=>name===shared)[1]=Buffer.from(updatedPage)
+        all.find(([name])=>name===shell)[1]=Buffer.from(updatedRoot)
         all.push(['framework/fixed/game_services/diagnostics/upgrade_probe.lin',Buffer.from('@file:NoGC\npub fun SdkUpgradeProbe() -> I32 { 2 }\n')])
     })
     const report=run(['upgrade-framework','0.0.2'])
-    assert(report.includes('upgrade_probe.lin') && report.includes(shared))
+    assert(report.includes('upgrade_probe.lin') && report.includes(shared) && report.includes(shell))
     assert.equal(active(),'0.0.1')
     const changed=dir+'/framework/fixed/features.json'
     const original=read(changed)
@@ -119,9 +128,10 @@ try {
     run(['upgrade-framework','0.0.2','--apply'])
     assert.equal(active(),'0.0.2')
     assert(fs.existsSync(dir+'/framework/fixed/game_services/diagnostics/upgrade_probe.lin'))
-    if(hasSettings) {
+    if(hasSettings || hasMount) {
         run(['test'])
-        assert.equal(read(generatedPage),updatedPage)
+        if(hasSettings) assert.equal(read(generatedPage),updatedPage)
+        if(hasMount) assert.equal(read(generatedRoot),updatedRoot)
         assert.deepEqual(hashGame(src),old)
     }
     kit(vendor,'0.0.3',all=>all.push(['framework/fixed/ui/invalid.lin',Buffer.from('import src.gameplay\n')]))
@@ -133,10 +143,11 @@ try {
     run(['rollback-framework','--apply'])
     assert.equal(active(),'0.0.1')
     assert(!fs.existsSync(dir+'/framework/fixed/game_services/diagnostics/upgrade_probe.lin'))
-    if(hasSettings) {
+    if(hasSettings || hasMount) {
         run(['test'])
-        assert.equal(read(generatedPage),originalPage)
-        console.log('PASS shared settings scene propagated on rebuild and restored on rollback')
+        if(hasSettings) assert.equal(read(generatedPage),originalPage)
+        if(hasMount) assert.equal(read(generatedRoot),initialRoot)
+        console.log('PASS shared UI scenes propagated on rebuild and restored on rollback', {hasMount,hasSettings})
     }
     assert.deepEqual(hashGame(src),old)
     assert.deepEqual(hashGame(game),before)

@@ -37,14 +37,16 @@ fun OnReady(g: ^Game) -> Bool {
 }
 
 fun ApplyLayout(g: ^Game) {
-    let a = services.Screen()
-    if a.version == g.layout.version { return }
+    if services.Screen().version == g.layout.version { return }
+    if services.Screen().ready { _ = services.SpanMiddleRow(true) }
+    var a = services.Screen()
+    if a.grid.centerOnly { a.ready = false }
     g.layout = a
-    let field = services.Host().GetNode("../Field")
+    let field = services.SceneRoot().GetNode("Field")
     _ = field.AsCanvasItem().SetVisible(a.ready)
-    let area = ui.Arrange(g.hud,a)
+    ui.Arrange(g.hud,a)
     if !a.ready { return }
-    g.world = services.FitWorld(area,services.WorldBounds(field))
+    g.world = services.FitWorld(a.field,services.WorldBounds(field))
     _ = services.PlaceWorld(field,g.world)
     let x = g.world.X(30.0)*a.scale
     let y = g.world.Y(200.0)*a.scaleY
@@ -89,7 +91,7 @@ fun Tap(g: ^Game,hit: Bool) -> I64 {
 fun OnInput(g: ^Game,event: services.Input) {
     if !event.pressed || event.kind != 1 || event.key != 1 { return }
     ApplyLayout(g)
-    if !g.layout.ready || services.PageActive() || !g.layout.field.HasPoint(event.px,event.py) || g.world.scale <= 0.0 { return }
+    if !g.layout.ready || !services.SceneInputAllowed() || !g.layout.field.HasPoint(event.px,event.py) || g.world.scale <= 0.0 { return }
     // 点击场地空白处走原有的失误扣分规则。
     _ = Tap(g,false)
 }

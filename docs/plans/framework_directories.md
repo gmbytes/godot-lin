@@ -11,8 +11,8 @@
 | 能力 | 框架维护，升级时共享 | 游戏维护，升级时保留 |
 |---|---|---|
 | 游戏逻辑 | 提供时钟、输入和服务接口，框架不依赖具体玩法 | `fixed/gameplay/<玩法>/` 执行命令、校验条件、改变状态和结算。初始可替换规则放在 `fixed/game_rules_base/` |
-| UI 管理入口 | `ui/navigation/` 注册、分层、页面栈、返回、焦点、关闭清理 | `fixed/game_bootstrap/ui/` 菜单入口、访问条件、暂停策略 |
-| 屏幕与输入 | `ui/layout/` 设计坐标、安全区和变换，`game_services/input/` 归一化与触点捕获 | `game.json` 声明方向，`fixed/game_bootstrap/input/` 将手势解释为玩法命令 |
+| UI 管理入口 | `ui/mount/` 提供根场景、层与动态实例，`ui/navigation/` 处理页面栈、返回、焦点和关闭清理 | `fixed/game_bootstrap/ui/` 菜单入口、访问条件、暂停策略 |
+| 屏幕与输入 | `ui/layout/` 计算设计坐标和安全区，`ui/projection/` 转换对象标记，`game_services/input/` 管理触点捕获与取消 | `game.json` 声明方向，`fixed/game_bootstrap/input/` 将手势解释为玩法命令 |
 | 通用页面 | `ui/pages/` 设置、确认、加载、重试。`ui/themes/` 默认外观 | `godot/ui/` 专属场景与主题，`fixed/game_bootstrap/ui/` 专属控制器和通用页扩展 |
 | 事件与计时 | `game_services/events/` 排队、订阅、一次性监听、取消、计时器 | `fixed/game_bootstrap/events/` 业务事件、参数、处理函数 |
 | 存档与设置 | `game_state/` 读写、校验、备份、迁移执行、通用偏好 | `fixed/game_state/` 业务槽位、版本字段、迁移规则和保存时机 |
@@ -61,8 +61,10 @@ framework/fixed/
 ├── game_bootstrap/
 │   └── lifecycle.lin                  启动、时钟推进、前后台和退出
 ├── ui/
-│   ├── navigation/                    stack.lin、focus.lin、layers.lin
-│   ├── layout/                        metrics.lin、safe_area.lin、layout.lin、transform.lin
+│   ├── mount/                         ui_root.tscn、registry.lin、instances.lin
+│   ├── navigation/                    stack.lin、focus.lin、input_guard.lin
+│   ├── layout/                        metrics.lin、viewport.lin、tracks.lin、transform.lin、nine_slice.lin
+│   ├── projection/                    anchor.lin
 │   ├── pages/
 │   │   ├── settings/                  settings_page.lin、settings.tscn
 │   │   ├── confirm/                   confirm_page.lin、confirm.tscn

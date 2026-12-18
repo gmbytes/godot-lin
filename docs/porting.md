@@ -24,7 +24,7 @@ just test my_game
 just run my_game
 ```
 
-默认横屏 1920 × 1080。竖屏项目使用 `just new my_game --orientation portrait`，设计尺寸 1080 × 1920。Godot 使用 `canvas_items` 和 `expand` 等比缩放。已有项目用 `just migrate my_game` 只读比较配置和页面注册点，可传 `--orientation` 查看改方向的差异。保留 ID、包名和存档，修改前检查自己的 UI、场景和输入。使用 `just validate my_game` 复查引用。
+默认横屏 1920 × 1080 按宽度适配。用 `just new my_game --orientation portrait` 创建 1080 × 1920 的竖屏项目，按高度适配。已有项目用 `just migrate my_game` 只读比较配置和页面注册点，可传 `--orientation` 查看方向差异。保留 ID、包名和存档，修改前检查自己的 UI、场景和输入。使用 `just validate my_game` 复查引用。
 
 新项目只复制 [starter](../framework/templates/starter)，起始玩法是点击移动的星星。构建时自动接入 UI 管理、事件、存档和网络等服务。新游戏与 Tower 共用框架与平台目录，各自拥有源码、场景、包名、签名密钥、导出物和存档。可用 `just paths <id>` 核对路径。新建后先确认能得分，再逐步换掉下列文件。
 
@@ -47,8 +47,8 @@ just run my_game
 ## 已有游戏的画布和输入迁移
 
 1. 运行 `just migrate my_game` 查看差异，在 `project.godot` 的 `[display]` 中设置 `window/stretch/mode="canvas_items"`、`window/stretch/aspect="expand"`。已声明 `display.orientation` 的游戏构建时会核对配置。缺少整个 `display` 字段的旧工程保留自身的项目设置。
-2. 把 HUD 放入单独的 `CanvasLayer`，让根 `Control` 铺满画布。用容器、锚点和按钮信号管理子控件。参考[起步模板 HUD](../framework/templates/starter/godot/ui/hud.tscn)。旧的 `LayoutSnapshot.Action` 和手写按钮矩形可改成 `GetButton("%Name")`。
-3. 移除 UI 根节点的手动缩放，以及对 `Input.px/py` 再除以 `Screen().scale` 的代码。Godot 会先把事件交给控件，游戏的 `OnInput` 收到剩余事件。需要战场局部坐标时，用同一份 `FitWorld` 结果反算。参考[适配说明](plans/adaptive_ui.md)。
+2. 选择迁移时，在 `game.json` 的 `features` 中加入 `ui_mount`，让项目的 [HUD](../framework/templates/starter/godot/ui/hud.tscn) 继承 `res://framework/ui/mount/ui_root.tscn`。主场景组合 `SceneRoot`、`UIRoot` 和 `Runtime`。把原界面控件移入 `UIMain` 的对应槽位，项目弹窗作为 HUD 内 `UIModal` 的子节点。保持[六层名称与顺序](framework.md#挂载位置)。不选此能力的项目仍可用旧布局。
+3. 移除手工根缩放。`Input.px/py` 已转换为设计坐标，禁止重复除以 `Screen().scale`。用 `SceneInputAllowed()` 保护场景信号和未处理输入，按同一份 `FitWorld` 结果反算局部位置。参见[适配说明](plans/adaptive_ui.md)。
 4. 旧 Web 与微信自编译模板需要更新 LinHost 的输入回调。按使用的引擎配置执行 `just web-engine full` 或 `just web-engine compact_2d`，再重新导出。Windows 和 Android 重新构建游戏库即可。
 5. 运行 `just validate my_game`、`just test my_game`。自有测试应从实际控件读取坐标，覆盖窗口变化、弹窗拦截和拖动取消。
 
@@ -62,7 +62,7 @@ fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64
 fun ReadView(g: ^Game, kind: I64) -> List[I32]
 ```
 
-- `NewGame` 接收挂在场景根节点下的 `LinHost`。例如 `root.GetNode("../Interface/HUD").GetLabel("%Score")` 获取 HUD 中设置了场景唯一名称的 Label。`root.GetNode2D("../Field/Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已经释放的对象需要重新绑定。实际接口见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
+- `NewGame` 接收场景根节点下的 `LinHost`。使用 `services.UILayer(services.UI_MAIN).GetLabel("%Score")` 获取唯一名称的标签，`services.SceneRoot().GetNode2D("Field/Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已释放的对象需要重新绑定。参见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
 - `OnCommand` 接受操作码以及两个整数参数。启动时用 `op=0` 刷新画面，要求返回非负数。模板用 `1` 表示点击，`2` 表示推进一帧。共享弹窗保留 `2147483646` 和 `2147483647` 两个命令。
 - `ReadView` 返回按 `kind` 区分的快照。默认数组依次为横坐标、纵坐标、命中半径、得分、连击、逻辑帧号。
 - 模板在 [NewGame](../framework/templates/starter/fixed/game_bootstrap/main.lin) 中将 `../Field/Target/Hit` 这个 `TextureButton` 的 `AsBaseButton().Pressed()` 连接到 `godot.Callable.New(root, 3)`。`op=3` 直接使用原生圆形遮罩的命中结果。空地触摸经 `OnInput` 处理，旧坐标命令 `op=1` 供独立回放使用。宿主重开会清理旧连接。用 `Disconnect` 可提前解除。信号有节点参数时，首个参数是本次会话的节点句柄。

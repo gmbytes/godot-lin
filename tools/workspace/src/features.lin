@@ -69,6 +69,16 @@ fun Features(folder: String) -> FeaturePlan {
 			Require(ValidID(event) && !eventNames.Has(event),"Invalid or duplicate shared event: " + event)
 			eventNames.Add(event)
 		}
+		// Shared resources can be inherited by a game without registering a dialog.
+		let assets = entry.Get("assets")
+		Require(assets.Stringify() == "null" || assets.Stringify().StartsWith("["),"Invalid feature assets: " + name)
+		let added: Set[String] = Set.New()
+		for item in Items(assets) {
+			let asset = Text(item)
+			Require(!added.Has(asset),"Duplicate feature asset: " + name + " -> " + asset)
+			added.Add(asset)
+			IncludeAsset(asset,result.assets,active)
+		}
 		let scene = Field(entry,"scene")
 		if entry.Get("scene").Stringify() != "null" {
 			Require(scene != "" && !scenes.Has(scene),"Invalid or duplicate shared page: " + name)
@@ -82,7 +92,8 @@ fun Features(folder: String) -> FeaturePlan {
 fun StageFeatures(work: String,plan: FeaturePlan,preview: Bool) {
 	let spec = Json(FIXED + "/features.json")
 	let source = StringBuilder.New()
-	source.Append("@file:NoGC\npub fun InitializePages() -> Bool {\n")
+	source.Append("@file:NoGC\npub fun HasUIMount() -> Bool { " + Has(plan.order,"ui_mount").ToString() + " }\n")
+	source.Append("pub fun InitializePages() -> Bool {\n")
 	for name in plan.order {
 		let scene = Field(spec.Get(name),"scene")
 		if scene != "" {

@@ -1,0 +1,38 @@
+//! Projection is pure math. Scene and entity generations come from the game.
+@file:NoGC
+
+// A camera backend supplies viewport UV and front-facing status, never a UI node.
+// Convert the same physical point to full-viewport or safe-area local coordinates.
+pub struct UIProjection {
+    pub x:F64 = 0.0
+    pub y:F64 = 0.0
+    pub visible:Bool = false
+}
+
+pub fun ProjectUV(viewport:Bounds,region:Bounds,scale:F64,u:F64,v:F64,front:Bool) -> UIProjection {
+    if !front || !(scale > 0.0 && viewport.w > 0.0 && viewport.h > 0.0 &&
+        u >= 0.0 && u < 1.0 && v >= 0.0 && v < 1.0) { return UIProjection{} }
+    let x = viewport.x+u*viewport.w
+    let y = viewport.y+v*viewport.h
+    UIProjection{x:(x-region.x)/scale;y:(y-region.y)/scale;visible:region.HasPoint(x,y)}
+}
+
+// Fixed points and moving entities both use the current layout. A recycled
+// entity or a replaced scene may occupy the same coordinates with a new key.
+pub struct WorldAnchor {
+    pub scene:I64 = 0
+    pub subject:I64 = 0
+    pub generation:I64 = 0
+}
+
+def WorldAnchor {
+    pub fun Project(self,a:LayoutSnapshot,world:CanvasTransform,current:WorldAnchor,x:F64,y:F64) -> UIProjection {
+        if !a.ready || world.scale <= 0.0 || self.scene <= 0 || self.generation <= 0 ||
+            self.scene != current.scene || self.subject != current.subject || self.generation != current.generation ||
+            !world.reference.HasPoint(x,y) { return UIProjection{} }
+        let px = world.X(x)
+        let py = world.Y(y)
+        if !a.field.HasPoint(px,py) || !a.safe.HasPoint(px,py) { return UIProjection{} }
+        UIProjection{x:px;y:py;visible:true}
+    }
+}

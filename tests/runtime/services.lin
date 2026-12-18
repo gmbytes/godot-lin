@@ -3,6 +3,274 @@ import godot
 import services
 import std.strings
 
+// Expected numbers are independent reference cases, never passed to the solver.
+fun MountExpectation(preset:I64,i:I64) -> I64 {
+    if preset == 0 {
+        let v:Array[I64,36] = [24,20,160,76,196,20,1528,76,1736,20,160,76,24,108,160,864,196,108,1528,864,1736,108,160,864,24,984,160,76,196,984,1528,76,1736,984,160,76]
+        return v[i]
+    }
+    if preset == 1 {
+        let v:Array[I64,36] = [12,12,68,76,88,12,184,76,280,12,68,76,12,96,68,536,88,96,184,536,280,96,68,536,12,640,68,68,88,640,184,68,280,640,68,68]
+        return v[i]
+    }
+    if preset == 2 {
+        let v:Array[I64,36] = [8,8,52,60,68,8,184,60,260,8,52,60,8,76,52,420,68,76,184,420,260,76,52,420,8,504,52,56,68,504,184,56,260,504,52,56]
+        return v[i]
+    }
+    if preset == 3 {
+        let v:Array[I64,36] = [16,8,96,56,120,8,560,56,688,8,96,56,16,72,96,216,120,72,560,216,688,72,96,216,16,296,96,56,120,296,560,56,688,296,96,56]
+        return v[i]
+    }
+    if preset == 4 {
+        let v:Array[I64,36] = [24,20,160,76,196,20,888,76,1096,20,160,76,24,108,160,504,196,108,888,504,1096,108,160,504,24,624,160,76,196,624,888,76,1096,624,160,76]
+        return v[i]
+    }
+    -1
+}
+fun MountNodeRect(n:godot.Node) -> services.Bounds {
+    let r = godot.Obj(n.id).Call("get_rect").AsRect2() ?? godot.Rect2{}
+    services.BoxAt(r.position.x as F64,r.position.y as F64,r.size.x as F64,r.size.y as F64)
+}
+fun TestMountTree(t: ^Suite) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if !services.HasUIMount() { return }
+    let host = services.Host()
+    let root = host.GetNode("../UIRoot")
+    let main = root.GetNode("UIMain")
+    let safe = main.GetNode("SafeArea")
+    let modal = root.GetNode("UIModal")
+    Probe(t,services.BindUIRoots() && services.UIRoot().id == root.id && services.SceneRoot().id == host.GetNode("../SceneRoot").id,"bind viewport twice")
+    let extra = godot.Node{id:godot.NewObject("Control").Id()}
+    Probe(t,root.AddChild(extra) && !services.BindUIRoots() && services.MountFailure().Valid() && services.UILayer(services.UI_MAIN).id == main.id,"reject extra layer without losing cached root")
+    Probe(t,root.RemoveChild(extra) && extra.FreeDetached() && services.BindUIRoots(),"restore root contract")
+    let feedback = godot.Obj(services.UILayer(services.UI_FEEDBACK).id)
+    let projected = godot.Obj(services.UISlot(services.PROJECTED).id)
+    _ = feedback.Call("set_mouse_behavior_recursive",godot.Int(0))
+    Probe(t,!services.BindUIRoots() && services.MountFailure().Valid(),"reject feedback that captures a press")
+    _ = feedback.Call("set_mouse_behavior_recursive",godot.Int(1))
+    _ = projected.Call("set_focus_behavior_recursive",godot.Int(0))
+    Probe(t,!services.BindUIRoots() && services.MountFailure().Valid(),"reject projected controls that grab focus")
+    _ = projected.Call("set_focus_behavior_recursive",godot.Int(1))
+    Probe(t,services.BindUIRoots() && !services.MountFailure().Valid(),"display-only layers restored")
+    Probe(t,host.GetNode("../SceneRoot").IsValid() && (root.GetChildCount() ?? 0) == 6,"H01 roots")
+    Probe(t,(main.GetChildCount() ?? 0) == 3 && (safe.GetChildCount() ?? 0) == 9,"H01 UIMain")
+    let layers = ["UIMain","UIPanel","UIPopup","UIModal","UIFeedback","UIExclusive"]
+    for i in 0..6 {
+        let n = root.GetChild(i)
+        Probe(t,root.GetNode(layers[i]).id == n.id && godot.Obj(n.id).Call("get_mouse_filter").Integer() == 2,"H01 rank "+layers[i])
+    }
+    let names = ["TopLeft","Top","TopRight","Left","Center","Right","BottomLeft","Bottom","BottomRight"]
+    for i in 0..9 {
+        let n = services.MountTarget(0,i)
+        Probe(t,n.id == safe.GetNode(names[i]).id && n.GetParent().id == safe.id,"H01 "+names[i])
+    }
+    Probe(t,services.MountTarget(0,9).id == main.GetNode("Full").id && services.MountTarget(0,10).id == main.GetNode("Projected").id,"H01 decoration")
+    let slots = safe.GetChildCount() ?? 0
+    let focus = services.TopUI()
+    Probe(t,!services.MountTarget(0,11).IsValid() && !services.MountTarget(3,4).IsValid() && !services.MountTarget(6,-1).IsValid() &&
+        services.MountTarget(3,-1).id == modal.id && (safe.GetChildCount() ?? 0) == slots && services.TopUI().Valid() == focus.Valid(),"H03 reject before mutation")
+    if services.HasPage("settings") {
+        let settings = services.PageRoot("settings")
+        Probe(t,settings.GetParent().id == modal.id && services.ShowPage("settings"),"H02 shared settings under UIModal")
+        services.Pump()
+        let token = services.PageOwner("settings")
+        _ = main.AsCanvasItem().SetVisible(false)
+        Probe(t,services.TopUI().Is("settings") && token > 0 && godot.Obj(settings.id).Call("is_visible_in_tree").Boolean(),"H02 settings still visible")
+        for rank in 1..6 {
+            Probe(t,root.GetChild(rank).id == root.GetNode(layers[rank]).id && godot.Obj(root.GetChild(rank).id).Call("is_visible_in_tree").Boolean(),"H02 independent "+layers[rank])
+        }
+        _ = main.AsCanvasItem().SetVisible(true)
+        Probe(t,services.PageOwner("settings") == token && services.BackUI(),"H02 resume and back")
+    }
+    let w:Array[I64,5] = [1920,360,320,800,1280]
+    let h:Array[I64,5] = [1080,720,568,360,720]
+    for i in 0..9 {
+        let n = safe.GetChild(i)
+        let old = MountNodeRect(n)
+        for p in 0..5 {
+            let guess = services.SolveSlots(w[p] as F64,h[p] as F64).Cell(i)
+            let ok = services.PlaceControl(n,guess)
+            let b = MountNodeRect(n)
+            Probe(t,ok && n.id == safe.GetChild(i).id && b.x == MountExpectation(p,i*4) as F64 && b.y == MountExpectation(p,i*4+1) as F64 &&
+                b.w == MountExpectation(p,i*4+2) as F64 && b.h == MountExpectation(p,i*4+3) as F64,"L01 "+I64ToString(w[p])+" "+names[i])
+        }
+        Probe(t,services.PlaceControl(n,old) && n.id == safe.GetChild(i).id,"L02 restore "+names[i])
+    }
+    Probe(t,services.SolveSlots(1024.0,600.0).Cell(0).w == 160.0 && services.SolveSlots(1023.0,600.0).Cell(0).w == 96.0 && services.SolveSlots(1024.0,599.0).Cell(0).w == 96.0,"L03 large")
+    Probe(t,services.SolveSlots(340.0,660.0).Cell(0).w == 68.0 && services.SolveSlots(339.0,660.0).Cell(0).w == 52.0 && services.SolveSlots(340.0,659.0).Cell(0).w == 52.0,"L03 portrait")
+    Probe(t,services.SolveSlots(400.0,260.0).Cell(4).w == 240.0 && services.SolveSlots(400.0,260.0).Cell(4).h == 144.0,"L03 shrink")
+    Probe(t,services.SolveSlots(200.0,100.0).Cell(0).w == 0.0 && services.SolveSlots(200.0,100.0).Cell(4).w == 200.0 && services.SolveSlots(43.0,96.0).Cell(4).w == 0.0,"L03 center only and invalid")
+    TestUIInstances(t)
+    TestMountCapacity(t)
+    TestLayerInput(t)
+    Trace("MOUNT_PROBE checks="+I64ToString(t.checks)+" total_failures="+I64ToString(t.failed))
+}
+
+fun TestUIInstances(t:^Suite) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let panel = services.UILayer(services.UI_PANEL)
+    let count = panel.GetChildCount() ?? -1
+    let first = godot.Node{id:godot.NewObject("Button").Id()}
+    let next = godot.Node{id:godot.NewObject("Control").Id()}
+    let spec = services.MountSpec{layer:services.UI_PANEL}
+    let bad = services.MountUI("fixture",first,services.MountSpec{layer:services.UI_PANEL;slot:services.TOP})
+    Probe(t,bad.error == services.MOUNT_INVALID && !bad.Valid() && !first.GetParent().IsValid(),"illegal mount has no side effects")
+    let one = services.MountUI("fixture",first,spec)
+    let copy = services.MountUI("fixture",first,spec)
+    let clash = services.MountUI("fixture",next,spec)
+    Probe(t,one.Valid() && copy.Valid() && clash.error == services.MOUNT_CONFLICT && !next.GetParent().IsValid() &&
+        (panel.GetChildCount() ?? -1) == count+1,"same mount is idempotent, conflicting key rejected")
+    let two = services.MountUI("earlier",next,spec)
+    Probe(t,one.Show() && two.Show() && panel.GetChild(count).id == next.id && two.SetOrder(1) &&
+        panel.GetChild(count).id == first.id,"order with stable key tie break")
+    let token = services.Acquire(services.Host())
+    let old = services.SwapServices(token)
+    let rejected = token > 0 && !one.Valid() && !one.Suspend()
+    _ = services.SwapServices(old)
+    Probe(t,rejected && services.Release(token) && one.Valid(),"handle is bound to its host")
+    let owner = services.PageOwner("fixture")
+    let clock = services.SchedulePage("fixture",2,0,677)
+    let listen = services.ListenPage("fixture","mount_sample",678,false)
+    _ = services.Emit("mount_sample","late")
+    services.Pump()
+    let pending = services.Pending()
+    Probe(t,copy.Suspend() && !godot.Obj(first.id).Call("is_visible").Boolean() && one.Show() &&
+        owner > 0 && services.PageOwner("fixture") == owner,"suspend and resume preserve nonmodal owner")
+    copy.Close()
+    one.Close()
+    Probe(t,pending == 1 && services.Pending() == 0 && clock > 0 && listen && !services.CancelTimer(clock) &&
+        !services.Unlisten("mount_sample",678) && services.PageOwner("fixture") == 0 &&
+        !first.GetParent().IsValid() && !one.Valid(),"close drops timers, listeners and in-flight notices once")
+    two.Close()
+    var repeated = true
+    for _ in 0..20 {
+        let transient = godot.Mark()
+        let again = services.MountUI("fixture",first,spec)
+        one.Close()
+        repeated = repeated && again.Show() && !one.Show() && !copy.SetOrder(2) &&
+            services.PageOwner("fixture") > owner && first.GetParent().id == panel.id
+        again.Close()
+        godot.ReleaseTo(transient)
+    }
+    Probe(t,repeated && (panel.GetChildCount() ?? -1) == count && services.PageOwner("fixture") == 0,"R01 old handle cannot control recycled node")
+    let slot = services.MountUI("anchor",first,services.MountSpec{layer:services.UI_MAIN;slot:services.PROJECTED})
+    Probe(t,slot.Show() && first.GetParent().id == services.UISlot(services.PROJECTED).id &&
+        godot.Obj(first.id).Call("get_mouse_filter_with_override").Integer() == 2 &&
+        godot.Obj(first.id).Call("get_focus_mode_with_override").Integer() == 0,"projection is display only")
+    slot.Close()
+    let page = services.MountUI("sample_page",next,services.MountSpec{layer:services.UI_MODAL})
+    Probe(t,page.Show() && services.TopUI().Is("sample_page") && !page.SetOrder(1) &&
+        services.PageOwner("sample_page") > 0 && services.BackUI() && services.PageOwner("sample_page") == 0 &&
+        page.Show() && services.TopUI().Is("sample_page"),"a dynamic modal uses the shared page stack")
+    Probe(t,services.UnregisterUI("sample_page") && !page.Valid() && !next.GetParent().IsValid(),"unregister retires modal handle")
+    let newPage = services.MountUI("sample_page",first,services.MountSpec{layer:services.UI_MODAL})
+    page.Close()
+    Probe(t,!page.Show() && newPage.Show() && !page.Suspend() && services.TopUI().Is("sample_page"),"replaced page ignores old handle actions")
+    newPage.Close()
+    Probe(t,!services.TopUI().Valid() && first.FreeDetached() && next.FreeDetached(),"borrowed nodes return to caller")
+}
+
+fun TestMountCapacity(t:^Suite) {
+    let panel = services.UILayer(services.UI_PANEL)
+    let before = panel.GetChildCount() ?? -1
+    let spec = services.MountSpec{layer:services.UI_PANEL}
+    var handles: Array[services.UIHandle,33] = Array.Zero()
+    var nodes: Array[godot.Node,33] = Array.Zero()
+    var total = 0
+    for i in 0..33 {
+        let mark = godot.Mark()
+        nodes[i] = godot.Node{id:godot.NewObject("Control").Id()}
+        handles[i] = services.MountUI("capacity_"+I64ToString(i),nodes[i],spec)
+        godot.ReleaseTo(mark)
+        if handles[i].error != 0 { break }
+        total += 1
+    }
+    // A game may already own a marker or a panel before the suite starts.
+    Probe(t,total > 0 && total <= 32 && handles[total].error == services.MOUNT_FULL &&
+        !nodes[total].GetParent().IsValid() && (panel.GetChildCount() ?? -1) == before+total,
+        "bounded registry refuses overflow before attaching")
+    var released = true
+    for i in 0..33 {
+        if i > total { break }
+        handles[i].Close()
+        if !nodes[i].FreeDetached() { released = false }
+    }
+    Probe(t,released && (panel.GetChildCount() ?? -1) == before,"capacity test releases all borrowed controls")
+}
+
+fun PressMouse(viewport:godot.V,p:godot.Vector2,down:Bool) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let a = services.Screen()
+    let pos = godot.XY(p.x as F64*a.rootX,p.y as F64*a.rootY)
+    let ev = godot.NewObject("InputEventMouseButton")
+    _ = ev.Call("set_position",pos)
+    _ = ev.Call("set_global_position",pos)
+    _ = ev.Call("set_button_index",godot.Int(1))
+    _ = ev.Call("set_pressed",godot.Flag(down))
+    _ = viewport.Call("push_input",ev,godot.Flag(true))
+}
+
+fun TestLayerInput(t:^Suite) {
+    if !services.HasPage("settings") { return }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let native = godot.NewObject("Button")
+    let note = godot.NewObject("Button")
+    let lock = godot.NewObject("Control")
+    let panel = services.MountUI("holder",godot.Node{id:native.Id()},services.MountSpec{layer:services.UI_POPUP})
+    let label = services.MountUI("toast",godot.Node{id:note.Id()},services.MountSpec{layer:services.UI_FEEDBACK})
+    let overlay = services.MountUI("curtain",godot.Node{id:lock.Id()},services.MountSpec{layer:services.UI_EXCLUSIVE})
+    let viewport = godot.Obj(services.Host().id).Call("get_viewport")
+    let focused = panel.Show() && label.Show() && overlay.Valid()
+    _ = native.Call("grab_focus")
+    Probe(t,focused && viewport.Call("gui_get_focus_owner").Id() == native.Id() &&
+        services.ShowPage("settings"),"I03 remember popup focus before opening modal")
+    services.Pump()
+    let settings = services.PageRoot("settings")
+    let primary = settings.GetButton("Card/Primary")
+    let p = ButtonCenter(primary)
+    let original = services.EffectsEnabled()
+    _ = note.Call("set_position",godot.XY(p.x as F64-50.0,p.y as F64-50.0))
+    _ = note.Call("set_size",godot.XY(100.0,100.0))
+    Probe(t,native.Call("get_focus_mode_with_override").Integer() == 0 && native.Call("get_mouse_filter_with_override").Integer() == 2 &&
+        viewport.Call("gui_get_focus_owner").Id() == primary.id && note.Call("get_mouse_filter_with_override").Integer() == 2 &&
+        TestButton(primary) && services.EffectsEnabled() != original,"I02 feedback above modal passes through to exactly one button")
+    _ = godot.Obj(primary.id).Call("grab_focus")
+    let shown = overlay.Show() && services.ExclusiveActive()
+    Probe(t,shown && !services.BackUI() && !services.ShowPage("settings") && TestButton(primary) &&
+        services.EffectsEnabled() != original && services.TopUI().Is("settings") &&
+        godot.Obj(primary.id).Call("get_mouse_filter_with_override").Integer() == 2,"exclusive blocks lower input and back")
+    Probe(t,overlay.Suspend() && !services.ExclusiveActive() && viewport.Call("gui_get_focus_owner").Id() == primary.id &&
+        services.SetEffects(original),"I03 restore modal focus")
+    TestTouch(p.x as F64,p.y as F64,true,false)
+    let interrupted = overlay.Show() && overlay.Suspend()
+    let cancel = services.TakeCancellation()
+    TestTouch(p.x as F64,p.y as F64,false,false)
+    Probe(t,interrupted && cancel.cancelled && cancel.pointer == 7 && !cancel.pressed &&
+        !services.TakeCancellation().cancelled && services.EffectsEnabled() == original &&
+        TestButton(primary) && services.EffectsEnabled() != original,"cancel exactly once and accept next independent tap")
+    PressMouse(viewport,p,true)
+    let during = overlay.Show() && overlay.Suspend()
+    let mouse = services.TakeCancellation()
+    PressMouse(viewport,p,false)
+    let kept = services.EffectsEnabled() != original
+    PressMouse(viewport,p,true)
+    PressMouse(viewport,p,false)
+    Probe(t,during && mouse.cancelled && mouse.pointer == -1 && kept && services.EffectsEnabled() == original,
+        "mouse capture cancels on the same boundary and accepts the next click")
+    Probe(t,services.SetEffects(original) && services.BackUI() && viewport.Call("gui_get_focus_owner").Id() == native.Id(),
+        "I03 restore modal then popup focus")
+    label.Close()
+    panel.Close()
+    overlay.Close()
+    _ = godot.Node{id:native.Id()}.FreeDetached()
+    _ = godot.Node{id:note.Id()}.FreeDetached()
+    _ = godot.Node{id:lock.Id()}.FreeDetached()
+}
+
 fun TestBus(t: ^Suite) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
@@ -368,6 +636,7 @@ fun DriveNetwork(t: ^Suite) {
 
 fun SuiteStep(t: ^Suite,g: ^Game) {
     if t.step == 0 {
+        TestMountTree(t)
         TestBus(t)
         TestWindows(t)
         TestOwnership(t)

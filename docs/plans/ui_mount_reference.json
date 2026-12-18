@@ -1,0 +1,342 @@
+{
+  "project": {
+    "designSize": [1920, 1080],
+    "orientation": "landscape",
+    "fit": "width",
+    "origin": "topLeft",
+    "sceneRoot": "SceneRoot",
+    "uiRoot": "UIRoot",
+    "reference": {
+      "viewportPx": [0, 0, 1920, 1080],
+      "safePx": [0, 0, 1920, 1080],
+      "density": 1,
+      "profile": "large",
+      "expected": {
+        "TopLeft": [24, 20, 160, 76],
+        "Top": [196, 20, 1528, 76],
+        "TopRight": [1736, 20, 160, 76],
+        "Left": [24, 108, 160, 864],
+        "Center": [196, 108, 1528, 864],
+        "Right": [1736, 108, 160, 864],
+        "BottomLeft": [24, 984, 160, 76],
+        "Bottom": [196, 984, 1528, 76],
+        "BottomRight": [1736, 984, 160, 76]
+      }
+    }
+  },
+  "layout": {
+    "profileOrder": [
+      [
+        "large",
+        "W >= 1024 and H >= 600 and W >= H"
+      ],
+      [
+        "landscape",
+        "W >= H"
+      ],
+      [
+        "compact",
+        "W < 340 or H < 660"
+      ],
+      [
+        "portrait",
+        "otherwise"
+      ]
+    ],
+    "profiles": {
+      "portrait": {
+        "label": "竖屏",
+        "sample": [360, 720],
+        "margin": [12, 12],
+        "gap": 8,
+        "columns": [68, 68],
+        "rows": [76, 68],
+        "minCenter": [144, 160],
+        "expected": {
+          "TopLeft": [12, 12, 68, 76],
+          "Top": [88, 12, 184, 76],
+          "TopRight": [280, 12, 68, 76],
+          "Left": [12, 96, 68, 536],
+          "Center": [88, 96, 184, 536],
+          "Right": [280, 96, 68, 536],
+          "BottomLeft": [12, 640, 68, 68],
+          "Bottom": [88, 640, 184, 68],
+          "BottomRight": [280, 640, 68, 68]
+        }
+      },
+      "compact": {
+        "label": "紧凑竖屏",
+        "sample": [320, 568],
+        "margin": [8, 8],
+        "gap": 8,
+        "columns": [52, 52],
+        "rows": [60, 56],
+        "minCenter": [120, 120],
+        "expected": {
+          "TopLeft": [8, 8, 52, 60],
+          "Top": [68, 8, 184, 60],
+          "TopRight": [260, 8, 52, 60],
+          "Left": [8, 76, 52, 420],
+          "Center": [68, 76, 184, 420],
+          "Right": [260, 76, 52, 420],
+          "BottomLeft": [8, 504, 52, 56],
+          "Bottom": [68, 504, 184, 56],
+          "BottomRight": [260, 504, 52, 56]
+        }
+      },
+      "landscape": {
+        "label": "横屏",
+        "sample": [800, 360],
+        "margin": [16, 8],
+        "gap": 8,
+        "columns": [96, 96],
+        "rows": [56, 56],
+        "minCenter": [240, 144],
+        "expected": {
+          "TopLeft": [16, 8, 96, 56],
+          "Top": [120, 8, 560, 56],
+          "TopRight": [688, 8, 96, 56],
+          "Left": [16, 72, 96, 216],
+          "Center": [120, 72, 560, 216],
+          "Right": [688, 72, 96, 216],
+          "BottomLeft": [16, 296, 96, 56],
+          "Bottom": [120, 296, 560, 56],
+          "BottomRight": [688, 296, 96, 56]
+        }
+      },
+      "large": {
+        "label": "宽屏",
+        "sample": [1280, 720],
+        "margin": [24, 20],
+        "gap": 12,
+        "columns": [160, 160],
+        "rows": [76, 76],
+        "minCenter": [320, 240],
+        "expected": {
+          "TopLeft": [24, 20, 160, 76],
+          "Top": [196, 20, 888, 76],
+          "TopRight": [1096, 20, 160, 76],
+          "Left": [24, 108, 160, 504],
+          "Center": [196, 108, 888, 504],
+          "Right": [1096, 108, 160, 504],
+          "BottomLeft": [24, 624, 160, 76],
+          "Bottom": [196, 624, 888, 76],
+          "BottomRight": [1096, 624, 160, 76]
+        }
+      }
+    },
+    "zones": [
+      {
+        "id": "TopLeft",
+        "label": "左上",
+        "col": 0,
+        "row": 0,
+        "alignX": "start",
+        "alignY": "start",
+        "flow": "fixed",
+        "rule": "左、上双边定位。内容向右下增长，角区宽高由轨道给出。"
+      },
+      {
+        "id": "Top",
+        "label": "上",
+        "col": 1,
+        "row": 0,
+        "alignX": "center",
+        "alignY": "start",
+        "flow": "horizontal",
+        "rule": "固定上边，在左右角区之间横向排布。子项可按权重分配余量。"
+      },
+      {
+        "id": "TopRight",
+        "label": "右上",
+        "col": 2,
+        "row": 0,
+        "alignX": "end",
+        "alignY": "start",
+        "flow": "fixed",
+        "rule": "右、上双边定位。内容向左下增长，不能覆盖顶部中段。"
+      },
+      {
+        "id": "Left",
+        "label": "左",
+        "col": 0,
+        "row": 1,
+        "alignX": "start",
+        "alignY": "start",
+        "flow": "vertical",
+        "rule": "贴左，在左上与左下之间纵向排布，超出高度时按优先级收缩。"
+      },
+      {
+        "id": "Center",
+        "label": "中心",
+        "col": 1,
+        "row": 1,
+        "alignX": "center",
+        "alignY": "center",
+        "flow": "free",
+        "rule": "占用剩余空间，默认留空。空白允许场景输入，仅显式可交互子项命中。"
+      },
+      {
+        "id": "Right",
+        "label": "右",
+        "col": 2,
+        "row": 1,
+        "alignX": "end",
+        "alignY": "start",
+        "flow": "vertical",
+        "rule": "贴右，在右上与右下之间纵向排布。宽度独立于左侧。"
+      },
+      {
+        "id": "BottomLeft",
+        "label": "左下",
+        "col": 0,
+        "row": 2,
+        "alignX": "start",
+        "alignY": "end",
+        "flow": "fixed",
+        "rule": "左、下双边定位，内容从左下向右上增长。"
+      },
+      {
+        "id": "Bottom",
+        "label": "下",
+        "col": 1,
+        "row": 2,
+        "alignX": "center",
+        "alignY": "end",
+        "flow": "horizontal",
+        "rule": "固定下边，在左右下角之间横向排布，保留底部安全距离。"
+      },
+      {
+        "id": "BottomRight",
+        "label": "右下",
+        "col": 2,
+        "row": 2,
+        "alignX": "end",
+        "alignY": "end",
+        "flow": "fixed",
+        "rule": "右、下双边定位，内容从右下向左上增长。"
+      }
+    ],
+    "minimumTier": {
+      "minTrack": 44,
+      "minMargin": 4,
+      "minGap": 4,
+      "anchorFallback": "collapseOptionalThenOverflow",
+      "emptySlots": "keepTrack",
+      "rtl": "contentDirectionOnly"
+    },
+    "baseSpacing": 4,
+    "childGap": 8,
+    "shrinkOrder": [
+      "growSpace",
+      "preferredToMinimum",
+      "compactVariant",
+      "collapseOptional",
+      "overflow"
+    ],
+    "resizePolicy": "cancelPointerMeasureLayoutProjectCommit",
+    "subgrid": {
+      "directionByZone": "flow",
+      "sort": [
+        "order",
+        "stableId"
+      ],
+      "weights": [
+        "grow",
+        "shrink"
+      ],
+      "minTrack": [44, 44],
+      "reducedMargin": [4, 4],
+      "reducedGap": 4,
+      "overflow": "collapseOptionalThenScroll",
+      "degraded": "centerOnly"
+    }
+  },
+  "layers": [
+    {
+      "id": "UIMain",
+      "rank": 0,
+      "label": "常驻主界面",
+      "input": "childrenOnly",
+      "rule": "独立开关。内部划分全屏区、投影区和九个安全区槽位。"
+    },
+    {
+      "id": "UIPanel",
+      "rank": 1,
+      "label": "普通面板",
+      "input": "childrenOnly",
+      "rule": "只在可操作子项内命中，其他位置继续向下。"
+    },
+    {
+      "id": "UIPopup",
+      "rank": 2,
+      "label": "高级浮层",
+      "input": "childrenOnly",
+      "rule": "排在 UIPanel 上方，命中仍取决于子项，不默认阻断全屏。"
+    },
+    {
+      "id": "UIModal",
+      "rank": 3,
+      "label": "模态弹窗",
+      "input": "modal",
+      "rule": "存在有效实例时，只开放最上层实例。其余位置由该实例的遮罩接收。"
+    },
+    {
+      "id": "UIFeedback",
+      "rank": 4,
+      "label": "透传提示",
+      "input": "ignore",
+      "rule": "允许覆盖低层画面。所有内容跳过命中与键盘焦点。"
+    },
+    {
+      "id": "UIExclusive",
+      "rank": 5,
+      "label": "独占界面",
+      "input": "exclusive",
+      "rule": "持有有效独占实例时，输入只交给该层最上方实例。空层不拦截。"
+    }
+  ],
+  "frame": {
+    "key": "shared.panel.frame.default",
+    "source": "shared_panel_frame_default@2x.png",
+    "size": [48, 48],
+    "density": 2,
+    "pixels": [96, 96],
+    "pivot": [0.5, 0.5],
+    "slicePx": [24, 20, 24, 28],
+    "contentInset": [16, 12, 16, 16],
+    "trim": false,
+    "profile": "uiColor",
+    "atlas": "shared.controls",
+    "usage": "nineSlice",
+    "fallback": "plainPanel",
+    "owner": "shared",
+    "revision": 1,
+    "locale": "generic",
+    "theme": "standard"
+  },
+  "projection": {
+    "viewportPx": [40, 20, 800, 1600],
+    "safePx": [60, 100, 760, 1480],
+    "density": 2,
+    "uv": [0.5, 0.25],
+    "offset": [0, 0],
+    "expected": {
+      "pixel": [440, 420],
+      "projected": [200, 200],
+      "safe": [190, 160]
+    }
+  },
+  "nineSlice": {
+    "target": [232, 64],
+    "extrudePx": 2,
+    "clearPx": 2,
+    "expected": {
+      "border": [12, 10, 12, 14],
+      "stretch": [208, 40],
+      "content": [200, 36],
+      "packedPx": [104, 104],
+      "uvRectPx": [4, 4, 96, 96]
+    }
+  }
+}

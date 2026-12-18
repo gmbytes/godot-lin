@@ -7,18 +7,19 @@ import src.gameplay.aim
 
 fun NewGame(root: godot.Node) -> ^Game {
     _ = services.Log("Round","Ready")
-    let hud = root.GetNode("../Interface/HUD")
-    let pressed = root.GetNode("../Field/Target/Hit").AsBaseButton().Pressed()
+    let hud = services.UILayer(services.UI_MAIN)
+    let target = services.SceneRoot().GetNode2D("Field/Target")
+    let pressed = target.AsNode().GetNode("Hit").AsBaseButton().Pressed()
     let action = godot.Callable.New(root,3)
     let connected = pressed.IsConnected(action) || pressed.Connect(action)
-    box Game{ round:box aim.Round{}; target: root.GetNode2D("../Field/Target"); hud:hud; display:hud.GetLabel("%Score"); connected: connected }
+    box Game{ round:box aim.Round{}; target:target; hud:hud; display:hud.GetLabel("%Score"); connected:connected }
 }
 
 fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64 {
     if DebugBuild() { EditorCommand(op) }
     if !g.connected { return -2 }
     if op == ui.SETTINGS || op == 3 {
-        if !g.layout.ready || services.IsPaused() || services.PageActive() { return -1 }
+        if !g.layout.ready || !services.SceneInputAllowed() { return -1 }
         if op == ui.SETTINGS { return if services.ShowPage("settings") { g.round.score } else { -1 } }
         return Tap(g,true)
     }

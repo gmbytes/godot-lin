@@ -9,6 +9,7 @@ fun TracePoint(a: services.LayoutSnapshot,name: String,x: F64,y: F64) {
 }
 
 fun TraceButton(a: services.LayoutSnapshot,name: String,button: godot.Button) {
+    if !godot.Obj(button.id).Call("is_visible_in_tree").Boolean() { return }
     let center = ButtonCenter(button)
     TracePoint(a,name,center.x as F64,center.y as F64)
 }
@@ -28,6 +29,14 @@ fun TraceTargets(g: ^Game) {
     TraceButton(a,"go",g.hud.GetButton("%Go"))
     TraceButton(a,"pause",g.hud.GetButton("%Pause"))
     TraceButton(a,"settings",g.hud.GetButton("%Settings"))
+    TraceButton(a,"more",g.hud.GetButton("%More"))
+    if g.menuOpen {
+        TraceButton(a,"pick",g.hud.GetButton("%QuickPick"))
+        TraceButton(a,"dismiss",g.hud.GetButton("%QuickClose"))
+        TraceButton(a,"quick_rule0",g.hud.GetButton("%QuickInitial"))
+        TraceButton(a,"quick_rule1",g.hud.GetButton("%QuickBloom"))
+        TraceButton(a,"quick_rule2",g.hud.GetButton("%QuickSolar"))
+    }
     for i in 0..3 { TraceButton(a,"rule"+N(i),ui.Rule(g.hud,i)) }
     for i in 0..field.PLOTS {
         let p = g.play.b.lane.plots[i]

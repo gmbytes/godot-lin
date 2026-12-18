@@ -61,7 +61,7 @@ fun SurfacePause(hidden: Bool) {
 
 pub fun Suspend(paused: Bool) -> Bool {
     if Current().paused == paused { return false }
-    Current().pointer = -1
+    CancelPointer()
     Current().paused = paused
     SurfacePause(paused)
     PauseAudio(paused)

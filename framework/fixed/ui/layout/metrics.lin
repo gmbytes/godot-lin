@@ -42,9 +42,18 @@ pub fun RefreshScreen(portrait: Bool,force: Bool) -> Bool {
     m.canvasHeight = ch
     m.fontScale = Larger(m.fontScale,ctx.fontPercent as F64/100.0)
     if !force && SameMetrics(m,ctx.metrics) && ctx.layout.portrait == portrait { return false }
+    if HasUIMount() {
+        var next = ComputeMountLayout(m,portrait,ctx.layout.version+1)
+        if !CommitUIRoots(next) {
+            next.ready = false
+            _ = WriteLog(3,"UI","Invalid viewport roots during layout")
+        }
+        ctx.layout = next
+    } else {
+        ctx.layout = ComputeLayout(m,portrait,ctx.layout.version+1,ctx.layout.mode)
+    }
     ctx.metrics = m
-    ctx.layout = ComputeLayout(m,portrait,ctx.layout.version+1,ctx.layout.mode)
-    ctx.pointer = -1
+    CancelPointer()
     LayoutPages()
     _ = Host().AsNode2D().QueueRedraw()
     true

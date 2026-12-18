@@ -196,7 +196,7 @@ fun CheckStarter(platform: String,orientation: String) {
 			Write(g.root + "/page.html", WebPage(g))
 			Run("node", ["tests/platforms/wechat.mjs", "test", g.id, g.root, g.path], "", "")
 		} else {
-			Run("node", ["tests/platforms/web.mjs", "fixture", g.id, g.path, "web", g.root], "", "")
+			Run("node", ["tests/platforms/web.mjs", "fixture", g.id, g.path, g.platform, g.root], "", "")
 		}
 	} else {
 		Compile(g)

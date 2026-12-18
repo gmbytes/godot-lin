@@ -1,0 +1,141 @@
+//! Pure nine-slot solver. Track sizes are logical units, placement is in root design units.
+@file:NoGC
+
+pub const TOP_LEFT = 0
+pub const TOP = 1
+pub const TOP_RIGHT = 2
+pub const LEFT = 3
+pub const CENTER = 4
+pub const RIGHT = 5
+pub const BOTTOM_LEFT = 6
+pub const BOTTOM = 7
+pub const BOTTOM_RIGHT = 8
+pub const FULL = 9
+pub const PROJECTED = 10
+pub const NO_SLOT = -1
+
+pub const GRID_LARGE = 1
+pub const GRID_LANDSCAPE = 2
+pub const GRID_PORTRAIT = 3
+pub const GRID_COMPACT = 4
+
+// Keep the preferred column count when possible. Otherwise use the fewest
+// extra columns that fit. A zero result asks for scrolling or a separate page.
+pub fun GridColumns(area:Bounds,count:I64,preferred:I64,minimum:F64,gap:F64) -> I64 {
+    if count <= 0 || preferred <= 0 || !(minimum > 0.0 && gap >= 0.0 &&
+        area.w >= minimum && area.h >= minimum) { return 0 }
+    let rows = ((area.h+gap)/(minimum+gap)) as I64
+    let cols = ((area.w+gap)/(minimum+gap)) as I64
+    if rows < 1 || cols < 1 { return 0 }
+    let required = 1+(count-1)/rows
+    if cols < required { return 0 }
+    let desired = if preferred > count { count } else { preferred }
+    if desired < required { required } else if desired > cols { cols } else { desired }
+}
+
+struct Tracks {
+    preset: I64
+    mx: F64
+    my: F64
+    side: F64
+    top: F64
+    bottom: F64
+    gap: F64
+    minWidth: F64
+    minHeight: F64
+}
+
+fun SelectTracks(w:F64,h:F64) -> Tracks {
+    if w >= h && w >= 1024.0 && h >= 600.0 {
+        return Tracks{preset:GRID_LARGE;mx:24.0;my:20.0;side:160.0;top:76.0;bottom:76.0;gap:12.0;minWidth:320.0;minHeight:240.0}
+    }
+    if w >= h {
+        return Tracks{preset:GRID_LANDSCAPE;mx:16.0;my:8.0;side:96.0;top:56.0;bottom:56.0;gap:8.0;minWidth:240.0;minHeight:144.0}
+    }
+    if w < 340.0 || h < 660.0 {
+        return Tracks{preset:GRID_COMPACT;mx:8.0;my:8.0;side:52.0;top:60.0;bottom:56.0;gap:8.0;minWidth:120.0;minHeight:120.0}
+    }
+    Tracks{preset:GRID_PORTRAIT;mx:12.0;my:12.0;side:68.0;top:76.0;bottom:68.0;gap:8.0;minWidth:144.0;minHeight:160.0}
+}
+
+pub struct SlotGrid {
+    pub preset: I64 = 0
+    pub centerOnly: Bool = false
+    pub collapsed: Bool = false
+    pub gap: F64 = 0.0
+    x: Array[F64,3] = Array.Zero()
+    y: Array[F64,3] = Array.Zero()
+    widths: Array[F64,3] = Array.Zero()
+    heights: Array[F64,3] = Array.Zero()
+}
+
+fun TracksFor(length:F64,margin:F64,gap:F64,first:F64,last:F64,minimum:F64) -> Array[F64,3] {
+    let mid = length-2.0*(margin+gap)-first-last
+    if mid >= minimum { return [first,mid,last] }
+    let a = Larger(0.0,first-44.0)
+    let room = a+Larger(0.0,last-44.0)
+    let need = minimum-mid
+    if room <= 0.0 || need > room { return [0.0,0.0,0.0] }
+    let reduction = need*a/room
+    [first-reduction,minimum,last-(need-reduction)]
+}
+
+pub fun SolveSlots(w:F64,h:F64) -> SlotGrid {
+    if !(w >= 44.0 && h >= 44.0) { return SlotGrid{} }
+    let t = SelectTracks(w,h)
+    let sx = w-2.0*(t.mx+t.gap+t.side) < t.minWidth
+    let sy = h-2.0*(t.my+t.gap)-t.top-t.bottom < t.minHeight
+    let gap = if sx || sy { 4.0 } else { t.gap }
+    let mx = if sx { 4.0 } else { t.mx }
+    let my = if sy { 4.0 } else { t.my }
+    var xs = TracksFor(w,mx,gap,t.side,t.side,t.minWidth)
+    var ys = TracksFor(h,my,gap,t.top,t.bottom,t.minHeight)
+    // On a square/foldable viewport occlusions can leave too little room for the
+    // preferred center. Collapse the side content before discarding both rows.
+    let collapsed = xs[1] <= 0.0 || ys[1] <= 0.0
+    if xs[1] <= 0.0 { xs = TracksFor(w,mx,gap,t.side,t.side,144.0) }
+    if ys[1] <= 0.0 { ys = TracksFor(h,my,gap,t.top,t.bottom,120.0) }
+    if xs[1] <= 0.0 || ys[1] <= 0.0 {
+        return SlotGrid{preset:t.preset;centerOnly:true;widths:[0.0,w,0.0];heights:[0.0,h,0.0]}
+    }
+    SlotGrid{
+        preset:t.preset; gap:gap; collapsed:collapsed
+        x:[mx,mx+xs[0]+gap,w-mx-xs[2]]; y:[my,my+ys[0]+gap,h-my-ys[2]]
+        widths:xs; heights:ys
+    }
+}
+
+def SlotGrid {
+    pub fun Cell(self,slot:I64) -> Bounds {
+        if slot < 0 || slot > BOTTOM_RIGHT || self.preset == 0 || (self.centerOnly && slot != CENTER) { return Bounds{} }
+        let col = slot%3
+        let row = slot/3
+        BoxAt(self.x[col],self.y[row],self.widths[col],self.heights[row])
+    }
+}
+
+// Round shared edges, never a width and a position independently.
+fun PixelEdge(value:F64,scale:F64) -> F64 {
+    ((value*scale+0.5) as I64) as F64/scale
+}
+
+pub fun SlotRect(a:LayoutSnapshot,slot:I64) -> Bounds {
+    if slot == FULL || slot == PROJECTED { return BoxAt(0.0,0.0,a.width,a.height) }
+    let r = a.grid.Cell(slot)
+    if r.w <= 0.0 || r.h <= 0.0 || a.scale <= 0.0 || a.scaleY <= 0.0 { return Bounds{} }
+    let dp = a.touch/44.0
+    let x = PixelEdge(a.safe.x+r.x*dp,a.scale)
+    let y = PixelEdge(a.safe.y+r.y*dp,a.scaleY)
+    let right = PixelEdge(a.safe.x+(r.x+r.w)*dp,a.scale)
+    let bottom = PixelEdge(a.safe.y+(r.y+r.h)*dp,a.scaleY)
+    BoxAt(x,y,right-x,bottom-y)
+}
+
+pub fun SlotRow(a:LayoutSnapshot,slot:I64) -> Bounds {
+    if slot < 0 || slot > BOTTOM_RIGHT { return Bounds{} }
+    let left = slot/3*3
+    if a.grid.centerOnly { return if left == LEFT { SlotRect(a,CENTER) } else { Bounds{} } }
+    let start = SlotRect(a,left)
+    let end = SlotRect(a,left+2)
+    BoxAt(start.x,start.y,end.x+end.w-start.x,start.h)
+}

@@ -42,15 +42,17 @@ just run tower
 <details>
 <summary>查看 Windows 和 Android 运行截图</summary>
 
-![Tower 横屏战场，状态栏在顶部，操作栏靠右](docs/images/tower_windows.png)
+![Tower 横屏战场，顶部显示波次与资源，底部放置卡片与开波按钮](docs/images/tower_windows.png)
+
+宽屏提供左右操作区，选中守卫后可看到右侧详情。窗口缩到 480 × 320 时，两侧功能收进「更多」，等级标记跟随守卫。设置页使用共享弹窗和游戏自己的主题。
+
+![小窗口合并中行，等级提示显示在守卫旁](docs/images/tower_compact.png)
 
 ![共用设置页在 Tower 中使用游戏自有主题](docs/images/tower_settings.png)
 
-宽屏时操作栏靠右，较窄的窗口改为底部单排或双排。打开设置可以切换音效，返回后继续原来的战斗。
+雷电模拟器的 1920 × 1080 窗口采用紧凑布局。下图是在战斗中通过「更多」切换规则后的画面。详见[分平台记录](docs/plans/ui_mount_validation.md)。
 
-![Tower 在雷电 Android x86_64 模拟器中运行，1280 × 720 横屏使用底部单排操作栏](docs/images/tower_android.png)
-
-![Tower 在 480 × 320 小窗口中显示精简顶栏和双排操作栏](docs/images/tower_compact.png)
+![雷电 Android x86_64 显示规则切换提示和选中守卫的等级](docs/images/tower_android.png)
 
 </details>
 
@@ -116,7 +118,7 @@ just run
 
 `--output` 指定独立工程的根目录。相对路径以框架仓库根目录为准，也可指定本地盘符绝对路径。请使用尚不存在的目录，含空格的路径加双引号。工程自带 `justfile`、`framework.lock.json` 和 `vendor/` 下的 SDK 快照。游戏源码在新工程的 `games/my_game/`，在其中编辑 `godot/project.godot` 和 `fixed/`。原仓库不会新增游戏。详见[独立仓库与升级](docs/framework.md#独立仓库)。
 
-**同仓游戏**　省略 `--output` 就会在当前仓库的 `games/my_game/` 建项，后续命令带上游戏 ID。按[命名规范](docs/naming.md)使用小写字母、数字和下划线。两种方式都默认横屏 1920 × 1080，可用 `--orientation portrait` 切换为竖屏。Godot 等比缩放，在较长的一边扩展可见画布。
+**同仓游戏**　省略 `--output` 时在 `games/my_game/` 建项，后续命令带上游戏 ID。按[命名规范](docs/naming.md)使用小写字母、数字和下划线。两种方式默认横屏 1920 × 1080，按宽度适配。指定 `--orientation portrait` 时使用竖屏 1080 × 1920，按高度适配。
 
 ```text
 just new my_game
@@ -125,7 +127,9 @@ just test my_game
 just run my_game
 ```
 
-[起步模板](framework/templates/starter/)提供点击星星的首版玩法和设置入口。游戏写入 `games/<id>/`，业务放到 `fixed/gameplay/`，界面放到 `fixed/game_bootstrap/ui/`，场景放到 `godot/`。初始版本为 v0，六个 `hot/` 目录仅有占位文件。已有游戏先运行 `just migrate <id>` 查看差异，保留原工程与存档。
+[起步模板](framework/templates/starter/)提供点击星星的首版玩法和设置入口。`SceneRoot` 管世界，`UIRoot` 继承[共享场景](framework/fixed/ui/mount/ui_root.tscn)，包括常驻主界面 `UIMain` 和五个按用途命名的叠加层。Tower 的按钮、资源和业务命令只留在示例。详见[层级、挂载和输入规则](docs/plans/ui_map_mount.md)。
+
+游戏写入 `games/<id>/`，业务放到 `fixed/gameplay/`，界面放到 `fixed/game_bootstrap/ui/`，场景放到 `godot/`。初始版本为 v0，六个 `hot/` 目录仅有占位文件。已有游戏先运行 `just migrate <id>` 查看差异，保留原工程与存档。
 
 Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置、弹窗、输入、事件、存档、资源和网络。修改共享源码后重新构建即可同步。游戏自己的主题、页面和规则保留在项目内。独立仓库可以[锁定版本并验证升级](docs/framework.md#独立仓库)。
 

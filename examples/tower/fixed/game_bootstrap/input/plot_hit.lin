@@ -2,6 +2,18 @@
 import services
 import src.gameplay.field
 
+// Only this game decides when the side controls may collapse into a menu.
+pub fun ExpandBattle(a: services.LayoutSnapshot,reference:services.Bounds,plots:Array[field.Point,8]) -> Bool {
+    if a.mode != services.DOCK_GRID || !a.ready { return false }
+    if a.grid.collapsed || a.grid.centerOnly { return true }
+    let compact = services.FitWorld(services.SlotRect(a,services.CENTER),reference)
+    if compact.scale <= 0.0 { return false }
+    for i in 0..field.PLOTS {
+        if NeedsAssist(a,compact,plots,i) { return true }
+    }
+    false
+}
+
 pub fun PlotHit(a: services.LayoutSnapshot,world: services.CanvasTransform,plots: Array[field.Point,8],x: F64,y: F64,radius: I64) -> I64 {
     if !a.ready || !a.field.HasPoint(x,y) || world.scale <= 0.0 { return -1 }
     let u = world.LocalX(x)

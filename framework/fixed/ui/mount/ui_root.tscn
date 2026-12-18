@@ -1,0 +1,116 @@
+[gd_scene format=3]
+
+[node name="UIRoot" type="CanvasLayer"]
+layer = 10
+
+[node name="UIMain" type="Control" parent="."]
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+
+[node name="Full" type="Control" parent="UIMain"]
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+
+[node name="Projected" type="Control" parent="UIMain"]
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+mouse_behavior_recursive = 1
+focus_behavior_recursive = 1
+
+[node name="SafeArea" type="Control" parent="UIMain"]
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+
+[node name="TopLeft" type="Control" parent="UIMain/SafeArea"]
+offset_left = 24.0
+offset_top = 20.0
+offset_right = 184.0
+offset_bottom = 96.0
+mouse_filter = 2
+
+[node name="Top" type="Control" parent="UIMain/SafeArea"]
+offset_left = 196.0
+offset_top = 20.0
+offset_right = 1724.0
+offset_bottom = 96.0
+mouse_filter = 2
+
+[node name="TopRight" type="Control" parent="UIMain/SafeArea"]
+offset_left = 1736.0
+offset_top = 20.0
+offset_right = 1896.0
+offset_bottom = 96.0
+mouse_filter = 2
+
+[node name="Left" type="Control" parent="UIMain/SafeArea"]
+offset_left = 24.0
+offset_top = 108.0
+offset_right = 184.0
+offset_bottom = 972.0
+mouse_filter = 2
+
+[node name="Center" type="Control" parent="UIMain/SafeArea"]
+offset_left = 196.0
+offset_top = 108.0
+offset_right = 1724.0
+offset_bottom = 972.0
+mouse_filter = 2
+
+[node name="Right" type="Control" parent="UIMain/SafeArea"]
+offset_left = 1736.0
+offset_top = 108.0
+offset_right = 1896.0
+offset_bottom = 972.0
+mouse_filter = 2
+
+[node name="BottomLeft" type="Control" parent="UIMain/SafeArea"]
+offset_left = 24.0
+offset_top = 984.0
+offset_right = 184.0
+offset_bottom = 1060.0
+mouse_filter = 2
+
+[node name="Bottom" type="Control" parent="UIMain/SafeArea"]
+offset_left = 196.0
+offset_top = 984.0
+offset_right = 1724.0
+offset_bottom = 1060.0
+mouse_filter = 2
+
+[node name="BottomRight" type="Control" parent="UIMain/SafeArea"]
+offset_left = 1736.0
+offset_top = 984.0
+offset_right = 1896.0
+offset_bottom = 1060.0
+mouse_filter = 2
+
+[node name="UIPanel" type="Control" parent="."]
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+
+[node name="UIPopup" type="Control" parent="."]
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+
+[node name="UIModal" type="Control" parent="."]
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+
+[node name="UIFeedback" type="Control" parent="."]
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+mouse_behavior_recursive = 1
+focus_behavior_recursive = 1
+
+[node name="UIExclusive" type="Control" parent="."]
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2

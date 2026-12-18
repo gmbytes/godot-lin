@@ -46,8 +46,10 @@ just check --api --starter
 just check --starter --orientation landscape
 just check --starter --orientation portrait
 just check --starter --orientation portrait -p web
+just check --starter --orientation portrait -p web-2d
 just check --starter --orientation portrait -p wechat
 just check --starter -p web
+just check --starter --orientation landscape -p web-2d
 just check --starter -p wechat
 just binding-scenes
 just unit
@@ -81,7 +83,11 @@ just verify-tower
 
 `just test-layout` 用 `--bare` 链接 Windows 动态库，执行没有宿主导入的 WASM，再把每个样本与 Windows 命令行程序的结果比对。`just test-layout tower` 追加地块坐标往返与消歧检查。两套测试还覆盖 15 项布局变化，包含实测视口取整和关卡参考框偏移。`just test tower` 通过 `Viewport.push_input` 注入触控，临时把设置按钮移到地块上验证不会扣费或造塔。`just replay tower` 和 `just test-layout tower` 先用无窗口 Godot 在独立副本中导出同一份[地图输入](tower_maps.md)，然后脱离引擎执行原生与 WASM 检查。两次 `scene fixture` 摘要可直接比对，玩家存档不参与。没有定义 `tests/fixture.lin` 的游戏和不带游戏名的 `just test-layout` 跳过场景准备。`just verify-tower` 则读取各平台的运行日志，需先完成对应平台的测试。已有手机记录只对当时的包有效。
 
-### Lin 0.13.1 原生 UI 回归记录
+### Lin 0.13.1 双根 UI 和挂载层
+
+Tower 和起步项目都使用 `SceneRoot`、`UIRoot`。横屏按 1920 的宽度、竖屏按 1920 的高度适配。以[本轮验收](plans/ui_mount_validation.md)为准，其中列出 Windows、Web、Web 2D、微信模拟、雷电、独立建项和 SDK 升降级结果。用 [UI 挂载说明](plans/ui_map_mount.md)核对共享场景、六层和九个槽位。Web 与微信模拟覆盖预置规则，不计入 LBC 动态替换。
+
+### Lin 0.13.1 原生 UI 历史记录（双根迁移前）
 
 2026-12-18 在 Windows x64 主机上运行。构建结果按平台分别验收。另在 Godot 实际窗口中检查宽屏、方屏和平板比例，并复测 240 × 220、300 × 240、360 × 260 三档紧凑窗口中的候选地块确认。横竖屏起步模板在 Windows、Web 和微信模拟环境中分别验证。
 

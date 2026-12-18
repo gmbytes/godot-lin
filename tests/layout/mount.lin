@@ -1,0 +1,107 @@
+//! Also test the live grid on the exact same width, density and occlusion matrix.
+@file:NoGC
+import services
+
+fun CheckMount(m:services.ScreenMetrics,portrait:Bool) -> I64 {
+    let a = services.ComputeMountLayout(m,portrait,1)
+    if Abs((if portrait { a.height } else { a.width })-1920.0) > 0.00001 { return -101 }
+    if a.rotated { return if a.ready { -102 } else { 0 } }
+    if !a.ready || a.grid.centerOnly || a.rootX <= 0.0 || a.rootY <= 0.0 { return -103 }
+    let cap = m.capsule
+    let blocked = services.BoxAt(cap.x/a.scale,cap.y/a.scale,cap.w/a.scale,cap.h/a.scale)
+    if Overlap(a.safe,blocked) || !Contains(a.safe,a.dialog) || a.dialog.h*0.245 < a.touch-0.001 { return -104 }
+    let edge = 0.501/a.scale
+    let area = a.safe.Inset(-edge)
+    for i in 0..9 {
+        let r = services.SlotRect(a,i)
+        if !Contains(area,r) || r.w+2.0*edge < a.touch || r.h+2.0*edge < a.touch { return -105-i }
+        for j in 0..i { if Overlap(r,services.SlotRect(a,j)) { return -115-i } }
+    }
+    let fit = services.FitWorld(a.field,services.BoxAt(-360.0,125.0,1440.0,640.0))
+    if fit.scale <= 0.0 || Abs(fit.LocalX(fit.X(200.0))-200.0) > 0.001 { return -125 }
+    let hit = GameLayout(a,portrait)
+    if hit < 0 { return hit-130 }
+    hit+1
+}
+
+@Export("mount_edges")
+pub fun MountEdges() -> I64 {
+    let v = services.BoxAt(40.0,20.0,800.0,1600.0)
+    let s = services.BoxAt(60.0,100.0,760.0,1480.0)
+    let p = services.ProjectUV(v,v,2.0,0.5,0.25,true)
+    let r = services.ProjectUV(v,s,2.0,0.5,0.25,true)
+    if !p.visible || p.x != 200.0 || p.y != 200.0 || !r.visible || r.x != 190.0 || r.y != 160.0 ||
+        v.x+p.x*2.0 != 440.0 || s.y+r.y*2.0 != 420.0 { return -1 }
+    if services.ProjectUV(v,v,2.0,0.5,0.25,false).visible || services.ProjectUV(v,v,2.0,1.0,0.0,true).visible ||
+        services.ProjectUV(v,v,0.0,0.5,0.25,true).visible { return -2 }
+    let wide = services.ScreenMetrics{width:3200.0;height:1440.0;canvasWidth:2400.0;canvasHeight:1080.0;density:4.0}
+    let a = services.ComputeMountLayout(wide,false,3)
+    if !a.ready || a.width != 1920.0 || a.height != 864.0 || a.rootX != 1.25 || a.rootY != 1.25 ||
+        Abs(a.field.x-288.0) > 0.001 || Abs(a.field.y-172.8) > 0.001 || Abs(a.field.w-1344.0) > 0.001 ||
+        Abs(a.field.h-518.4) > 0.001 { return -3 }
+    var folded = wide
+    folded.hinge = services.BoxAt(1460.0,0.0,40.0,1440.0)
+    let b = services.ComputeMountLayout(folded,false,4)
+    if !b.ready || b.safe.x < 900.0 || b.scale != a.scale { return -4 }
+    folded.keyboard = 1400.0
+    if services.ComputeMountLayout(folded,false,5).ready { return -5 }
+    if services.ComputeMountLayout(services.ScreenMetrics{},false,1).ready { return -6 }
+    let tiny = services.ComputeMountLayout(services.ScreenMetrics{width:320.0;height:240.0},false,1)
+    let dp = tiny.touch/44.0
+    let desired = services.BoxAt(35.0,-10.0,336.0*dp,tiny.field.h)
+    let menu = services.FitPopup(tiny,desired,144.0*dp,144.0*dp)
+    if !Contains(tiny.safe,menu) || menu.h < 3.0*tiny.touch+12.0*dp ||
+        services.FitPopup(tiny,desired,tiny.width,tiny.height).w != 0.0 { return -7 }
+    let compact = services.FitPopup(tiny,desired,0.0,0.0)
+    if services.GridColumns(compact,9,3,tiny.touch,6.0*dp) != 5 ||
+        services.GridColumns(menu,9,3,tiny.touch,6.0*dp) != 3 ||
+        services.GridColumns(compact,13,3,tiny.touch,6.0*dp) != 0 ||
+        services.GridColumns(compact,0,3,tiny.touch,6.0*dp) != 0 { return -8 }
+    let anchor = services.WorldAnchor{scene:2;subject:7;generation:1}
+    let world = services.FitWorld(a.field,services.BoxAt(-250.0,20.0,500.0,100.0))
+    let point = anchor.Project(a,world,anchor,0.0,70.0)
+    var reused = anchor
+    reused.generation += 1
+    if !point.visible || Abs(point.x-960.0) > 0.001 || Abs(point.y-432.0) > 0.001 ||
+        anchor.Project(a,world,reused,0.0,70.0).visible || anchor.Project(a,world,anchor,250.0,70.0).visible { return -9 }
+    let fixed = services.SlotRect(a,services.TOP_RIGHT)
+    var moved = world
+    moved.x -= 42.0
+    moved.y += 17.0
+    let shifted = anchor.Project(a,moved,anchor,0.0,70.0)
+    let still = services.SlotRect(a,services.TOP_RIGHT)
+    if !shifted.visible || Abs(point.x-shifted.x-42.0) > 0.001 || Abs(shifted.y-point.y-17.0) > 0.001 ||
+        Abs(moved.LocalX(shifted.x)) > 0.001 || Abs(moved.LocalY(shifted.y)-70.0) > 0.001 ||
+        still.x != fixed.x || still.y != fixed.y || still.w != fixed.w || still.h != fixed.h { return -10 }
+    moved.x += a.width
+    if anchor.Project(a,moved,anchor,0.0,70.0).visible { return -11 }
+    if !SliceExample() { return -12 }
+    1
+}
+
+// Source pixels, target-space padding and the atlas gutter have separate units.
+fun SliceExample() -> Bool {
+    let target = services.BoxAt(11.0,7.0,232.0,64.0)
+    var frame = services.SliceFrame{widthPx:96;heightPx:96;density:2
+        borderPx:[24,20,24,28];padding:[16.0,12.0,16.0,16.0]}
+    let r = frame.Measure(target)
+    if !r.valid || r.stretch.x != 23.0 || r.stretch.y != 17.0 || r.stretch.w != 208.0 || r.stretch.h != 40.0 ||
+        r.content.x != 27.0 || r.content.y != 19.0 || r.content.w != 200.0 || r.content.h != 36.0 ||
+        r.packedPx.w != 104.0 || r.packedPx.h != 104.0 || r.samplePx.x != 4.0 || r.samplePx.y != 4.0 ||
+        r.samplePx.w != 96.0 || r.samplePx.h != 96.0 || frame.Measure(services.BoxAt(0.0,0.0,31.0,64.0)).valid { return false }
+    frame.density = 1
+    frame.widthPx = 48
+    frame.heightPx = 48
+    frame.borderPx = [12,10,12,14]
+    let normal = frame.Measure(target)
+    if !normal.valid || normal.stretch.w != r.stretch.w || normal.stretch.h != r.stretch.h ||
+        normal.content.w != r.content.w || normal.samplePx.w != 48.0 { return false }
+    frame.rotated = true
+    if frame.Measure(target).valid { return false }
+    frame.rotated = false
+    frame.trimmed = true
+    if frame.Measure(target).valid { return false }
+    frame.trimmed = false
+    frame.borderPx[2] = 36
+    !frame.Measure(target).valid
+}

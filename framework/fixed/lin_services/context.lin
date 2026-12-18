@@ -9,6 +9,8 @@ struct Context {
     layout: LayoutSnapshot = LayoutSnapshot{}
     sceneOwner: I32 = 0
     navigation: Navigation = Navigation{}
+    mounts: UIMounts = UIMounts{}
+    instances: Array[UIInstance,32] = Array.Zero()
     catalog: Catalog = Catalog{}
     audio: Mixer = Mixer{}
     cache: Cache = Cache{}
@@ -36,6 +38,9 @@ struct Context {
     resumes: I64 = 0
     touches: I64 = 0
     pointer: I64 = -1
+    mouseDown: Bool = false
+    cancelling: Bool = false
+    cancellation: Input = Input{}
     lastPress: Input = Input{}
     inputEvent: I64 = 0
     inputSnapshot: Input = Input{}
@@ -124,6 +129,7 @@ pub fun Release(token: I32) -> Bool {
     if !Active(token) { return false }
     let previous = SwapServices(token)
     Drain()
+    ReleaseMounts()
     SurfacePause(false)
     CloseAudio()
     CloseUpdates()

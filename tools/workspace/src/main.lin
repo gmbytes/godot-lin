@@ -161,7 +161,7 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 	}
 	if opt.platform != "" {
 		if cmd == "check" {
-			Require(opt.starter && Has(["windows","web","wechat"], opt.platform), "Use just check --starter -p windows|web|wechat")
+			Require(opt.starter && Has(["windows","web","web-2d","wechat"], opt.platform), "Use just check --starter -p windows|web|web-2d|wechat")
 		} else {
 			Require(opt.id != "", "Specify a game before -p")
 		}

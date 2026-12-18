@@ -10,34 +10,32 @@ pub fun Bind(hud: godot.Node) -> Bool {
     button.SetVisible(enabled) && (!enabled || button.Pressed().Connect(godot.Callable.New(services.Host(),SETTINGS)))
 }
 
-pub fun Arrange(hud: godot.Node,a: services.LayoutSnapshot) -> services.Bounds {
-    _ = hud.GetNode("Blocked").AsCanvasItem().SetVisible(!a.ready)
-    _ = hud.GetNode("Header").AsCanvasItem().SetVisible(a.ready)
-    _ = hud.GetNode("Dock").AsCanvasItem().SetVisible(a.ready)
-    _ = hud.GetLabel("%Hint").SetVisible(a.ready)
-    if !a.ready {
-        let reason = if !a.rotated { "Enlarge the window" } else if a.portrait { "Rotate to portrait" } else { "Rotate to landscape" }
-        _ = hud.GetLabel("Blocked/Reason").SetText(reason)
-        return services.Bounds{}
-    }
+// The shared root owns geometry. The project only fits its own labels and
+// settings entry to the available space, regardless of orientation.
+pub fun Arrange(hud: godot.Node,a: services.LayoutSnapshot) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
-    let dp = a.touch/44.0
-    let key = godot.Str("font_size")
-    for name in ["%Title","%Score","%Hint","%Record","%Settings"] {
-        let header = name == "%Title" || name == "%Score"
-        let size = if header { services.Larger(46.0,18.0*dp) } else { services.Larger(34.0,14.0*dp) }
-        _ = godot.Obj(hud.GetNode(name).id).Call("add_theme_font_size_override",key,godot.Int(size as I64))
+    _ = hud.GetNode("%Blocked").AsCanvasItem().SetVisible(!a.ready)
+    if !a.ready {
+        let reason = if !a.rotated { "Enlarge the window" } else if a.portrait { "Rotate to portrait" } else { "Rotate to landscape" }
+        _ = hud.GetLabel("%Reason").SetText(reason)
+        return
     }
-    _ = godot.Obj(hud.GetButton("%Settings").id).Call("set_custom_minimum_size",godot.XY(a.touch,a.touch))
-    _ = services.PlaceControl(hud.GetNode("Header"),a.header)
-    let hint = hud.GetNode("%Hint")
-    let h = godot.Obj(hint.id).Call("get_combined_minimum_size").Position().y as F64
-    _ = services.PlaceControl(hint,services.BoxAt(a.field.x,a.field.y,a.field.w,h))
-    let dock = hud.GetNode("Dock")
-    _ = godot.Obj(dock.id).Call("set_vertical",godot.Flag(a.mode == services.DOCK_SIDE))
-    _ = services.PlaceControl(dock,a.dock)
-    services.BoxAt(a.field.x,a.field.y+h,a.field.w,a.field.h-h)
+    let key = godot.Str("font_size")
+    let dp = a.touch/44.0
+    let settings = services.SlotRect(a,services.TOP_RIGHT)
+    let compact = settings.w < 80.0*dp
+    _ = hud.GetButton("%Settings").SetText(if compact { "Menu" } else { "Settings" })
+    let labels = ["%Title","%Score","%Settings","%Record","%Hint"]
+    let slots = [services.TOP_LEFT,services.TOP,services.TOP_RIGHT,services.BOTTOM_LEFT,services.BOTTOM]
+    let em = [3.9,3.5,if compact { 3.15 } else { 4.6 },5.1,10.6]
+    for i in 0..labels.Len() {
+        let r = services.SlotRect(a,slots[i])
+        let size = (if i < 2 { 19.0 } else { 15.0 })*dp*a.fontScale
+        let limit = services.Smaller(r.h*0.58,r.w/em[i])
+        let font = services.Smaller(limit,services.Larger(if i < 2 { 38.0 } else { 28.0 },size))
+        _ = godot.Obj(hud.GetNode(labels[i]).id).Call("add_theme_font_size_override",key,godot.Int(font as I64))
+    }
 }
 
 pub fun Theme(hud: godot.Node,target: godot.Node,accent: godot.V) {

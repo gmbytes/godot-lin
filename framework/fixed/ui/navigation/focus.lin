@@ -5,6 +5,10 @@ import godot
 struct Navigation {
     pending: I32 = 0
     modal: Bool = false
+    guard: I64 = 0
+    front: I64 = 0
+    exclusive: I64 = 0
+    priorFocus: I64 = 0
     layer: I64 = 0
     prompt: I64 = 0
 }
@@ -30,14 +34,11 @@ fun LeavePage(key: godot.V,restore: Bool) {
     let focused = Store("ui_focus")
     let id = focused.Call("get",key).Integer()
     _ = focused.Call("erase",key)
-    let node = godot.Node{id:id}
-    if restore && id != 0 && node.IsValid() {
-        let target = godot.Obj(id)
-        if target.Call("is_visible_in_tree").Boolean() { _ = target.Call("grab_focus") }
-    }
+    if restore { RestoreControl(id) }
 }
 
 pub fun BackUI() -> Bool {
+    if ExclusiveActive() { return false }
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let key = TopUI()
@@ -52,8 +53,8 @@ pub fun HasPage(name: String) -> Bool {
 
 // Block underlying input as soon as an open request has been accepted.
 pub fun ShowPage(name: String) -> Bool {
-    if !HasPage(name) || !Request(22,name,"","",0) { return false }
+    if ExclusiveActive() || !HasPage(name) || !Request(22,name,"","",0) { return false }
     Current().navigation.pending += 1
-    Current().pointer = -1
+    CancelPointer()
     true
 }

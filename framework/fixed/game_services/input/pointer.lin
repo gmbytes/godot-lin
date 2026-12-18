@@ -32,7 +32,9 @@ pub fun ReadInput(id: I64) -> Input {
         if drag && event.Call("get_index").Integer() != Current().pointer { return Input{} }
         if !drag && event.Call("get_device").Integer() == -1 { return Input{} }
         let p = event.Call("get_position").Position()
-        return Input{kind:3;pointer:Current().pointer;px:p.x as F64;py:p.y as F64;x:p.x as I64;y:p.y as I64}
+        let x = p.x as F64/Current().layout.rootX
+        let y = p.y as F64/Current().layout.rootY
+        return Input{kind:3;pointer:Current().pointer;px:x;py:y;x:x as I64;y:y as I64}
     }
     if !touch && !event.Call("is_class",godot.Str("InputEventMouseButton")).Boolean() { return Input{} }
     if touch {
@@ -53,9 +55,12 @@ pub fun ReadInput(id: I64) -> Input {
     let button = if touch { 1 } else { event.Call("get_button_index").Integer() }
     if touch && down { Current().touches += 1 }
     let cancelled = event.Call("is_canceled").Boolean()
+    if !touch && button == 1 { Current().mouseDown = down && !cancelled }
     if cancelled { Current().pointer = -1 }
-    let result = Input{ kind:1; x:point.x as I64; y:point.y as I64; key:button; pressed:down && !cancelled
-        px:point.x as F64; py:point.y as F64; cancelled:cancelled
+    let x = point.x as F64/Current().layout.rootX
+    let y = point.y as F64/Current().layout.rootY
+    let result = Input{ kind:1; x:x as I64; y:y as I64; key:button; pressed:down && !cancelled
+        px:x; py:y; cancelled:cancelled
         pointer:if touch { event.Call("get_index").Integer() } else { -1 } }
     if result.pressed {
         Current().lastPress = result
@@ -71,8 +76,72 @@ pub fun PressLayout() -> I64 { Current().pressLayout }
 
 // 在 GUI 之前仅记录触控状态。被按钮捕获的释放事件仍可在 button_up 中读取。
 pub fun ObserveInput(id: I64) {
-    Current().inputEvent = id
-    Current().inputSnapshot = ReadInput(id)
+    let ctx = Current()
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let event = godot.Obj(id)
+    // Ignoring a second finger in the game alone still lets Godot press a
+    // different button. Reject it before GUI dispatch without losing capture.
+    if HasUIMount() && ctx.pointer >= 0 &&
+        (event.Call("is_class",godot.Str("InputEventScreenTouch")).Boolean() ||
+         event.Call("is_class",godot.Str("InputEventScreenDrag")).Boolean()) &&
+        event.Call("get_index").Integer() != ctx.pointer {
+        _ = godot.Obj(Host().id).Call("get_viewport").Call("set_input_as_handled")
+        return
+    }
+    ctx.inputEvent = id
+    ctx.inputSnapshot = ReadInput(id)
+}
+
+// Godot keeps its own capture and BaseButton keeps the active finger until it
+// sees a release. Send a cancelled release while the old layer can still receive
+// it. Silently dropping the real up can leave a button stuck on the next tap.
+pub fun CancellingPointer() -> Bool { Current().cancelling }
+
+fun ReleaseCapture(ctx:*Context,event:Input) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let viewport = godot.Obj(Host().id).Call("get_viewport")
+    if !viewport.Valid() { return }
+    let touch = event.pointer >= 0
+    let ev = godot.NewObject(if touch { "InputEventScreenTouch" } else { "InputEventMouseButton" })
+    if touch { _ = ev.Call("set_index",godot.Int(event.pointer)) } else { _ = ev.Call("set_button_index",godot.Int(1)) }
+    _ = ev.Call("set_position",godot.XY(event.px*ctx.layout.rootX,event.py*ctx.layout.rootY))
+    _ = ev.Call("set_pressed",godot.Flag(false))
+    _ = ev.Call("set_canceled",godot.Flag(true))
+    ctx.cancelling = true
+    _ = viewport.Call("push_input",ev,godot.Flag(true))
+    ctx.cancelling = false
+}
+
+// Changes to the usable surface or input owner retire exactly one live gesture.
+// The host delivers this before the next input or simulation step, including
+// when the new modal would normally swallow unhandled events.
+pub fun CancelPointer() {
+    let ctx = Current()
+    if HasUIMount() && (ctx.pointer >= 0 || ctx.mouseDown) {
+        var event = ctx.lastPress
+        event.pointer = ctx.pointer
+        event.key = 1
+        event.cancelled = true
+        event.pressed = false
+        ctx.cancellation = event
+        ctx.inputSnapshot = event
+        ctx.pressLayout = -1
+        ctx.pointer = -1
+        ctx.mouseDown = false
+        ReleaseCapture(ctx,event)
+        return
+    }
+    ctx.pointer = -1
+    ctx.mouseDown = false
+}
+
+pub fun TakeCancellation() -> Input {
+    let ctx = Current()
+    let event = ctx.cancellation
+    ctx.cancellation = Input{}
+    event
 }
 
 pub fun LastInput() -> Input { Current().inputSnapshot }

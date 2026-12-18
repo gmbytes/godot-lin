@@ -10,9 +10,13 @@ pub struct LayoutSnapshot {
     pub portrait: Bool = false
     pub rotated: Bool = false
     pub ready: Bool = false
-    // 每个画布单位占用的窗口像素，仅供平台测量和外部自动化使用。
+    // 每个布局单位占用的窗口像素。新工程为设计坐标，未迁移工程沿用画布坐标。
     pub scale: F64 = 0.0
     pub scaleY: F64 = 0.0
+    // 设计坐标到 Godot 画布的比例，同步应用于 SceneRoot 和 UIRoot。
+    pub rootX: F64 = 1.0
+    pub rootY: F64 = 1.0
+    pub grid: SlotGrid = SlotGrid{}
     pub width: F64 = 0.0
     pub height: F64 = 0.0
     pub touch: F64 = 0.0

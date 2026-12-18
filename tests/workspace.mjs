@@ -13,6 +13,29 @@ function sandbox(t) {
     return work.dir
 }
 
+function mounted(game) {
+    assert(json(game+'/game.json').features.includes('ui_mount'))
+    const main=read(game+'/godot/main.tscn')
+    assert.match(main,/name="SceneRoot" type="Node2D" parent="\."/)
+    assert.match(main,/name="UIRoot" parent="\." instance=ExtResource/)
+    assert.match(main,/name="Runtime" type="LinHost" parent="\."/)
+    const hud=read(game+'/godot/ui/hud.tscn')
+    assert.match(hud,/path="res:\/\/framework\/ui\/mount\/ui_root\.tscn"/)
+    assert.match(hud,/name="UIRoot" instance=ExtResource/)
+    return hud
+}
+
+function independentStarter(game) {
+    const hud=mounted(game)
+    assert.deepEqual([...hud.matchAll(/\[node name="([^"]+)" type="\w*Button"/g)].map(row=>row[1]),['Settings'])
+    for(const dir of [game+'/fixed',game+'/godot',game+'/resources']) {
+        for(const [name,file] of files(dir,p=>p.split('/').includes('.lin'))) {
+            if(!/\.(lin|tscn|tres|godot|json)$/.test(name)) continue
+            assert.doesNotMatch(read(file),/tower|battlefield|HudAction|Quick(Pick|Bloom|Solar)|%([A-Z]\w*Plot|Go|Wind|Frost|Flame|Pause|History|Initial|Bloom|Solar)|苔光防线|造塔|开波|选位|战报/i,file)
+        }
+    }
+}
+
 test('just new --output creates an isolated, locked game without overwriting a destination',
     {skip:process.env.LIN_TEST_SOURCE==='standalone'},t=>{
     const temp=sandbox(t), checkout=temp+'/checkout', game=temp+'/my_game'
@@ -34,6 +57,7 @@ test('just new --output creates an isolated, locked game without overwriting a d
     const args=['--orientation','portrait','--output','../my_game']
     create(args)
     const project=game+'/games/my_game', config=json(project+'/game.json')
+    independentStarter(project)
     assert.equal(config.product,'my_game')
     assert.equal(config.display.orientation,'portrait')
     assert.match(read(project+'/godot/project.godot'),/viewport_width=1080\r?\nwindow\/size\/viewport_height=1920/)
@@ -66,6 +90,7 @@ test('just new --output creates an isolated, locked game without overwriting a d
     assert(!exists(game+'/hidden'))
     const landscape=temp+'/目录/second game - desktop'
     create(['--output',path.resolve(landscape)])
+    independentStarter(landscape+'/games/my_game')
     assert.equal(json(landscape+'/games/my_game/game.json').display.orientation,'landscape')
     assert.deepEqual(json(landscape+'/framework.lock.json'),lock)
 })
@@ -126,13 +151,39 @@ test('starter and Tower route UI through editable Godot scenes',()=>{
         const project=read(game+'/godot/project.godot')
         assert.match(project,/^window\/stretch\/mode="canvas_items"$/m)
         assert.match(project,/^window\/stretch\/aspect="expand"$/m)
-        assert.match(read(game+'/godot/main.tscn'),/type="CanvasLayer"/)
-        assert.match(read(game+'/godot/ui/hud.tscn'),/name="Settings" type="Button"/)
+        assert.match(mounted(game),/name="Settings" type="Button"/)
         for (const [name,file] of files(game+'/fixed',p=>p.split('/').includes('.lin'))) {
             if (!name.endsWith('.lin')) continue
             const code=read(file)
             assert.doesNotMatch(code,/\bgodot\.(?:Painter|Layer)\b|\b(?:draw_rect|draw_texture|draw_string|draw_circle)\b/,file)
             if (name.startsWith('gameplay/')) assert.doesNotMatch(code,/^import (?:godot|services)\b/m,file)
+        }
+    }
+})
+
+test('shared hierarchy and starter have no example button or command dependencies',()=>{
+    const rootScene=read('framework/fixed/ui/mount/ui_root.tscn')
+    const nodes=[...rootScene.matchAll(/\[node name="([^"]+)" type="(\w+)"(?: parent="([^"]+)")?\]/g)]
+    assert.equal(nodes.length,19)
+    assert.equal(nodes[0][1],'UIRoot')
+    assert.equal(nodes[0][2],'CanvasLayer')
+    assert(nodes.slice(1).every(row=>row[2]==='Control'))
+    const children=path=>nodes.filter(row=>row[3]===path).map(row=>row[1])
+    assert.deepEqual(children('.'),['UIMain','UIPanel','UIPopup','UIModal','UIFeedback','UIExclusive'])
+    const reference='docs/plans/ui_mount_reference.json'
+    if(exists(reference)) {
+        const {project,layers}=json(reference)
+        assert.equal(project.uiRoot,nodes[0][1])
+        assert.deepEqual(layers.map(layer=>layer.id),children('.'))
+        assert.deepEqual(layers.map(layer=>layer.rank),[0,1,2,3,4,5])
+    }
+    assert.deepEqual(children('UIMain'),['Full','Projected','SafeArea'])
+    assert.deepEqual(children('UIMain/SafeArea'),['TopLeft','Top','TopRight','Left','Center','Right','BottomLeft','Bottom','BottomRight'])
+    if(exists('framework/templates/starter')) independentStarter('framework/templates/starter')
+    for(const dir of ['framework/fixed','framework/templates/game_host']) {
+        for (const [name,file] of files(dir,p=>p.split('/').includes('.lin'))) {
+            if(!/\.(lin|tscn|tres|json)$/.test(name)) continue
+            assert.doesNotMatch(read(file),/examples[\\/]tower|TOWER_|HudAction|ASSIST\s*=\s*2050|%QuickPick|%Go"|%Wind"|开波|造塔|苔光防线/i,file)
         }
     }
 })
