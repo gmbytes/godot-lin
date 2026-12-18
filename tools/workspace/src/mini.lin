@@ -1,5 +1,4 @@
 import std.fs
-import std.os
 import std.strings
 
 const PLUGIN = "plugins/godot-lin-for-mini-game"
@@ -7,16 +6,6 @@ const PLUGIN = "plugins/godot-lin-for-mini-game"
 fun TemplateDir(variant: String) -> String {
     let key = if variant == "compact_2d" { "LIN_GAME_WEB_TEMPLATE" } else { "LIN_GAME_WEB_FULL_TEMPLATE" }
     EnvOr(key, DEPS + "/templates/lin_" + variant).Replace("\\", "/")
-}
-
-fun TemplateCurrent(dir: String, variant: String) -> Bool {
-    if !fs.Exists(dir + "/godot.zip") || !fs.Exists(dir + "/engine.json") { return false }
-    let meta = Json(dir + "/engine.json")
-    if Field(meta,"variant") != variant { return false }
-    for name in ["build_engine.sh","lin_host/SCsub","lin_host/config.py","lin_host/register_types.cpp","lin_host/register_types.h"] {
-        if Field(meta,name) != Digest(PLATFORMS + "/web/" + name) { return false }
-    }
-    Field(meta,"sha256") == Digest(dir + "/godot.zip")
 }
 
 fun LinArchive(compact: Bool) -> String {
@@ -31,7 +20,7 @@ fun BuildWebEngine(variant: String) {
     let dir = TemplateDir(variant)
     if !TemplateCurrent(dir,variant) {
         Require(dir == DEPS + "/templates/lin_" + variant,"External template is missing or outdated. Check engine.json and godot.zip in " + dir)
-        RunProcess("/bin/bash",[PLATFORMS + "/web/build_engine.sh",variant],"","",EnvOr("LIN_GAME_WSL","Ubuntu-24.04"))
+        CompileWebEngine(variant, dir)
     }
     let zip = LinArchive(variant == "compact_2d")
     Println("PASS Godot LinHost " + variant + " " + Digest(zip))
@@ -42,9 +31,37 @@ fun BuildWebEngine(variant: String) {
     }
 }
 
+fun ExtractWebEngine(zip: String, dir: String) {
+	Run("tar.exe", ["-xf", zip, "-C", dir, "godot.js", "godot.wasm"], "", "")
+	let js = Read(dir + "/godot.js")
+	for key in ["GodotJSWrapper", "copyToFS", "_lin_top", "_lin_call", "_lin_signal"] {
+		Require(js.Contains(key), "Web 模板缺少 " + key)
+	}
+	Run(NativeTool("wabt"), [dir + "/godot.wasm"], "", "")
+}
+
 fun PrepareEngine(dest: String) {
-    let zip = LinArchive(true)
-	Run("node", ["tools/exporters/wechat/template.mjs", zip, dest], "", "")
+	let archive = LinArchive(true)
+	let tmp = Temp(CACHE)
+	ExtractWebEngine(archive, tmp)
+	let wasm = tmp + "/godot.wasm"
+	let compressed = tmp + "/godot.wasm.br"
+	let digest = Digest(wasm)
+	let cached = CACHE + "/godot-" + digest + ".wasm.br"
+	let lock = BuildLock("brotli")
+	defer { ReleaseBuildLock(lock) }
+	let encoder = NativeTool("brotli")
+	SafePath(cached)
+	let fresh = !fs.Exists(cached)
+	if fresh { Run(encoder, ["-q", "11", "-o", compressed, wasm], "", "") }
+	let src = if fresh { compressed } else { cached }
+	Run(encoder, ["-d", "-o", tmp + "/decoded.wasm", src], "", "")
+	Require(Digest(tmp + "/decoded.wasm") == digest, "Brotli 校验失败 " + src)
+	if fresh { Rename(compressed, cached, false) }
+	Copy(tmp + "/godot.js", dest + "/godot.js")
+	Copy(cached, dest + "/godot.wasm.br")
+	RemoveTree(tmp)
+	Println("PASS LinHost WASM / Brotli " + digest)
 }
 
 fun MiniExport(g: Game, project: String, dest: String, bare: Bool, probe: Bool) {
@@ -76,6 +93,7 @@ fun MiniExport(g: Game, project: String, dest: String, bare: Bool, probe: Bool) 
 		Run(exe, args, "", "")
 	}
 	if !bare {
-		Run("node", ["tools/exporters/wechat/exporter.mjs", if probe { "probe" } else { "export" }, g.id, g.root, g.path], "", "")
+		if !probe { WechatReport(g,dest) }
+		Run("node", ["tests/platforms/wechat.mjs", if probe { "probe" } else { "check" }, g.id, g.root, g.path], "", "")
 	}
 }

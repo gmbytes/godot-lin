@@ -4,7 +4,7 @@ import { resolveTap } from './touch.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
-import {checkGameElf} from '../../tools/shared/elf.mjs'
+import {checkGameElf} from './elf_check.mjs'
 import {readZip} from '../../tools/shared/archive.mjs'
 import {digest,exists,json,read,run,save,sha,spec,write} from '../../tools/shared/host.mjs'
 

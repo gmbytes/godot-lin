@@ -2,9 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {readZip,writeZip} from '../tools/shared/archive.mjs'
-import {sources,ignored,safeBytes} from '../tools/bundle/main.mjs'
-import {save,write,read,inside,temporary,exists,spec} from '../tools/shared/host.mjs'
-import {sync,fingerprints,pluginVersion} from '../tools/exporters/wechat/preview.mjs'
+import path from 'node:path'
+import {spawnSync} from 'node:child_process'
+import {save,write,read,inside,temporary,exists,spec,files,root} from '../tools/shared/host.mjs'
+import {fingerprints,pluginVersion} from './platforms/wechat_check.mjs'
 
 function sandbox(t) {
     const work = temporary('bin/cache','case_')
@@ -12,13 +13,13 @@ function sandbox(t) {
     return work.dir
 }
 
-test('source package excludes credentials, generated files and SDKs',()=>{
-    const entries = new Map(sources())
+test('source package excludes credentials, generated files and SDKs',{skip:process.env.LIN_TEST_SOURCE==='standalone'},()=>{
+    const entries = readZip(process.env.LIN_TEST_SOURCE || 'bin/dist/lin_game_'+spec.lin.version.replaceAll('.','_')+'.zip')
     const binding = 'plugins/godot-lin-binding/'
     for (const file of ['lin.toml','src/scene.lin','src/abi.lin','src/interface.lin','src/native.lin','src/nodes.lin','src/web.lin','src/values.lin','src/tables.lin','src/codes.lin','src/hosted.lin','src/objects.lin','src/resources.lin','src/signals.lin','src/schema.json','tests/nogc.mjs','tests/compat.mjs','web/bridge.js','tests/project/cube.tres','tools/bindgen/main.lin','tests/probe/src/common.lin','tests/web.mjs'])
         assert(entries.has(binding+file),file)
     for (const name of entries.keys()) assert(!name.startsWith(binding+'bin/') && !name.startsWith(binding+'.git/'),name)
-    for (const name of ['justfile','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/bundle/main.mjs','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)
+    for (const name of ['justfile','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/workspace/src/bundle.lin','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)
     for (const name of entries.keys()) assert(!/^(keys|bin|games)\/|\/\.git\/|\.pem$|\.keystore$/i.test(name),name)
     for (const name of entries.keys()) assert(!/\.(?:gd|gdc|gde)(?:\.uid)?$/i.test(name),name)
     for (const name of ['native','web','session','bytecode','preset']) assert(entries.has('framework/templates/game_host/'+name+'.lin'))
@@ -26,14 +27,11 @@ test('source package excludes credentials, generated files and SDKs',()=>{
     const version=spec.lin.version.replaceAll('.','_')
     assert(entries.has('framework/platforms/native/lin_'+version+'_elf.patch'))
     assert(entries.has('framework/platforms/apple/lin_'+version+'_apple.patch'))
-    assert(entries.has('tools/shared/elf.mjs'))
-    assert(ignored('framework/platforms/native/lin_0_0_1_elf.patch'))
-    assert(!ignored('plugins/third-party/math/src/vector.lin'))
-    assert(ignored('plugins/third-party/downloads/unused.zip'))
-    assert(ignored('plugins/third-party/toolchains/bin/tool.exe'))
-    assert(ignored('games/new_game/godot/framework/game_bootstrap/lifecycle.lin'))
-    assert(ignored('examples/demo/godot/addons/godot_lin/bin/game.dll'))
-    assert.throws(()=>safeBytes('readme.txt','keys/renamed.txt'),/private path/)
+    assert(entries.has('tools/workspace/src/elf.lin'))
+    for(const name of entries.keys()) {
+        assert(!/\/(?:godot\/framework|godot\/packages|godot\/addons\/godot_lin)\//.test(name),name)
+        assert(!/\.(sh|ps1|cmd|bat|py)$/i.test(name),name)
+    }
 })
 
 test('Godot bindings are separate from game services and checked with NoGC',()=>{
@@ -47,11 +45,7 @@ test('Godot bindings are separate from game services and checked with NoGC',()=>
     assert(!exists('framework/fixed/godot_lin/generated/scene.lin'))
 })
 
-test('private keys cannot be smuggled into a file with another extension',t=>{
-    const file = sandbox(t)+'/fake.txt'
-    write(file,'-----BEGIN PRIVATE KEY-----\n'+'A'.repeat(80)+'\n-----END PRIVATE KEY-----\n')
-    assert.throws(()=>safeBytes('fake.txt',file),/Private key/)
-    assert.throws(()=>safeBytes('secret.keystore',file))
+test('temporary paths must stay inside the workspace cache',()=>{
     assert.throws(()=>inside('bin','bin/../keys/file'))
     assert.throws(()=>temporary('keys'))
 })
@@ -70,7 +64,20 @@ test('ZIP round trip with UTF-8 names and empty markers, invalid names and CRC',
 })
 
 test('Tower fixed and hot Lin labels have glyphs without a system font',{skip:!exists('examples/tower')},async()=>{
-    const {towerText}=await import('../examples/tower/tools/font.mjs')
+    function towerText() {
+        let text = '−×＋。！？【】「」·，…　'
+        for (let i=32;i<127;i++) text+=String.fromCharCode(i)
+        for (const dir of ['fixed','hot']) {
+            for (const [name,file] of files('examples/tower/'+dir,p=>p.split('/').includes('.lin'))) {
+                if (!name.endsWith('.lin')) continue
+                for (const match of read(file).matchAll(/"((?:[^"\\\n]|\\.)*)"/gu)) text+=match[1]
+            }
+        }
+        for (const [name,file] of files('examples/tower/resources/localization')) {
+            if (name.endsWith('.json')) text += Object.values(JSON.parse(read(file))).join('')
+        }
+        return [...new Set(text)].sort().join('')
+    }
     const font=fs.readFileSync('examples/tower/godot/fonts/meadow.ttf')
     const u16=p=>font.readUInt16BE(p), u32=p=>font.readUInt32BE(p)
     let cmap
@@ -118,7 +125,14 @@ function preview(t,setting={name:'default'}) {
         save(dir+'/identity.json',{game:'demo',build:files['lin.wasm']})
     }
     update('version1')
-    return {update,dest,fixed,legacy,refresh:(commit,fresh=false)=>sync('demo',dir,{base,verify:()=>{},commit,legacy,fresh})}
+    function refresh(commit,fresh=false) {
+        const env={...process.env,LIN_TEST_WECHAT:path.relative(root,dir).replaceAll('\\','/'),LIN_TEST_FRESH:fresh?'1':'0',LIN_TEST_FAILURE:commit?'1':'0'}
+        const r=spawnSync(env.LIN,['test','tools/workspace','-f','TestWechatFixture','--no-cache'],{env,encoding:'utf8',windowsHide:true})
+        if(r.error) throw r.error
+        if(r.status) throw Error(r.stdout+r.stderr)
+        return dest
+    }
+    return {update,dest,fixed,legacy,refresh}
 }
 
 test('dist imports settings from the previous IDE folder only once',t=>{

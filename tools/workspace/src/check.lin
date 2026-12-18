@@ -1,8 +1,54 @@
 import std.fs
+import std.os
+import process
 import std.path
 import std.strings
 
-// Windows 和 WASM 由子模块的 just test 编译。这里沿用游戏使用的 ELF 和 Apple 编译器。
+// 使用仓库锁定的工具链，绑定子模块只作为源码和测试输入。
+fun BindingTests(compat: Bool) {
+	let compiler = Absolute(Compiler())
+	let out = BINDING + "/bin"
+	Dir(out + "/project/.godot")
+	Dir(out + "/api")
+	if compat {
+		Run("node", ["tests/web.mjs"], BINDING, "")
+		Run(Absolute(Engine()), ["--headless", "--dump-extension-api", "--dump-gdextension-interface-json"], out + "/api", "")
+		Run(compiler, ["build", "tools/bindgen", "-o", "bin/bindgen.exe"], BINDING, "")
+		Run(Absolute(out + "/bindgen.exe"), ["bin/api", "src", "check"], BINDING, "")
+		Run("node", ["tests/compat.mjs"], BINDING, "")
+		return
+	}
+	Run(compiler, ["test", "tools/bindgen"], BINDING, "")
+	Run(compiler, ["check", ".", "--bare", "--deny-warnings"], BINDING, "")
+	for target in [WINDOWS, WEB] {
+		let dest = if target == WINDOWS { "bin/project/windows.dll" } else { "bin/probe.wasm" }
+		Run(compiler, ["build", "tests/probe", "--bare", "--shared", "--no-cache", "--target", target, "-o", dest], BINDING, "")
+	}
+}
+
+fun EditorTests(game: String, bench: Bool) {
+	var id = game
+	if id == "" && !bench {
+		for name in Games() { Println(name + "\t" + Field(Json(GamePath(name) + "/game.json"), "title")) }
+		os.WriteStdout("请选择游戏目录名 ")
+		id = os.ReadStdinLine().Trim()
+	}
+	Require(ValidID(id), "请指定有效的游戏 ID")
+	PrepareEditor(id)
+	Run("node", ["tools/editor/package.mjs"], "", "")
+	if bench {
+		Run("node", ["tests/editor/language.mjs", id, "--bench"], "", "")
+		process.Set("LIN_ARGS", id + " --bench")
+		Run("node", ["tools/editor/dev.mjs"], "", "")
+	} else {
+		process.Set("LIN_ARGS", id)
+		Run("bin/tools/workspace.exe", ["debug"], "", "")
+		Run("node", ["tests/editor/language.mjs", id], "", "")
+		Run("node", ["tests/editor/debug.mjs", id], "", "")
+	}
+}
+
+// ELF 和 Apple 沿用游戏使用的编译器。
 fun CheckBindingTargets() {
 	let dest = "bin/reports/bindings"
 	Dir(dest)
@@ -15,7 +61,7 @@ fun CheckBindingTargets() {
 		Run(compiler, ["build", BINDING + "/tests/probe", "--bare", "--no-cache", mode, "--target", Target(platform), "-o", output], "", "")
 		Require(fs.Exists(output) && Read(output).Contains("lin_godot_init"), "Missing GDExtension entry: " + output)
 	}
-	Run("node", [BINDING + "/tests/nogc.mjs", Absolute(PatchedCompiler("elf")), Absolute(PatchedCompiler("apple"))], "", "")
+	Run("node", ["tests/binding_nogc.mjs", Absolute(PatchedCompiler("elf")), Absolute(PatchedCompiler("apple"))], "", "")
 	Println("PASS Godot.Lin bare cross-builds (compile only)")
 }
 
@@ -75,7 +121,7 @@ fun CheckScenes() {
 			var log = g.root + "/web_test.log"
 			if platform == "wechat" {
 				Write(g.root+"/page.html",WebPage(g))
-				Run("node",["tools/exporters/wechat/exporter.mjs","test",g.id,g.root,g.path],"","")
+				Run("node",["tests/platforms/wechat.mjs","test",g.id,g.root,g.path],"","")
 				log = g.root + "/wechat_game.log"
 			} else {
 				Run("node",["tests/platforms/web.mjs","fixture",g.id,g.path,g.platform,g.root],"","")
@@ -113,7 +159,7 @@ fun CheckStarter(platform: String,orientation: String) {
 		ExportGame(g, true)
 		if g.platform == "wechat" {
 			Write(g.root + "/page.html", WebPage(g))
-			Run("node", ["tools/exporters/wechat/exporter.mjs", "test", g.id, g.root, g.path], "", "")
+			Run("node", ["tests/platforms/wechat.mjs", "test", g.id, g.root, g.path], "", "")
 		} else {
 			Run("node", ["tests/platforms/web.mjs", "fixture", g.id, g.path, "web", g.root], "", "")
 		}
@@ -143,6 +189,11 @@ fun IsExact(p: String) -> Bool {
 
 fun CheckGame(folder: String) {
 	Run("node",["tools/editor/validate.mjs",folder],"","")
+	CheckGameLayout(folder)
+}
+
+// 核心工具链的安装不依赖编辑器进程。完整的资源与语言诊断由编辑器和验收命令执行。
+fun CheckGameLayout(folder: String) {
 	CheckDisplay(folder + "/godot",Orientation(Json(folder + "/game.json")))
 	_ = GameSources(folder)
 	let features = Features(folder)
@@ -204,10 +255,48 @@ fun SourceFolders() -> List[String] {
 }
 
 fun SourceFiles() -> List[String] {
-	[".gitignore", ".gitmodules", ".gitattributes", "LICENSE", "README.md", "justfile", "godot_lin.code-workspace", "plugins/third-party/README.md", "plugins/third-party/dependencies.json"]
+	[".gitignore", ".gitmodules", ".gitattributes", "LICENSE", "README.md", "AGENTS.md", "justfile", "godot_lin.code-workspace", "plugins/third-party/README.md", "plugins/third-party/dependencies.json"]
+}
+
+// 只检查仓库维护的文件。bin 下的工具链、下载内容和外部插件由各自上游维护。
+fun BuildFileAllowed(name: String) -> Bool {
+	let file = name.ToLower()
+	let leaf = Base(file)
+	if Has(["scsub","sconstruct"],leaf) || HasSuffix(leaf,[".py",".pyw",".pyc",".sh",".bash",".zsh",".fish",".ps1",".psm1",".cmd",".bat",".vbs"]) { return false }
+	if HasSuffix(file,[".mjs",".js",".cjs",".ts"]) {
+		if file.StartsWith("tests/") || file.Contains("/tests/") || file.StartsWith("framework/platforms/web/") { return true }
+		if (file.StartsWith("examples/") || file.StartsWith("games/")) && file.Contains("/godot/") { return true }
+		return file.StartsWith("tools/editor/") || Has(["tools/shared/archive.mjs","tools/shared/host.mjs","tools/shared/tables.mjs"],file)
+	}
+	true
+}
+
+fun JustLineAllowed(line: String) -> Bool {
+	let s = line.Trim().ToLower()
+	if s.StartsWith("#!") || s.StartsWith("[script") || s.StartsWith("set shell") { return false }
+	if s == "" || s.StartsWith("#") { return true }
+	if s.StartsWith("set windows-shell") { return s == "set windows-shell := [\"cmd.exe\", \"/d\", \"/c\"]" }
+	for token in ["powershell","pwsh","cmd.exe","cmd /","bash ","bash.exe","sh -c","sh.exe","python ","python3 ","python.exe",".ps1",".bat",".cmd",".sh ",".py ","&&","||"] {
+		if s.Contains(token) { return false }
+	}
+	if HasSuffix(s,[".sh",".py"]) { return false }
+	if s.Contains("node ") && !s.Contains("node tests/") && !s.Contains("node tools/editor/") { return false }
+	true
+}
+
+fun CheckBuildFile(file: String) {
+	Require(BuildFileAllowed(file),"Use Just and compiled Lin tools for project scripts: "+file)
+	if Base(file) == "justfile" || file.EndsWith(".just") {
+		for line in Read(file).Split("\n") {
+			Require(JustLineAllowed(line),"Unsupported build command in "+file+" "+line.Trim())
+		}
+	}
 }
 
 fun CheckWorkspace() {
+	for name in fs.ListEntries(".") {
+		if !fs.IsDirectory(name) { CheckBuildFile(name) }
+	}
 	CheckFeatureContracts()
 	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/web.lin", "src/codes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml"] {
 		Require(IsExact(BINDING + "/" + part), "Missing Godot.Lin binding: " + part)
@@ -222,7 +311,7 @@ fun CheckWorkspace() {
 			Links(file)
 		}
 	}
-	for name in ["tools", "tests", "docs", FIXED, PLATFORMS, STARTER, GAME_HOST, "tools/workspace/lin.toml", "tools/workspace/src/main.lin", "tools/bundle/main.mjs", "tools/shared", "tools/exporters", "tools/release", "tests/platforms", "tests/runtime"] {
+	for name in ["tools", "tests", "docs", FIXED, PLATFORMS, STARTER, GAME_HOST, "tools/workspace/lin.toml", "tools/workspace/src/main.lin", "tools/workspace/src/bundle.lin", "tools/shared", "tools/just", "tools/workspace/src/release.lin", "tests/platforms", "tests/runtime"] {
 		Require(IsExact(name), name)
 	}
 	for file in fs.ListEntries("tools") {
@@ -246,6 +335,7 @@ fun CheckWorkspace() {
 	let seen: Set[String] = Set.New()
 	for dir in SourceFolders() {
 		for file in Files(dir, skip) {
+			CheckBuildFile(file)
 			Require(!seen.Has(file.ToLower()), "Case conflict: " + file)
 			seen.Add(file.ToLower())
             let ext = path.Path.New(file.ToLower()).Ext()
@@ -254,7 +344,7 @@ fun CheckWorkspace() {
                 Require(Has(Read(file).Replace("\r","").Split("\n"),"@file:NoGC"),"Framework file requires @file:NoGC: "+file)
             }
 			for part in file.Split("/") {
-				if part == ".keep" || part == "SCsub" { continue }
+				if part == ".keep" { continue }
 				let stem = part.Split(".")[0]
 				Require(ValidID(stem) && part.ToLower() == part, "Expected lower_snake_case: " + file)
 			}

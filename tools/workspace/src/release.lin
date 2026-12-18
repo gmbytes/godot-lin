@@ -1,0 +1,210 @@
+//! 更新清单和选择指针，共用运行时使用的 lin-update-v2 格式。
+import std.fs
+import std.os
+import std.ffi
+import std.hash
+import std.encoding
+import std.strings
+import std.json
+import process
+
+@Extern("GetSystemTimeAsFileTime", lib: "kernel32")
+unsafe fun SystemTime(value: *I64)
+
+fun UnixMillis() -> I64 {
+	var ticks: I64 = 0
+	unsafe { SystemTime(&ticks) }
+	ticks / 10000 - 11644473600000
+}
+
+fun JsonObject(value: ^json.JsonValue) -> Bool {
+	match *value { .Obj(_) => true; _ => false }
+}
+
+fun JsonArray(value: ^json.JsonValue) -> Bool {
+	match *value { .Arr(_) => true; _ => false }
+}
+
+fun KeyExists(value: ^json.JsonValue, name: String) -> Bool {
+	for field in Members(value) { if field.key == name { return true } }
+	false
+}
+
+// 发布文件只使用 JSON 的字符串、整数、布尔、空值、对象和数组。
+// 比对规范化前后的文本，拒绝标准库可能容忍的尾部垃圾与不完整语法。
+fun ExactJson(raw: String, name: String) -> ^json.JsonValue {
+	let compact = StringBuilder.New()
+	var quoted = false
+	var escaped = false
+	for i in 0..raw.Len() {
+		let c = raw.ByteAt(i)
+		if !quoted && (c == 32 || c == 9 || c == 13 || c == 10) { continue }
+		if c == 34 && !escaped { quoted = !quoted }
+		escaped = quoted && c == 92 && !escaped
+		compact.AppendByte(c)
+	}
+	let doc = json.JsonValue.Parse(raw)
+	Require(JsonObject(doc) && raw.IsValidUtf8() && compact.Build() == doc.Stringify(), "Invalid JSON: " + name)
+	doc
+}
+
+fun SameIdentity(identity: ^json.JsonValue, manifest: ^json.JsonValue) {
+	Require(Members(identity).Len() == 8 && Number(identity, "schema") == 2, "Invalid fixed identity")
+	for item in Members(identity) {
+		Require(item.val.Stringify() == manifest.Get(item.key).Stringify(), "Fixed identity differs: " + item.key)
+	}
+}
+
+fun ReleaseName(id: String) -> Bool {
+	if id.Len() == 0 || id.Len() > 48 { return false }
+	for i in 0..id.Len() {
+		let c = id.ByteAt(i)
+		if (c < b'a' || c > b'z') && (i == 0 || !(c == b'_' || c.IsAsciiDigit())) { return false }
+	}
+	true
+}
+
+fun AssetName(id: String) -> Bool {
+	if id.Len() == 0 { return false }
+	for i in 0..id.Len() {
+		let c = id.ByteAt(i)
+		if c != b'_' && (!c.IsAsciiAlnum() || (i == 0 && c.IsAsciiDigit())) { return false }
+	}
+	true
+}
+
+fun HexDigest(value: String) -> Bool { IsHex(value,64) && value == value.ToLower() }
+
+fun PointerStatement(identity: ^json.JsonValue, p: ^json.JsonValue) -> String {
+	let build = Field(identity,"build")
+	let channel = Field(identity,"channel")
+	let release = Field(p,"release")
+	let version = Number(p,"version")
+	let issued = Number(p,"issued")
+	let expires = Number(p,"expires")
+	let rollout = Number(p,"rollout")
+	let cohort = Field(p,"cohort")
+	let api = Number(p,"min_api")
+	Require(Number(p,"schema") == 2 && HexDigest(build) && HexDigest(release) && ReleaseName(channel) && ReleaseName(cohort), "Invalid release pointer")
+	Require(version >= 0 && version <= 2147483647 && rollout >= 0 && rollout <= 10000 && api == 2, "Invalid release pointer")
+	Require(issued > 0 && issued <= 9007199254740991 && expires > issued && expires <= 9007199254740991 && expires - issued <= 2592000000, "Invalid release pointer")
+	String.Join(["lin-update-v2", build, channel, release, version.ToString(), issued.ToString(), expires.ToString(), rollout.ToString(), cohort, api.ToString()], "|")
+}
+
+fun SignedPointer(identity: ^json.JsonValue, p: ^json.JsonValue, pubKey: String) -> Bool {
+	if Members(p).Len() != 9 { return false }
+	let signature = Field(p, "signature")
+	let proof = Base64Data(signature)
+	proof.Len() == 256 && encoding.Base64Encode(proof) == signature && VerifyProof(pubKey, PointerStatement(identity,p), proof)
+}
+
+fun SelectRelease(identity: ^json.JsonValue, raw: String, version: I64, previous: I64, key: I64, pubKey: String) -> String {
+	let ttl = Integer(EnvOr("LIN_RELEASE_TTL", "604800"))
+	let rollout = Integer(EnvOr("LIN_RELEASE_ROLLOUT", "10000"))
+	let cohort = EnvOr("LIN_RELEASE_COHORT", "default")
+	let after = Integer(EnvOr("LIN_RELEASE_ISSUED_MS", "0"))
+	Require(previous >= 0 && previous < 9007199254740991 && after >= 0 && after <= 9007199254740991, "Invalid issue time")
+	Require(ttl >= 1 && ttl <= 2592000, "Invalid release TTL")
+	var issued = UnixMillis()
+	if issued <= previous { issued = previous + 1 }
+	if issued < after { issued = after }
+	let fields = "{\"schema\":2,\"release\":" + Quote(hash.Sha256Hex(raw)) + ",\"version\":" + version.ToString() +
+		",\"issued\":" + issued.ToString() + ",\"expires\":" + (issued+ttl*1000).ToString() + ",\"rollout\":" + rollout.ToString() +
+		",\"cohort\":" + Quote(cohort) + ",\"min_api\":2"
+	let message = PointerStatement(identity, json.JsonValue.Parse(fields+"}"))
+	let result = fields + ",\"signature\":" + Quote(encoding.Base64Encode(Proof(key,message))) + "}"
+	Require(SignedPointer(identity, json.JsonValue.Parse(result), pubKey), "Release signature mismatch")
+	result
+}
+
+@Extern("GetFinalPathNameByHandleW", lib: "kernel32")
+unsafe fun PathByHandle(handle: I64, out: *U16, size: U32, flags: U32) -> U32
+@Extern("WideCharToMultiByte", lib: "kernel32")
+unsafe fun PathToUtf8(cp: U32, flags: U32, src: *U16, count: I32, out: *U8, size: I32, fallback: I64, used: I64) -> I32
+
+fun FinalPath(p: String) -> String {
+	unsafe {
+		let name = process.Wide(Disk(p))
+		defer { ffi.Free(name as *ffi.CVoid) }
+		let handle = OpenExclusive(name, 0, 7, 0, 3, 0x02000000, 0)
+		Require(handle != -1, "无法确定签名路径")
+		defer { _ = CloseBuildHandle(handle) }
+		let data = ffi.AllocBytes(65536) as *U16
+		let bytes = ffi.AllocBytes(131072) as *U8
+		defer { ffi.Free(data as *ffi.CVoid); ffi.Free(bytes as *ffi.CVoid) }
+		let length = PathByHandle(handle, data, 32768, 0)
+		Require(length > 0 && length < 32768, "无法解析签名路径")
+		let count = PathToUtf8(65001,0,data,length as I32,bytes,131072,0,0)
+		Require(count > 0, "签名路径编码错误")
+		ffi.StringFromBytes(bytes, count as I64).Replace("\\","/").ToLower()
+	}
+}
+
+fun ExternalKey() -> String {
+	let path = os.Env("LIN_SIGNING_KEY").Replace("\\","/")
+	Require(path.Len() > 3 && (path.Slice(1,3) == ":/" || path.StartsWith("//")) && fs.Exists(Disk(path)) && !fs.IsDirectory(Disk(path)), "Set LIN_SIGNING_KEY to a provisioned signing key for this channel")
+	Require(!FinalPath(path).StartsWith(FinalPath(".") + "/"), "Release signing keys must live outside this workspace")
+	path
+}
+
+fun StoreVerified(dest: String, data: String, replace: Bool) {
+	let tmp = Temp(Parent(dest))
+	Write(tmp + "/file", data)
+	Require(Read(tmp + "/file") == data, "Cannot save " + dest)
+	Rename(tmp + "/file", dest, replace)
+	RemoveTree(tmp)
+}
+
+fun SignCatalog(root: String, folder: String, keys: String, action: String, version: I64) {
+	Require(Has(["baseline","release","verify"],action), "Invalid signing mode")
+	SafePath(root)
+	SafePath(folder)
+	let identity = ExactJson(Read(root+"/identity.json"), "identity.json")
+	let raw = Read(folder + "/manifest.json")
+	let manifest = ExactJson(raw, "manifest.json")
+	SameIdentity(identity, manifest)
+	let publicPath = root + "/public.txt"
+	let signature = folder + "/manifest.sig"
+	SafePath(publicPath)
+	SafePath(signature)
+	if action == "verify" {
+		Require(VerifyProof(Read(publicPath), raw, Read(signature)), "Signature verification failed")
+		return
+	}
+	let local = Field(identity,"channel") == "local"
+	let priv = if local { keys + "/dev_signing_key.pem" } else { ExternalKey() }
+	if local {
+		SafePath(priv)
+		if !fs.Exists(Disk(priv)) {
+			Require(action == "baseline" && !fs.Exists(Disk(publicPath)), "Restore the original private key first")
+			StoreVerified(priv, DevKey(), false)
+		}
+	}
+	for asset in Members(manifest.Get("assets")) {
+		for part in asset.key.Split("/") { Require(AssetName(part), "Invalid asset ID " + asset.key) }
+		let file = Field(asset.val, "file")
+		Require(file.Split(".")[0] == asset.key, "Invalid asset path " + file)
+		if file.EndsWith(".json") {
+			let path = folder + "/resources/" + file
+			SafePath(path)
+			let document = ExactJson(Read(path), file)
+			if asset.key.StartsWith("config/") { CheckTables(document, file) }
+		}
+	}
+	let key = SigningKey(Read(priv))
+	defer { unsafe { _ = FreeKey(key) } }
+	let pubKey = PublicKey(key)
+	if fs.Exists(Disk(publicPath)) {
+		Require(Der(Read(publicPath), "PUBLIC KEY") == Der(pubKey, "PUBLIC KEY"), "Signing key mismatch. Restore the key that signed this baseline.")
+	} else { Require(action == "baseline", "Missing baseline public key") }
+	let proof = Proof(key, raw)
+	Require(VerifyProof(pubKey, raw, proof), "Signature verification failed")
+	if action == "baseline" { StoreVerified(publicPath, pubKey, true) }
+	StoreVerified(signature, proof, true)
+	if action == "release" {
+		Require(KeyExists(manifest.Get("profiles"), version.ToString()), "Invalid release profile")
+		let current = root + "/feed/current.json"
+		let previous = if fs.Exists(Disk(current)) { Number(Json(current),"issued") } else { 0 }
+		StoreVerified(Parent(folder) + "/current.json", SelectRelease(identity,raw,version,previous,key,pubKey), true)
+	}
+}

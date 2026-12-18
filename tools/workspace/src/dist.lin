@@ -35,11 +35,6 @@ fun DistDigest(dir: String) -> String {
 	hash.Sha256Hex(String.Join(items, "\0"))
 }
 
-fun PublishWechat(g: Game, fresh: Bool) {
-	let action = if fresh { "fresh" } else { "preview" }
-	Run("node", ["tools/exporters/wechat/exporter.mjs", action, g.id, g.root, g.path], "", "")
-}
-
 fun Publish(g: Game) {
 	Require(!Has(["ios", "macos"], g.platform), "Apple link probes are not standalone exports")
 	if g.platform == "wechat" {

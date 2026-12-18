@@ -61,12 +61,6 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	if g.target != WEB {
 		Copy(FIXED + "/game_rules_base/lin.toml", work + "/rules/lin.toml")
 
-		if g.platform == "ios" || g.platform == "macos" {
-			let entry = work + "/src/_host.lin"
-			let symbol = "@Export(\"lin_godot_init\")"
-			Require(Read(entry).Split(symbol).Len() == 2, "Expected one Godot entry")
-			Write(entry, Read(entry).Replace(symbol, "@Export(\"lin_game_entry\")"))
-		}
 		if !Preset(g) {
 			InstallRules(versions[0], work + "/rules")
 		}
@@ -140,7 +134,7 @@ fun Compile(g: Game) {
 		args.Push("../game.linmeta")
 	}
 	if g.platform == "ios" || g.platform == "macos" {
-		Run("node", ["tools/exporters/apple/probe.mjs", g.id, g.platform, compiler, g.root], "", "")
+		AppleProbe(g, compiler, work)
 	} else {
 		args.Push("-o")
 		args.Push("../" + Base(binary))
@@ -148,7 +142,7 @@ fun Compile(g: Game) {
 		Run(Absolute(compiler), args, work, log)
 		Println(MapDiagnostic(work,Read(log)).Trim())
 		if binary.EndsWith(".so") {
-			Run("node", ["tools/shared/elf.mjs", binary, g.target], "", "")
+			CheckElf(binary, g.target)
 		}
 	}
 	if !Preset(g) {
@@ -156,6 +150,21 @@ fun Compile(g: Game) {
 	}
 	Sign(g, g.packages, records, -1)
 	Write(g.root + "/fixed.sha256", FixedDigest(g, work))
+}
+
+// 编辑器导入跨平台工程需要 Windows 的 LinHost。升级编译器时不能复用旧版 DLL。
+fun EnsureEditorHost(g: Game) -> String {
+	let host = LoadGame(g.id,g.path,g.output,g.keys,"windows")
+	let file = Binary(host)
+	let path = host.root+"/identity.json"
+	if fs.Exists(file) && fs.Exists(path) {
+		let identity = Json(path)
+		if Field(identity,"lin") == Version() && Field(identity,"game") == g.id && Field(identity,"target") == WINDOWS && Field(identity,"build") == Digest(file) {
+			return file
+		}
+	}
+	Compile(host)
+	file
 }
 
 fun Materialize(g: Game, editor: Bool) -> String {
@@ -185,10 +194,8 @@ fun Materialize(g: Game, editor: Bool) -> String {
 	if g.target == WEB {
 		// The editor needs to know LinHost while importing scenes. The web engine
 		// supplies it statically. Keep the editor DLL out of res:// export inputs.
-		let host = LoadGame(g.id, g.path, g.output, g.keys, "windows")
-		if !fs.Exists(Binary(host)) { Compile(host) }
 		let temp = project + "/.godot/lin_import"
-		Copy(Binary(host), temp + "/game.dll")
+		Copy(EnsureEditorHost(g), temp + "/game.dll")
 		let cfg = Read(PLATFORMS + "/native/game.gdextension").Replace("res://addons/godot_lin/bin/", "res://.godot/lin_import/")
 		Write(temp + "/game.gdextension",cfg)
 		Write(project + "/.godot/extension_list.cfg", "res://.godot/lin_import/game.gdextension\n")
@@ -202,11 +209,7 @@ fun Materialize(g: Game, editor: Bool) -> String {
 		let arch = if parts[0] == "aarch64" { "arm64" } else { parts[0] }
 		ext = ext.Replace("windows.x86_64", parts[1] + "." + arch).Replace("game.dll", Base(binary))
 		if !Preset(g) {
-			let host = LoadGame(g.id, g.path, g.output, g.keys, "windows")
-			if !fs.Exists(Binary(host)) {
-				Compile(host)
-			}
-			Copy(Binary(host), addon + "/bin/game.dll")
+			Copy(EnsureEditorHost(g), addon + "/bin/game.dll")
 			ext += "\nwindows.x86_64 = \"res://addons/godot_lin/bin/game.dll\"\n"
 		}
 	}

@@ -1,11 +1,11 @@
-import {checkManifest,checkFeed} from '../tools/release/feed.mjs'
+import {checkManifest,checkFeed} from './release/feed.mjs'
 import fs from 'node:fs'
 import {brotliCompressSync,gzipSync} from 'node:zlib'
 import assert from 'node:assert/strict'
 import {spec, gameOutput, read, json, save, sha, files, inside, exists} from '../tools/shared/host.mjs'
-import {checkGameElf} from '../tools/shared/elf.mjs'
+import {checkGameElf} from './platforms/elf_check.mjs'
 import {readZip} from '../tools/shared/archive.mjs'
-import {platforms} from '../tools/bundle/main.mjs'
+import {platforms} from './platforms/targets.mjs'
 
 const [cmd,id,src,selection,requireFeed] = process.argv.slice(2)
 const output = gameOutput(id)

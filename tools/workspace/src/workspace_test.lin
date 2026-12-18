@@ -1,6 +1,10 @@
 @file:When(BuildTarget.IS_TEST)
 
 import std.testing
+import std.os
+import std.hash
+import std.fs
+import process
 import std.json
 
 // Exercise the layout of mixed-size generic fields and copies of patch
@@ -53,8 +57,8 @@ fun TestGameNames(t: ^testing.Test) {
 fun TestWslCommandLine(t: ^testing.Test) {
 	let args = ["--headless", "--", "--smoke", "two words & more"]
 	let command = "\"./demo.x86_64\" \"--headless\" \"--\" \"--smoke\" \"two words & more\""
-	t.Equal(CommandLine("./demo.x86_64", args, "Ubuntu-24.04"), "set \"WSL_UTF8=1\" && wsl.exe -d Ubuntu-24.04 --exec " + command)
-	t.Equal(CommandLine("./demo.x86_64", args, "Dev_2"), "set \"WSL_UTF8=1\" && wsl.exe -d Dev_2 --exec " + command)
+	t.Equal(CommandLine("./demo.x86_64", args, "Ubuntu-24.04"), "wsl.exe -d Ubuntu-24.04 --exec " + command)
+	t.Equal(CommandLine("./demo.x86_64", args, "Dev_2"), "wsl.exe -d Dev_2 --exec " + command)
 	t.Equal(CommandLine("C:/Game Tools/godot.exe", ["--headless"], ""), "\"C:/Game Tools/godot.exe\" \"--headless\"")
 }
 
@@ -132,4 +136,126 @@ fun TestOptions(t: ^testing.Test) {
 	t.Assert(opts.skip, "Skip build")
 	t.Equal(Parse("packages", ["demo"]).platform, "all")
 	t.Equal(Parse("patch", ["demo", "--version", "0"]).version, 0)
+}
+
+@Test
+fun TestDirectArguments(t: ^testing.Test) {
+	t.Equal(process.Arg("a\"b"), "\"a\\\"b\"")
+	t.Equal(process.Arg("foo\\"), "\"foo\\\\\"")
+	t.Equal(process.Arg("%PATH% & x!"), "\"%PATH% & x!\"")
+	t.Equal(process.Arg(""), "\"\"")
+}
+
+@Test
+fun TestTemplateRange(t: ^testing.Test) {
+	let tmp = Temp(CACHE)
+	defer { RemoveTree(tmp) }
+	// 原始 DEFLATE 存储块，带 ZIP 文件头和多下载的尾部字节。
+	let name = "templates/demo"
+	let payload = "hello"
+	let compressed = LE(1,1) + LE(5,2) + LE(65530,2) + payload
+	let header = LE(0x04034b50,4) + LE(20,2) + LE(2,2) + LE(8,2) + LE(0,4) + LE(hash.Crc32(payload) as I64,4)
+	let size = LE(compressed.Len(),4) + LE(payload.Len(),4) + LE(name.Len(),2) + LE(2,2)
+	UnpackTemplate(header + size + name + "xx" + compressed + "unused", "demo", compressed.Len(), tmp)
+	t.Equal(fs.ReadText(tmp + "/out"), payload)
+}
+
+@Test
+fun TestSigning(t: ^testing.Test) {
+	let key = SigningKey(DevKey())
+	defer { unsafe { _ = FreeKey(key) } }
+	let publicKey = PublicKey(key)
+	let proof = Proof(key, "game")
+	t.Assert(VerifyProof(publicKey, "game", proof), "valid signature")
+	t.Assert(!VerifyProof(publicKey, "changed", proof), "altered payload")
+	t.Assert(!VerifyProof(publicKey, "game", proof + "x"), "invalid signature length")
+}
+
+
+
+@Test
+fun TestBundleFiltering(t: ^testing.Test) {
+	t.Assert(IgnoreSource("framework/platforms/native/lin_0_0_1_elf.patch"), "old patch")
+	t.Assert(!IgnoreSource("plugins/third-party/math/src/vector.lin"), "source")
+	t.Assert(IgnoreSource("plugins/third-party/downloads/unused.zip"), "archive")
+	t.Assert(IgnoreSource("plugins/third-party/toolchains/bin/tool.exe"), "binary")
+	t.Assert(!PublicFile("readme.txt","keys/renamed.txt","text"), "private path")
+	t.Assert(!PublicFile("secret.keystore","data","secret"), "keystore")
+	t.Assert(!PublicFile("fake.txt","src","-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n"), "private key")
+	t.Assert(!PublicFile("secret.bin","src","-----BEGIN RSA PRIVATE KEY-----\r\n"+"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"+"\r\n-----END RSA PRIVATE KEY-----\r\n"),"renamed RSA key")
+	t.Assert(PublicFile("engine.exe","src","-----BEGIN PRIVATE KEY-----\n\0-----END PRIVATE KEY-----\n"),"PEM labels only")
+	for name in ["../file","/file","C:/file","dir/aux.txt","a/./b","a/b. ","a//b","a:b","a\\b","dir/LPT1"] {
+		t.Assert(!ArchiveName(name),name)
+	}
+	let tmp = Temp(CACHE)
+	defer { RemoveTree(tmp) }
+	let src = tmp + "/files"
+	Write(src+"/文本.txt","hello")
+	Write(src+"/other/.keep","")
+	t.Equal(PackZip(src,tmp+"/a.zip"),2)
+	t.Equal(PackZip(src,tmp+"/b.zip"),2)
+	t.Equal(Digest(tmp+"/a.zip"),Digest(tmp+"/b.zip"))
+	UnpackKit(tmp+"/a.zip",tmp+"/copy")
+	t.Equal(Read(tmp+"/copy/文本.txt"),"hello")
+	t.Equal(Read(tmp+"/copy/other/.keep"),"")
+}
+
+// 只有测试构建能注入提交故障，生产命令始终执行真实的文件替换与签名检查。
+fun RejectWechatCommit(source: String, dest: String) -> Bool { source == dest }
+
+@Test
+fun TestWechatFixture(t: ^testing.Test) {
+	let dir = os.Env("LIN_TEST_WECHAT")
+	if dir == "" { return }
+	t.Assert(dir.StartsWith("bin/cache/case_") && dir.Split("/").Len() == 3,"Invalid test folder")
+	SafePath(dir)
+	let fail = os.Env("LIN_TEST_FAILURE") == "1"
+	let fresh = os.Env("LIN_TEST_FRESH") == "1"
+	SyncWechat("demo",dir,dir+"/dist",dir+"/devtools/wechat",fresh,if fail { RejectWechatCommit } else { CommitWechat })
+}
+
+@Test
+fun TestReleaseFixture(t: ^testing.Test) {
+	let dir = os.Env("LIN_TEST_RELEASE")
+	if dir == "" { return }
+	t.Assert(dir.StartsWith("bin/cache/feed_") && dir.Split("/").Len() == 3,"Invalid test folder")
+	SafePath(dir)
+	let base = dir+"/checkout/bin/games/demo/channels/qa/web_wasm32"
+	let release = Field(Json(base+"/feed/current.json"),"release")
+	Require(HexDigest(release),"Invalid release")
+	SignCatalog(base,base+"/feed/updates/"+release,dir+"/checkout/keys",os.Env("LIN_TEST_ACTION"),1)
+}
+
+
+@Test
+fun TestElfAlignment(t: ^testing.Test) {
+	t.Assert(ElfAligned(ElfPage("x86_64-linux"),4096,0,4096),"Linux 4 KiB")
+	for target in ["x86_64-android","aarch64-android"] {
+		let page = ElfPage(target)
+		t.Equal(page,16384)
+		t.Assert(!ElfAligned(page,4096,0,0),"Android 不接受 4 KiB")
+		t.Assert(!ElfAligned(page,24576,0,0),"对齐值必须是 2 的幂")
+		t.Assert(!ElfAligned(page,16384,4096,0),"文件偏移和虚拟地址必须同余")
+		t.Assert(ElfAligned(page,16384,4096,20480),"Android 16 KiB")
+		t.Assert(ElfAligned(page,65536,0,65536),"兼容更大的对齐值")
+		let loads = [ElfLoad{ addr: 16384; offset: 0; size: 16384; mem: 20480; flags: 6 }]
+		t.Assert(AndroidRelro(loads,16384,32768,page),"保护区尾部对齐")
+		t.Assert(AndroidRelro(loads,16384,36864,page),"保护区止于 LOAD 段末尾")
+		t.Assert(!AndroidRelro(loads,16384,20480,page),"禁止覆盖同一页上的可写数据")
+	}
+}
+
+@Test
+fun TestBuildPolicy(t: ^testing.Test) {
+	for name in ["foo.sh","setup.CMD","tools/a.ps1","publish.js","examples/tower/tools/pack.js","framework/config.py","tools/publish/pack.mjs","tools/scripts/build.js","SCsub"] {
+		t.Assert(!BuildFileAllowed(name),name)
+	}
+	for name in ["tools/just/lin.just","tools/editor/language.mjs","tests/suite.mjs","framework/platforms/web/lin_host.js","tools/workspace/src/elf.lin"] {
+		t.Assert(BuildFileAllowed(name),name)
+	}
+	for line in ["#!/bin/bash","python build.py","cmd.exe /c something","powershell -file run","node tools/pack.mjs","curl x && other"] {
+		t.Assert(!JustLineAllowed(line),line)
+	}
+	for version in ["0.13.1","0.1.0-rc1","12.0.42"] { t.Assert(SdkVersion(version),version) }
+	for version in ["../1.2.3","1..3","1.2.3-","1.2","a.b.c","1.2.3-abc-xyz"] { t.Assert(!SdkVersion(version),version) }
 }

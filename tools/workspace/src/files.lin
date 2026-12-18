@@ -6,6 +6,28 @@ import std.ffi
 import std.hash
 import std.json
 import std.time
+import process
+
+const CACHE = "bin/cache"
+
+fun ValidID(id: String) -> Bool {
+	if id.Len() == 0 || id.Len() > 48 || id.Contains("__") || id.EndsWith("_") {
+		return false
+	}
+	if Has(["nul", "aux", "prn", "con"], id) { return false }
+	if id.Len() == 4 && (id.StartsWith("com") || id.StartsWith("lpt")) && id.ByteAt(3).IsAsciiDigit() {
+		return false
+	}
+	var i = 0
+	for i < id.Len() {
+		let c = id.ByteAt(i)
+		if !(c >= b'a' && c <= b'z') && (i == 0 || !(c == b'_' || c.IsAsciiDigit())) {
+			return false
+		}
+		i += 1
+	}
+	true
+}
 
 fun Require(ok: Bool, detail: String) {
 	if !ok {
@@ -72,25 +94,12 @@ fun Absolute(p: String) -> String {
 	os.Env("LIN_ROOT").Replace("\\", "/") + "/" + p
 }
 
-@Extern("MultiByteToWideChar", lib: "kernel32")
-unsafe fun ToWide(cp: U32, flags: U32, src: *U8, count: I32, dst: *U16, length: I32) -> I32
-
 @Extern("GetFileAttributesW", lib: "kernel32")
 unsafe fun Attributes(name: *U16) -> U32
 
 @Extern("MoveFileExW", lib: "kernel32")
 unsafe fun MoveFile(src: *U16, dst: *U16, flags: U32) -> I32
 
-unsafe fun Wide(p: String) -> *U16 {
-	let s = p + "\0"
-	unsafe {
-		let data = ffi.AllocBytes(2 * s.Len()) as *U16
-		pin (s) {
-			Require(ToWide(65001, 8, s.AsPtr(), s.Len() as I32, data, s.Len() as I32) > 0, p)
-		}
-		data
-	}
-}
 
 // An exclusive file handle synchronizes CLI processes. Windows releases the
 // handle even after a failed build. An existing file alone never blocks a run.
@@ -109,7 +118,7 @@ fun BuildLock(name: String) -> I64 {
 	let path = CACHE + "/" + name + ".lock"
 	SafePath(path)
 	unsafe {
-		let file = Wide(path)
+		let file = process.Wide(Disk(path))
 		defer { ffi.Free(file as *ffi.CVoid) }
 		for i in 0..1200 {
 			// GENERIC_WRITE, no sharing, OPEN_ALWAYS.
@@ -129,9 +138,17 @@ fun ReleaseBuildLock(handle: I64) {
 	unsafe { Require(CloseBuildHandle(handle) != 0, "Cannot close build lock") }
 }
 
+// CDN 目录嵌套两个 SHA-256，长路径要传给宽字符 API，避免枚举被静默截断。
+fun Disk(p: String) -> String {
+	let path = if p.Contains(":") || p.StartsWith("//") { p } else { Absolute(p) }
+	if path.Len() < 240 || path.Contains("/../") || path.Contains("/./") { return p }
+	if path.StartsWith("//") { return "\\\\?\\UNC\\" + path.Slice(2,path.Len()).Replace("/","\\") }
+	"\\\\?\\" + path.Replace("/","\\")
+}
+
 fun CheckLink(p: String) {
 	unsafe {
-		let ptr = Wide(p)
+		let ptr = process.Wide(Disk(p))
 		let attr = Attributes(ptr)
 		ffi.Free(ptr as *ffi.CVoid)
 		Require(attr == 0xFFFFFFFF as U32 || attr & 1024 == 0, "Refusing link: " + p)
@@ -152,8 +169,8 @@ fun TryRename(src: String, dst: String, replace: Bool) -> Bool {
 	SafePath(src)
 	SafePath(dst)
 	unsafe {
-		let a = Wide(src)
-		let b = Wide(dst)
+		let a = process.Wide(Disk(src))
+		let b = process.Wide(Disk(dst))
 		let ok = MoveFile(a, b, if replace { 1 as U32 } else { 0 as U32 })
 		ffi.Free(a as *ffi.CVoid)
 		ffi.Free(b as *ffi.CVoid)
@@ -168,19 +185,19 @@ fun Rename(src: String, dst: String, replace: Bool) {
 fun Dir(p: String) {
 	if p == "" { return }
 	SafePath(p)
-	Require(fs.EnsureDir(p), "Cannot create directory " + p)
+	Require(fs.EnsureDir(Disk(p)), "Cannot create directory " + p)
 }
 
 fun Temp(base: String) -> String {
 	let dir = base + "/tmp_" + time.NowNanos().ToString()
-	Require(!fs.Exists(dir), dir)
+	Require(!fs.Exists(Disk(dir)), dir)
 	Dir(dir)
 	dir
 }
 
 fun Read(p: String) -> String {
-	Require(fs.Exists(p) && !fs.IsDirectory(p), "Missing file: " + p)
-	fs.ReadText(p)
+	Require(fs.Exists(Disk(p)) && !fs.IsDirectory(Disk(p)), "Missing file: " + p)
+	fs.ReadText(Disk(p))
 }
 
 fun Json(p: String) -> ^json.JsonValue {
@@ -194,7 +211,7 @@ fun Digest(p: String) -> String {
 fun Write(p: String, content: String) {
 	Dir(Parent(p))
 	CheckLink(p)
-	Require(fs.WriteText(p, content), "Cannot write " + p)
+	Require(fs.WriteText(Disk(p), content), "Cannot write " + p)
 }
 
 fun Copy(src: String, dest: String) {
@@ -203,7 +220,7 @@ fun Copy(src: String, dest: String) {
 }
 
 fun Entries(dir: String) -> List[String] {
-	let list = fs.ListEntries(dir)
+	let list = fs.ListEntries(Disk(dir))
 	list.Sort()
 	list
 }
@@ -214,7 +231,7 @@ fun Walk(dir: String, skip: List[String], files: List[String]) {
 		let p = dir + "/" + name
 		if Has(skip, name) || Has(skip, p) { continue }
 		CheckLink(p)
-		if fs.IsDirectory(p) {
+		if fs.IsDirectory(Disk(p)) {
 			Walk(p, skip, files)
 		} else {
 			files.Push(p)
@@ -230,13 +247,13 @@ fun Files(dir: String, skip: List[String]) -> List[String] {
 
 fun Tree(src: String, dst: String, skip: List[String]) {
 	SafePath(src)
-	Require(fs.IsDirectory(src), "Missing directory " + src)
+	Require(fs.IsDirectory(Disk(src)), "Missing directory " + src)
 	Dir(dst)
 	for name in Entries(src) {
 		let p = src + "/" + name
 		if Has(skip, name) || Has(skip, p) { continue }
 		CheckLink(p)
-		if fs.IsDirectory(p) {
+		if fs.IsDirectory(Disk(p)) {
 			Tree(p, dst + "/" + name, skip)
 		} else {
 			Copy(p, dst + "/" + name)
@@ -247,18 +264,26 @@ fun Tree(src: String, dst: String, skip: List[String]) {
 // Only called after checking the build boundary or the editor ownership marker.
 fun RemoveTree(p: String) {
 	CheckLink(p)
-	if fs.IsDirectory(p) {
+	if fs.IsDirectory(Disk(p)) {
 		for name in Entries(p) {
 			RemoveTree(p + "/" + name)
 		}
 	}
-	Require(fs.Remove(p), "Cannot remove " + p + ". Close the editor or game if it has the file open.")
+	// 新生成的二进制文件偶尔会被 Windows 扫描器短暂占用。
+	for attempt in 0..11 {
+		if fs.Remove(Disk(p)) { return }
+		let error = unsafe { BuildLockError() }
+		if error != 5 && error != 32 && error != 33 && error != 145 { break }
+		time.SleepMillis(50*(attempt+1))
+		CheckLink(p)
+	}
+	Require(false,"Cannot remove " + p + ". Close the editor or game if it has the file open.")
 }
 
 fun Clean(p: String) {
 	SafePath(p)
 	Require(p.StartsWith("bin/games/") && p.Split("/").Len() >= 5, "Unsafe build directory " + p)
-	if fs.Exists(p) {
+	if fs.Exists(Disk(p)) {
 		RemoveTree(p)
 	}
 	Dir(p)
@@ -269,20 +294,12 @@ fun Generated(root: String, name: String) -> String {
 	let p = root + "/" + name
 	SafePath(p)
 	let mark = p + "/.lin_generated"
-	if fs.Exists(p) {
-		Require(fs.Exists(mark) && !fs.IsDirectory(mark), "Refusing to replace unmarked project files: " + p)
+	if fs.Exists(Disk(p)) {
+		Require(fs.Exists(Disk(mark)) && !fs.IsDirectory(Disk(mark)), "Refusing to replace unmarked project files: " + p)
 		RemoveTree(p)
 	}
 	Write(mark, "Auto-generated. Edit the framework or game sources instead.\n")
 	p
-}
-
-// RunCmd uses the Windows command interpreter. Never interpolate arbitrary shell fragments.
-fun Arg(s: String) -> String {
-	for c in ["\"", "\r", "\n", "%", "!", "\0"] {
-		Require(!s.Contains(c), "Invalid command argument")
-	}
-	"\"" + s + "\""
 }
 
 fun ValidWslDistro(name: String) -> Bool {
@@ -295,42 +312,8 @@ fun ValidWslDistro(name: String) -> Bool {
 }
 
 fun CommandLine(program: String, args: List[String], distro: String) -> String {
-	var cmd = ""
-	if distro != "" {
-		// WSL parses the raw prefix before --exec. Quotes there become part of the tokens.
-		Require(ValidWslDistro(distro), "Invalid LIN_GAME_WSL: use letters, digits, dots, underscores or hyphens, without a leading hyphen")
-		// Keep WSL diagnostics and the game's output in the same encoding.
-		cmd = "set \"WSL_UTF8=1\" && wsl.exe -d " + distro + " --exec "
-	}
-	cmd += Arg(program)
-	for arg in args {
-		cmd += " " + Arg(arg)
-	}
-	cmd
-}
-
-fun RunProcess(program: String, args: List[String], cwd: String, log: String, distro: String) {
-	var cmd = "setlocal DisableDelayedExpansion && "
-	if cwd != "" {
-		cmd += "cd /d " + Arg(cwd) + " && "
-	}
-	let command = CommandLine(program, args, distro)
-	cmd += command
-	if log != "" {
-		Dir(Parent(log))
-		CheckLink(log)
-		cmd += " > " + Arg(Absolute(log)) + " 2>&1"
-	}
-	let status = os.RunCmd(cmd)
-	if status != 0 {
-		if log != "" && fs.Exists(log) {
-			Println(MapDiagnostic(cwd,Read(log)))
-		}
-		Println("Failed: " + command)
-		os.Exit(status)
-	}
-}
-
-fun Run(program: String, args: List[String], cwd: String, log: String) {
-	RunProcess(program, args, cwd, log, "")
+	let command = process.Command(program, args)
+	if distro == "" { return command }
+	Require(ValidWslDistro(distro), "Invalid LIN_GAME_WSL: " + distro)
+	"wsl.exe -d " + distro + " --exec " + command
 }

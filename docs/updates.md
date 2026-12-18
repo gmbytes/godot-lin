@@ -1,12 +1,12 @@
 # 签发、灰度和异常恢复
 
-一个固定包对应一个运行时、平台、ABI、游戏、渠道和二进制摘要。把 Lin 从 0.11.1 升到 0.12.0 时，需要先替换固定包，再签发各目标匹配的更新。存档的 schema 与编译器版本分别维护。
+一个固定包对应一个运行时、平台、ABI、游戏、渠道和二进制摘要。升级到 Lin 0.13.1 时，需要先替换固定包，再签发各目标匹配的更新。存档的 schema 与编译器版本分别维护。
 
 ## 本地复现
 
 先用 Windows 开发包演练。`--version 2` 选择 `game.json` 中已声明的版本。`stage-update` 在本机组装可供上传的目录，全程不发送到外部服务。
 
-```powershell
+```text
 just export tower -p windows
 just patch tower -p windows --version 2
 just stage-update tower -p windows
@@ -63,7 +63,7 @@ just packages tower -p windows --require-feed
 
 ## 可重复的验收
 
-```powershell
+```text
 just live tower
 just updates tower
 just updates tower -p web

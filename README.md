@@ -8,28 +8,30 @@
 
 ### 1. 在 Windows 上运行 Tower
 
-使用 Windows x64 和 PowerShell。准备 Git、[just](https://github.com/casey/just) 和 [Node.js 24](https://nodejs.org/dist/latest-v24.x/)。用 WinGet 安装 Git 和 just 后，重新打开 PowerShell，检查 `node --version`。
+在 Windows x64 上准备 Git、[just](https://github.com/casey/just) 和 [Node.js 24](https://nodejs.org/dist/latest-v24.x/)。使用 WinGet 安装 Git 和 just 后，重新打开终端。Node.js 用于编辑器集成与自动化测试。
 
-```powershell
+```text
 winget install --exact --id Git.Git
 winget install --exact --id Casey.Just
 ```
 
 首次获取源码时执行下面两条命令。已有源码时，直接进入包含 `justfile` 的工程根目录。
 
-```powershell
+```text
 git clone https://github.com/gmbytes/godot-lin.git
 cd godot-lin
 ```
 
 在根目录初始化并启动游戏。
 
-```powershell
+```text
 just setup
 just run tower
 ```
 
-`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.12.0** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
+`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.13.1** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
+
+**构建约定**　项目脚本统一使用 Just，复杂逻辑使用编译后的 Lin。项目不引入 Python 或 Shell 构建脚本。第三方库和 Godot 源码构建可使用上游自己的工具链。详见[工程约定](AGENTS.md)和[工具目录](tools/readme.md)。
 
 **升级 Lin**　执行 `just setup` 和 `just lin version`，再为各目标重新构建固定包和更新包。不要把旧版 `game.lbc` 投放到新版运行时。Windows 与 WASM 使用官方编译器，Linux、Android 和 Apple 的宿主适配及检查方法见[工具链说明](docs/validation.md#lin-工具链)。
 
@@ -82,9 +84,9 @@ just run tower
 
 ### 3. 在微信开发者工具里运行
 
-完成 `just setup` 后，准备微信开发者工具和带 LinHost 的 Web 引擎。首次从源码构建使用 WSL Ubuntu 24.04，也可使用[构建手册](docs/validation.md)指定的已编译模板。
+完成 `just setup` 后，准备微信开发者工具和带 LinHost 的 Web 引擎。首次构建直接在 Windows 上运行 `just web-engine compact_2d`，也可使用[构建手册](docs/validation.md)指定的已编译模板。
 
-```powershell
+```text
 just plugin
 just web-engine compact_2d
 just device tower -p wechat
@@ -99,14 +101,13 @@ just wechat-targets tower
 
 ## 创建自己的游戏
 
-在 PowerShell 中输入项目 ID，按[命名规范](docs/naming.md)使用小写字母、数字和下划线。默认横屏，设计宽度 1920，高度 1080。要创建竖屏项目，在建项命令末尾添加 `--orientation portrait`，按 1080 × 1920 的高度适配。
+下面以 `my_game` 为项目 ID，按[命名规范](docs/naming.md)使用小写字母、数字和下划线。默认横屏，设计宽度 1920，高度 1080。要创建竖屏项目，在建项命令末尾添加 `--orientation portrait`，按 1080 × 1920 的高度适配。
 
-```powershell
-$id = Read-Host '游戏 ID'
-just new $id
-just validate $id
-just test $id
-just run $id
+```text
+just new my_game
+just validate my_game
+just test my_game
+just run my_game
 ```
 
 [起步模板](framework/templates/starter/)提供点击星星的首版玩法和设置入口。游戏写入 `games/<id>/`，业务放到 `fixed/gameplay/`，界面放到 `fixed/game_bootstrap/ui/`，场景放到 `godot/`。初始版本为 v0，六个 `hot/` 目录仅有占位文件。已有游戏先运行 `just migrate <id>` 查看差异，保留原工程与存档。
@@ -145,7 +146,7 @@ Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置�
 
 [起步模板](framework/templates/starter/fixed/game_bootstrap/main.lin)通过 `Pressed().Connect(...)` 接收点击，用 `GetPosition()` 读取移动目标的位置。[Tower](examples/tower/fixed/game_bootstrap/view/enemies.lin)加载 `PackedScene`、生成敌人、逐帧移动，并把离场节点归还给对象池。[场景测试](tests/runtime/bindings.lin)涵盖节点与信号、资源管理、数学类型和频繁调用。
 
-```powershell
+```text
 just binding                 # 检查绑定包，编译 Windows 和 WASM 验证程序
 just check --api             # 对照 Godot 4.8 检查生成物，不修改绑定源码
 just binding-nogc            # 移除测试副本中的字符串适配，裸链接全部生成入口
@@ -168,14 +169,14 @@ just check --starter -p web  # 隔离验证起步模板，另支持 windows、we
 
 原生开发包可以在运行中应用签名的 `game.lbc`。Web、微信和 Apple 目标只接收资源更新，新增规则需重新导出固定包。平台工具、实测范围和限制见[验证手册](docs/validation.md)。
 
-```powershell
+```text
 just live tower
 just updates tower
 just web-engine full
 just preview tower -p web
 ```
 
-Web 预览、微信任务、打包和网络测试使用 Node.js 24 内置模块。Web 预览会打印本地网址，用 HTTP 访问页面，直接双击 `index.html` 会导致 WASM 加载失败。按 Ctrl+C 结束服务。其他平台的额外工具和命令见[构建和验证](docs/validation.md)。
+Web 预览、微信模拟与网络测试使用 Node.js 24 内置模块。Web 预览会打印本地网址，用 HTTP 访问页面，直接双击 `index.html` 会导致 WASM 加载失败。按 Ctrl+C 结束服务。其他平台的额外工具和命令见[构建和验证](docs/validation.md)。
 
 ## 工程文档
 

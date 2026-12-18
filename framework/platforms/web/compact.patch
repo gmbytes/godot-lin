@@ -1,0 +1,19 @@
+diff --git a/drivers/gles3/shader_gles3.cpp b/drivers/gles3/shader_gles3.cpp
+--- a/drivers/gles3/shader_gles3.cpp
++++ b/drivers/gles3/shader_gles3.cpp
+@@ -719,6 +719,15 @@ void ShaderGLES3::_initialize_version(Version *p_version) {
+ 	if (use_cache && _load_from_cache(p_version)) {
+ 		return;
+ 	}
++#ifdef WEB_ENABLED
++	if (!use_cache) {
++		p_version->variants.reserve(variant_count);
++		for (int i = 0; i < variant_count; i++) {
++			p_version->variants.push_back(AHashMap<uint64_t, Version::Specialization>());
++		}
++		return;
++	}
++#endif
+ 	p_version->variants.reserve(variant_count);
+ 	for (int i = 0; i < variant_count; i++) {
+ 		p_version->variants.push_back(AHashMap<uint64_t, Version::Specialization>());

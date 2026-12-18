@@ -55,7 +55,16 @@ export function temporary(base, prefix = 'tmp_') {
     fs.mkdirSync(base,{recursive:true})
     const dir = fs.mkdtempSync(path.join(path.resolve(base),prefix))
     return {dir:slash(dir), close() {
-        fs.rmSync(inside(base,dir), {recursive:true,force:true,maxRetries:4})
+        // Windows 扫描新生成的 EXE、DLL 时，部分 Node 版本不会对 rmSync 的 EPERM 重试。
+        const delay=new Int32Array(new SharedArrayBuffer(4))
+        for(let attempt=0;;attempt++) {
+            const target=inside(base,dir)
+            try { fs.rmSync(target,{recursive:true,force:true}); return }
+            catch(error) {
+                if(process.platform!=='win32' || attempt===10 || !['EPERM','EBUSY','ENOTEMPTY'].includes(error.code)) throw error
+                Atomics.wait(delay,0,0,100*(attempt+1))
+            }
+        }
     }}
 }
 

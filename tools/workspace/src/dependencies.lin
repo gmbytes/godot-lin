@@ -1,10 +1,12 @@
 import std.fs
 import std.strings
 import std.json
+import std.os
 import std.hash
+import process
+import std.ffi
 
 const DEPENDENCIES = "plugins/third-party/dependencies.json"
-const CACHE = "bin/cache"
 const DEPS = "bin/deps"
 
 fun Spec(name: String) -> ^json.JsonValue {
@@ -46,6 +48,32 @@ fun Download(url: String, file: String, expected: String) {
 	Checksum(part, expected)
 	Rename(part, file, false)
 	RemoveTree(tmp)
+}
+
+// 原生工具只安装到 bin/deps。先校验下载包，复用时再校验实际调用的程序。
+fun NativeTool(name: String) -> String {
+	let spec = Spec(name)
+	let url = Field(spec, "windows_url")
+	let archiveSha = Field(spec, "windows_sha256")
+	let program = Field(spec, "executable")
+	let sum = Field(spec, "executable_sha256")
+	Require(ValidID(name) && IsHex(archiveSha, 64) && IsHex(sum, 64), "工具锁无效 " + name)
+	let cache = Field(spec, "cache_name")
+	let folder = DEPS + "/toolchains/" + name + "-" + Field(spec, "version") + (if name == "emscripten" { "-win" } else { "" })
+	let exe = folder + "/" + program
+	SafePath(exe)
+	let lock = BuildLock("install_" + name)
+	defer { ReleaseBuildLock(lock) }
+	if !fs.Exists(exe) {
+		let archive = DEPS + "/downloads/" + (if cache == "" { Base(url) } else { cache })
+		Download(url, archive, archiveSha)
+		let tmp = Temp(DEPS + "/toolchains")
+		Run("tar.exe", ["-xf", archive, "-C", tmp], "", "")
+		Checksum(tmp + "/" + program, sum)
+		Rename(tmp, folder, false)
+	}
+	Checksum(exe, sum)
+	exe
 }
 
 fun InstallEngine() {
@@ -152,4 +180,59 @@ fun PatchedCompiler(variant: String) -> String {
 	Write(stamp, fingerprint)
 	RemoveTree(tmp)
 	exe
+}
+
+@Extern("SetFileAttributesW", lib: "kernel32")
+unsafe fun SetAttributes(name: *U16, attr: U32) -> I32
+
+// 原始文件域名有时不可用。回退时只获取指定的 Git 对象，两条路径都核对同一 SHA-256。
+fun OriginalFont(source: String) {
+	let lock = BuildLock("noto_font")
+	defer { ReleaseBuildLock(lock) }
+	let spec = Spec("noto_sans_sc")
+	let expected = Field(spec,"sha256")
+	SafePath(source)
+	if fs.Exists(source) { Checksum(source,expected); return }
+	let tmp = Temp(Parent(source))
+	let file = tmp + "/font.ttf"
+	let url = Field(spec,"url")
+	let repo = Field(spec,"repository")
+	let blob = Field(spec,"blob")
+	Require(url.StartsWith("https://") && repo.StartsWith("https://") && IsHex(blob,40) && IsHex(expected,64),"Invalid font source")
+	let result = process.Run("curl.exe",["-fsSL","--connect-timeout","10","--max-time","60","--max-filesize","33554432","-o",file,url])
+	if result != 0 || !fs.Exists(file) || Digest(file) != expected {
+		Println("使用锁定的 Google Fonts 源对象")
+		Run("git",["init","-q",tmp+"/repo"],"","")
+		Run("git",["-C",tmp+"/repo","fetch","--no-tags","--no-write-fetch-head","--depth=1",repo,blob],"","")
+		Run("git",["-C",tmp+"/repo","cat-file","blob",blob],"",file)
+		// Git 将新对象设为只读，仅解除本次下载创建的临时对象的只读属性。
+		for object in Files(tmp+"/repo/.git/objects",[]) {
+			unsafe {
+				let ptr = process.Wide(Disk(object))
+				defer { ffi.Free(ptr as *ffi.CVoid) }
+				let attr = Attributes(ptr)
+				Require(attr != 0xFFFFFFFF as U32 && attr & 1024 == 0 && SetAttributes(ptr,attr & 0xfffffffe as U32) != 0,"Cannot clean font download")
+			}
+		}
+	}
+	Checksum(file,expected)
+	Rename(file,source,false)
+	RemoveTree(tmp)
+}
+
+fun BuildFont() {
+	let dest = "examples/tower/godot/fonts/meadow.ttf"
+	let tool = "bin/tools/tower_font.exe"
+	let source = DEPS + "/downloads/noto.ttf"
+	OriginalFont(source)
+	let custom = os.Env("LIN_GAME_HB_SUBSET")
+	let hb = if custom == "" { NativeTool("harfbuzz") } else { custom }
+	let tmp = Temp(CACHE)
+	Run(Compiler(), ["build", "examples/tower/tools/font.lin", "-o", tool], "", "")
+	Run(tool, ["text", tmp + "/text.txt"], "", "")
+	Run(hb, [source, "--text-file=" + tmp + "/text.txt", "--variations=wght=650", "--output-file=" + tmp + "/subset.ttf"], "", "")
+	Run(tool, ["rename", tmp + "/subset.ttf", tmp + "/meadow.ttf"], "", "")
+	Rename(tmp + "/meadow.ttf", dest, true)
+	RemoveTree(tmp)
+	Println(dest + " " + Digest(dest))
 }

@@ -6,7 +6,7 @@ Tower 使用微信开发者工具的「小游戏」模式。导入 [项目根目
 
 在 Windows x64 安装 Git、just、Node.js 24 和微信开发者工具。在仓库根目录运行以下命令。
 
-```powershell
+```text
 just setup
 just plugin
 just web-engine compact_2d
@@ -15,7 +15,7 @@ just wechat-targets tower
 ```
 
 - `just plugin` 获取并验证[微信导出插件](https://github.com/gmbytes/godot-lin-for-mini-game)。使用 Git 更新项目时同步子模块。
-- `just web-engine compact_2d` 检查带 LinHost 的 2D 引擎。首次从源码构建使用 WSL Ubuntu 24.04，已有匹配模板可以复用。详见[构建环境](validation.md)。
+- `just web-engine compact_2d` 检查带 LinHost 的 2D 引擎。首次由 Just 在 Windows 上编译引擎，已有匹配模板可以复用。详见[构建环境](validation.md)。
 - `just preview` 生成普通包并同步本机目录。它不连接微信预览服务。首次在开发者工具的「小游戏 → 导入」中选择上述目录，以后在同一工程点「编译」。
 - `just wechat-targets tower` 输出路径、项目名、Lin WASM 摘要前缀和 QA 包标记，校验游戏类型、受管文件、画布和 WebGL 适配。它无法查询微信账号的项目权限。
 
@@ -38,7 +38,7 @@ just wechat-targets tower
 
 如果新账号使用不同的小游戏或测试号，先在开发者工具中关闭旧项目，再运行下列命令。
 
-```powershell
+```text
 just device tower -p wechat --fresh
 just wechat-targets tower
 ```
@@ -51,7 +51,7 @@ just wechat-targets tower
 
 ## 手机验收
 
-```powershell
+```text
 just device tower -p wechat
 just wechat-targets tower --simulate
 ```
@@ -69,7 +69,11 @@ just wechat-targets tower --simulate
 
 在开发者工具切回模拟器后，若首次点击只让画布获得焦点，再点按钮。需要恢复普通版本时使用 `just preview tower -p wechat`。
 
-### Lin 0.12.0 普通预览验收
+### Lin 0.13.1 模拟验收
+
+在 Chrome 中运行 `just test tower -p wechat`，Tower 通过 106 项检查、18 个 WASM 场景、WebGL 首帧、10 项触控、尺寸变化及暂停恢复。独立工程的 `just test-sdk tower --wechat` 另测四次启动与备份恢复。开发者工具和手机需要分别验收。
+
+### Lin 0.12.0 普通预览历史记录
 
 2026-12-18 在 Android 微信普通预览中，用户确认可以进入战场，读档大于 0，点第一波可听到双音，切后台再返回后继续运行。旧版已确认完全重启后读档加 1。新版 Chrome 回放另测了主档损坏后的备份恢复。`just updates tower -p wechat` 在本机模拟资源下载与持久化，不会上传项目或替换已打开的预览工程。
 
@@ -84,7 +88,7 @@ just wechat-targets tower --simulate
 
 入口 `game.js` 先用 `WXWebAssembly` 加载主包中的 `lin.wasm`，再加载引擎分包 `engine/godot.wasm.br` 和场景资源 `engine/godot.zip`。Godot [LinHost 模块](../framework/platforms/web/lin_host/)通过 [WASM 宿主](../framework/platforms/web/lin_host.js) 驱动 Lin。场景绘制、输入和游戏规则使用 Lin。微信版通过 `wx.onHide` 和 `wx.onShow` 去重处理暂停和恢复。规则切换选择包内预置版本，外部更新仅限资源。
 
-```powershell
+```text
 just test tower -p wechat
 just bundle tower -p wechat
 just patch tower -p wechat --version 2 --resources-only

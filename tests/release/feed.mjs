@@ -1,10 +1,9 @@
-// Assemble an offline static CDN directory. Only authenticated runtime bytes enter it.
-// Serve the immutable subdirectory first, then replace current.json without caching it.
+// 独立验证实际发布目录，签名、组包和发布由 Lin 完成。
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {createPublicKey,verify} from 'node:crypto'
-import {root,inside,exists,json,files,sha,spec,temporary,write} from '../shared/host.mjs'
+import {inside,files,sha} from '../../tools/shared/host.mjs'
 import {verifySelection} from './selection.mjs'
 
 const hex = /^[0-9a-f]{64}$/
@@ -92,58 +91,4 @@ export function checkFeed(base,identity,pem,{now=Date.now(),fresh=true}={}) {
     assert(sha(payloads.get('manifest.json'))===pointer.release && Object.hasOwn(manifest.profiles,pointer.version),'Mismatched release')
     assert.deepEqual([...files(folder)].map(([n])=>n).sort(),[...payloads.keys()].sort(),'Unexpected release files')
     return {raw,pointer,payloads,size}
-}
-
-function checkInstalled(folder,payloads) {
-    assert.deepEqual([...files(folder)].map(([n])=>n).sort(),[...payloads.keys()].sort(),'Unexpected CDN files')
-    for(const [name,body] of payloads) assert(data(folder,name,body.length).equals(body),'Damaged immutable release: '+name)
-}
-
-export function stageFeed(base,cdn=root+'/bin/dist/updates') {
-    inside(root+'/bin',base)
-    inside(root+'/bin',cdn)
-    const identity=json(inside(base,base+'/identity.json'))
-    assert(identity.schema===2 && identity.lin===spec.lin.version && id.test(identity.game) && id.test(identity.channel) &&
-        target.test(identity.target) && hex.test(identity.build),'Invalid fixed identity')
-    assert.equal(identity.mode,/wasm32|ios|macos/.test(identity.target)?'preset':'lbc')
-    assert(identity.mode==='lbc' ? typeof identity.abi==='string' && hex.test(identity.abi) : identity.abi==='','Invalid ABI identifier')
-    const pem=data(base,'public.txt',4096)
-    const {raw,pointer,payloads,size}=checkFeed(base,identity,pem)
-    const relative=[identity.game,identity.target,identity.channel,identity.build].join('/')
-    const dir=inside(cdn,cdn+'/'+relative)
-    const dest=inside(dir,dir+'/updates/'+pointer.release)
-    const current=inside(dir,dir+'/current.json')
-    const tmp=temporary(root+'/bin/cache','release_')
-    const lock=root+'/bin/cache/'+sha(Buffer.from(path.resolve(dir).toLowerCase()))+'.lock'
-    let locked=false
-    try {
-        fs.writeFileSync(lock,String(process.pid),{flag:'wx'})
-        locked=true
-        if (exists(current)) {
-            const prev=json(current)
-            assert(verifySelection(identity,prev,pem),'The previous CDN pointer is damaged')
-            assert(prev.issued<pointer.issued || (prev.issued===pointer.issued && prev.signature===pointer.signature),'Replay refused')
-        }
-        if (!exists(dest)) {
-            const folder=tmp.dir+'/release'
-            for (const [name,body] of payloads) write(inside(folder,folder+'/'+name),body)
-            checkInstalled(folder,payloads)
-            fs.mkdirSync(path.dirname(dest),{recursive:true})
-            fs.renameSync(folder,dest)
-        }
-        checkInstalled(dest,payloads)
-        // Keep the previous current.json until all blobs have been re-read.
-        fs.writeFileSync(tmp.dir+'/current.json',raw,{flag:'wx'})
-        fs.renameSync(tmp.dir+'/current.json',current)
-        return {directory:dir,release:pointer.release,version:pointer.version,channel:identity.channel,
-            issued:pointer.issued,expires:pointer.expires,rollout:pointer.rollout,files:payloads.size,bytes:size}
-    } finally {
-        if (locked) fs.unlinkSync(lock)
-        tmp.close()
-    }
-}
-
-if (import.meta.main) {
-    const result=stageFeed(process.argv[2])
-    console.log('PASS offline CDN staging',JSON.stringify(result))
 }

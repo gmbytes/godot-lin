@@ -1,0 +1,163 @@
+//! 收集示例中的显示文本，保留原字体的授权信息，固定名称、时间和校验和。
+import std.fs
+import std.os
+import std.json
+import std.strings
+
+fun Check(ok: Bool) {
+	if !ok {
+		Println("字体数据或输入参数无效")
+		os.Exit(1)
+	}
+}
+
+fun Text(data: String, out: StringBuilder) {
+	var quoted = false
+	var escape = false
+	var start = 0
+	for i in 0..data.Len() {
+		let c = data.ByteAt(i)
+		if c == 10 { quoted = false }
+		if !escape && c == 34 {
+			if quoted { out.Append(data.Slice(start, i)) }
+			quoted = !quoted
+			start = i + 1
+		}
+		escape = quoted && !escape && c == 92
+	}
+}
+
+fun Collect(root: String, out: StringBuilder) {
+	for name in fs.ListEntries(root) {
+		if name.StartsWith(".") { continue }
+		let file = root + "/" + name
+		if fs.IsDirectory(file) { Collect(file, out) } else if name.EndsWith(".lin") { Text(fs.ReadText(file), out) } else if name.EndsWith(".json") {
+			match *json.JsonValue.Parse(fs.ReadText(file)) {
+				.Obj(entries) => {
+					for entry in entries {
+						match *entry.val {
+							.Str(s) => out.Append(s)
+							_ => Check(false)
+						}
+					}
+				}
+				_ => Check(false)
+			}
+		}
+	}
+}
+
+fun TowerText() -> String {
+	let text = StringBuilder.New()
+	text.Append("−×＋。！？【】「」·，…　")
+	for i in 32..127 { text.AppendByte(i as U8) }
+	for dir in ["fixed", "hot", "resources/localization"] { Collect("examples/tower/" + dir, text) }
+	text.Build()
+}
+
+fun Num(s: String, p: I64, n: I64) -> I64 {
+	Check(p + n <= s.Len())
+	var value = 0
+	for i in 0..n { value = (value << 8) + (s.ByteAt(p + i) as I64) }
+	value
+}
+
+fun BE(n: I64, width: I64) -> String {
+	let buf = StringBuilder.New()
+	for i in 0..width { buf.AppendByte((n >> (8 * (width - 1 - i))) as U8) }
+	buf.Build()
+}
+
+fun Label(key: I64) -> String {
+	match key {
+		1 => "Meadow"
+		16 => "Meadow"
+		2 => "Semibold"
+		17 => "Semibold"
+		3 => "Meadow Semibold"
+		4 => "Meadow Semibold"
+		6 => "Meadow-Semibold"
+		_ => ""
+	}
+}
+
+fun Names(data: String) -> String {
+	Check(Num(data, 0, 2) == 0)
+	let count = Num(data, 2, 2)
+	let start = Num(data, 4, 2)
+	Check(start >= 6 + 12 * count && start <= data.Len())
+	let table = StringBuilder.New()
+	let names = StringBuilder.New()
+	table.Append(data.Slice(0, 6))
+	var offset = 0
+	for i in 0..count {
+		let p = 6 + 12*i
+		let from = start + Num(data,p+10,2)
+		let end = from + Num(data,p+8,2)
+		Check(end <= data.Len())
+		let label = Label(Num(data,p+6,2))
+		var value = data.Slice(from,end)
+		if label != "" {
+			value = label
+			if Num(data,p,2) != 1 {
+				let wide = StringBuilder.New()
+				for j in 0..label.Len() { wide.AppendByte(0); wide.AppendByte(label.ByteAt(j)) }
+				value = wide.Build()
+			}
+		}
+		Check(offset < 65536 && value.Len() < 65536)
+		table.Append(data.Slice(p,p+8) + BE(value.Len(),2) + BE(offset,2))
+		names.Append(value)
+		offset += value.Len()
+	}
+	table.Build() + data.Slice(6+count*12,start) + names.Build()
+}
+
+fun Sum(data: String) -> I64 {
+	var sum = 0
+	var i = 0
+	for i < data.Len() {
+		sum = (sum + Num(data,i,4)) & 0xffffffff
+		i += 4
+	}
+	sum
+}
+
+fun Meadow(data: String) -> String {
+	Check(Num(data,0,4) == 65536)
+	let count = Num(data,4,2)
+	let header = StringBuilder.New()
+	let bodies = StringBuilder.New()
+	header.Append(data.Slice(0,12))
+	var pos = 12+16*count
+	var head = 0
+	for i in 0..count {
+		let p = 12 + 16*i
+		let tag = data.Slice(p,p+4)
+		let from = Num(data,p+8,4)
+		let length = Num(data,p+12,4)
+		Check(from+length <= data.Len() && tag != "fvar")
+		var body = data.Slice(from,from+length)
+		if tag == "name" { body = Names(body) }
+		if tag == "head" {
+			Check(body.Len() >= 36)
+			head = pos
+			body = body.Slice(0,8) + BE(0,4) + body.Slice(12,28) + body.Slice(20,28) + body.Slice(36,body.Len())
+		}
+		let padded = body + BE(0, (4 - body.Len() % 4) % 4)
+		header.Append(tag + BE(Sum(padded),4) + BE(pos,4) + BE(body.Len(),4))
+		bodies.Append(padded)
+		pos += padded.Len()
+	}
+	let raw = header.Build() + bodies.Build()
+	Check(head > 0 && raw.Contains("\0M\0e\0a\0d\0o\0w"))
+	let result = raw.Slice(0,head+8) + BE(0xb1b0afba-Sum(raw),4) + raw.Slice(head+12,raw.Len())
+	Check(Sum(result) == 0xb1b0afba)
+	result
+}
+
+pub fun Main() -> I64 {
+	let args = os.Args()
+	if args.Len() == 3 && args[1] == "text" { Check(fs.WriteText(args[2], TowerText())) } else if args.Len() == 4 && args[1] == "rename" { Check(fs.WriteText(args[3], Meadow(fs.ReadText(args[2])))) } else { return 1 }
+	0
+}

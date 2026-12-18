@@ -1,11 +1,10 @@
 // Sizes for the isolated probes only. Keep installers and raw app directories distinct.
 import fs from 'node:fs'
-import path from 'node:path'
 import assert from 'node:assert/strict'
 import {brotliCompressSync,gzipSync,constants} from 'node:zlib'
-import {root,engine,spec,exists,read,write,json,save,sha,digest,run,files,temporary,inside,slash} from '../../tools/shared/host.mjs'
+import {root,spec,exists,write,json,save,sha,digest,files,inside} from '../../tools/shared/host.mjs'
 import {readZip,writeZip} from '../../tools/shared/archive.mjs'
-import {platforms} from '../../tools/bundle/main.mjs'
+import {platforms} from '../platforms/targets.mjs'
 
 const out = 'bin/empty_sizes', game = 'bin/games/empty_probe'
 const mac = game+'/macos_aarch64'
@@ -20,52 +19,20 @@ function check() {
     inside(root+'/bin',out)
     assert(exists(marker) && !exists('games/empty_probe') && !exists('examples/empty_probe'),'Build the isolated probe first')
 }
-function macArchive(mode) {
-    const tpl = 'bin/deps/templates/macos.zip'
-    assert.equal(digest(tpl),'f96640cbbf5c126cd32f021459a08635e184aa04a7d98aabf10cbaec97946197')
-    const base = out+'/macos/'+mode
-    const tmp = temporary(base)
-    try {
-        const src = tmp.dir+'/project'
-        if (mode==='lin') {
-            fs.cpSync(mac+'/project',src,{recursive:true})
-            const addon = src+'/addons/godot_lin'
-            fs.appendFileSync(addon+'/game.gdextension','\nwindows.x86_64 = "res://addons/godot_lin/bin/game.dll"\n')
-            fs.copyFileSync(game+'/windows_x86_64/game.dll',addon+'/bin/game.dll')
-        } else {
-            write(src+'/project.godot',read(out+'/authored/empty_probe/godot/project.godot'))
-            write(src+'/main.tscn','[gd_scene format=3]\n\n[node name="Main" type="Node"]\n')
-        }
-        const preset = read('framework/platforms/desktop/export_presets.cfg').split('[preset.0.options]')[0]
-        write(src+'/export_presets.cfg',preset.replaceAll('@NAME@','macOS')+`[preset.0.options]
-custom_template/release="${slash(path.resolve(tpl))}"
-custom_template/debug="${slash(path.resolve(tpl))}"
-binary_format/architecture="arm64"
-application/bundle_identifier="org.godotengine.lin.emptyprobe"
-codesign/codesign=0
-notarization/notarization=0
-debug/export_console_wrapper=0
-`)
-        const dest = tmp.dir+'/empty_probe.zip'
-        for (const [name,args] of [['import',['--import']],['export',['--export-release','macOS',dest]]]) {
-            const log = run(engine,['--headless','--path',src,...args],{log:base+'/'+name+'.log'})
-            assert(!log.includes('ERROR:'),log.slice(-1300))
-        }
-        const zip = readZip(dest)
-        for (const item of zip.values()) item.read()
-        const pick = suffix=>[...zip].find(([name])=>name.endsWith(suffix))?.[1].read()
-        const exe = pick('/Contents/MacOS/empty_probe')
-        assert(exe.readUInt32LE(0)===0xfeedfacf && exe.readUInt32LE(4)===0x0100000c)
-        assert(![...zip.keys()].some(name=>name.endsWith('.dll')))
-        const library = pick('/libgame.dylib')
-        assert.equal(!!library,mode==='lin')
-        if (library) {
-            assert(library.equals(raw(mac+'/packages/fixed/libgame.dylib')))
-            assert(pick('.pck').includes(raw(mac+'/identity.json')))
-        }
-        fs.renameSync(dest,base+'/empty_probe.zip')
-        console.log('PASS macOS',mode)
-    } finally { tmp.close() }
+function checkMac(mode,dest) {
+    const zip = readZip(dest)
+    for (const item of zip.values()) item.read()
+    const pick = suffix=>[...zip].find(([name])=>name.endsWith(suffix))?.[1].read()
+    const exe = pick('/Contents/MacOS/empty_probe')
+    assert(exe.readUInt32LE(0)===0xfeedfacf && exe.readUInt32LE(4)===0x0100000c)
+    assert(![...zip.keys()].some(name=>name.endsWith('.dll')))
+    const library = pick('/libgame.dylib')
+    assert.equal(!!library,mode==='lin')
+    if (library) {
+        assert(library.equals(raw(mac+'/packages/fixed/libgame.dylib')))
+        assert(pick('.pck').includes(raw(mac+'/identity.json')))
+    }
+    console.log('PASS macOS',mode)
 }
 
 function dir(target,mode) {
@@ -134,8 +101,8 @@ function report() {
 }
 check()
 switch (process.argv[2]) {
-    case 'build-mac': for (const mode of kind) macArchive(mode); break
+    case 'check-mac': checkMac(process.argv[3],process.argv[4]); break
     case 'measure': measure(); break
     case 'report': report(); break
-    default: throw Error('Expected build-mac, measure or report')
+    default: throw Error('Expected check-mac, measure or report')
 }

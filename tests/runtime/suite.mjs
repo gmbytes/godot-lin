@@ -1,4 +1,4 @@
-import {statement} from "../../tools/release/selection.mjs"
+import {statement} from "../release/selection.mjs"
 // Each test runs GameRuntime in a real Godot process. HTTP fixtures bind only to loopback.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

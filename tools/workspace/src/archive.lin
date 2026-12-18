@@ -1,0 +1,172 @@
+//! ZIP32 目录和确定性元数据由 Lin 处理，压缩与解压交给系统 tar。
+import std.strings
+import std.fs
+import std.hash
+
+fun ReadLE(data: String, at: I64, width: I64) -> I64 {
+	Require(at >= 0 && at + width <= data.Len() && width > 0 && width <= 8, "文件字段越界")
+	var n = 0
+	for i in 0..width { n |= (data.ByteAt(at + i) as I64) << (8 * i) }
+	n
+}
+
+fun LE(n: I64, width: I64) -> String {
+	let data = StringBuilder.New()
+	for i in 0..width { data.AppendByte((n >> (8 * i)) as U8) }
+	data.Build()
+}
+
+struct ZipWriter {
+	data: StringBuilder
+	index: StringBuilder
+	count: I64 = 0
+	offset: I64 = 0
+}
+
+fun NewZip() -> ^ZipWriter {
+	box ZipWriter{data: StringBuilder.New(); index: StringBuilder.New()}
+}
+
+fun ZipAppend(zip: ^ZipWriter, name: String, body: String, size: I64, crc: I64, method: I64) {
+	Require(name.Len() < 65536 && size >= 0 && size < 0xffffffff && (method == 0 || method == 8), "无效 ZIP 条目 " + name)
+	let header = LE(20,2) + LE(0x800,2) + LE(method,2) + LE(0,2) + LE(33,2) + LE(crc,4) + LE(body.Len(),4) + LE(size,4) + LE(name.Len(),2) + LE(0,2)
+	let mode = if name.EndsWith(".x86_64") { 0x81ed } else { 0x81a4 }
+	zip.data.Append(LE(0x04034b50,4) + header + name)
+	zip.data.Append(body)
+	zip.index.Append(LE(0x02014b50,4) + LE(0x314,2) + header + LE(0,8) + LE(mode,2) + LE(zip.offset,4) + name)
+	zip.count += 1
+	zip.offset += 30 + name.Len() + body.Len()
+}
+
+fun ZipFinish(zip: ^ZipWriter, output: String) {
+	let index = zip.index.Build()
+	Require(zip.count > 0 && zip.count < 65535 && zip.offset + index.Len() < 0xffffffff, "ZIP32 容量超限")
+	zip.data.Append(index)
+	zip.data.Append(LE(0x06054b50,4) + LE(0,4) + LE(zip.count,2) + LE(zip.count,2) + LE(index.Len(),4) + LE(zip.offset,4) + LE(0,2))
+	Write(output, zip.data.Build())
+}
+
+// TPZ 分段下载只含本地文件头和压缩数据。验证名称与尺寸后补齐单文件 ZIP 目录。
+fun UnpackTemplate(entry: String, name: String, size: I64, dir: String) {
+	Require(entry.Len() >= 30 && ReadLE(entry,0,4) == 0x04034b50 && ReadLE(entry,6,2) & 9 == 0 && ReadLE(entry,8,2) == 8, "无效的模板 ZIP 文件头")
+	let length = ReadLE(entry,26,2)
+	let start = 30 + length + ReadLE(entry,28,2)
+	let bytes = ReadLE(entry,22,4)
+	Require(start + size <= entry.Len() && ReadLE(entry,18,4) == size && bytes > 0 && bytes <= 268435456, "模板条目长度不匹配")
+	Require(entry.Slice(30,30+length) == "templates/" + name, "模板名称不匹配")
+	let zip = NewZip()
+	ZipAppend(zip, "out", entry.Slice(start, start + size), bytes, ReadLE(entry,14,4), 8)
+	ZipFinish(zip, dir + "/template.zip")
+	Run("tar.exe", ["-xf", dir + "/template.zip", "-C", dir, "out"], "", "")
+}
+
+
+// 对外只接受普通文件。解压前消除输入包中的额外字段、原路径和权限。
+fun ArchiveName(name: String) -> Bool {
+	if name == "" || name.Contains("\\") || name.Contains(":") || name.Contains("\0") { return false }
+	for part in name.Split("/") {
+		if part == "" || part.EndsWith(".") || part.EndsWith(" ") { return false }
+		let word = part.Split(".")[0].ToLower()
+		if Has(["nul","aux","con","prn","conin$","conout$"],word) { return false }
+		if word.Len() == 4 && (word.StartsWith("com") || word.StartsWith("lpt")) && word.ByteAt(3).IsAsciiDigit() { return false }
+		for i in 0..part.Len() {
+			let c = part.ByteAt(i)
+			if c < 32 || c == b'?' || c == b'*' || c == b'<' || c == b'>' || c == b'|' || c == b'"' { return false }
+		}
+	}
+	true
+}
+
+struct ZipItem {
+	start: I64 = 0
+	length: I64 = 0
+	size: I64 = 0
+	crc: I64 = 0
+	method: I64 = 0
+}
+
+// 系统 tar 在本地打包时会写入 ./ 和目录。外部 SDK 包只允许明确的文件名。
+fun ZipDirectory(data: String, local: Bool) -> Map[String,ZipItem] {
+	let end = data.Len() - 22
+	Require(end >= 0 && ReadLE(data,end,4) == 0x06054b50 && ReadLE(data,end+4,4) == 0 && ReadLE(data,end+20,2) == 0,"无效 ZIP32 文件尾")
+	let count = ReadLE(data,end+10,2)
+	let base = ReadLE(data,end+16,4)
+	Require(count > 0 && count < 65535 && ReadLE(data,end+8,2) == count && base + ReadLE(data,end+12,4) == end,"无效 ZIP32 文件目录")
+	let entries: Map[String,ZipItem] = Map.New()
+	let seen: Set[String] = Set.New()
+	var off = base
+	var total = 0
+	for i in 0..count {
+		Require(off+46 <= end && ReadLE(data,off,4) == 0x02014b50,"ZIP 目录截断")
+		let flags = ReadLE(data,off+8,2)
+		let method = ReadLE(data,off+10,2)
+		let crc = ReadLE(data,off+16,4)
+		let length = ReadLE(data,off+20,4)
+		let size = ReadLE(data,off+24,4)
+		let n = ReadLE(data,off+28,2)
+		let mode = ReadLE(data,off+40,2) & 0xf000
+		let header = ReadLE(data,off+42,4)
+		Require(n > 0 && off+46+n <= end && header+30 <= base && ReadLE(data,header,4) == 0x04034b50,"ZIP 文件头损坏")
+		let raw = data.Slice(off+46,off+46+n)
+		off += 46 + n + ReadLE(data,off+30,2) + ReadLE(data,off+32,2)
+		Require((flags & 0xf7f1) == 0 && ReadLE(data,header+6,2) == flags && ReadLE(data,header+8,2) == method && (method == 8 || method == 0 && size == length),"ZIP 压缩格式不受支持 " + raw)
+		let start = header+30+n+ReadLE(data,header+28,2)
+		Require(start+length <= base && ReadLE(data,header+26,2) == n && data.Slice(header+30,header+30+n) == raw,"ZIP 目录与本地文件头不一致 " + raw)
+		if local && raw.EndsWith("/") && mode == 0x4000 { continue }
+		let name = if local && raw.StartsWith("./") { raw.Slice(2,raw.Len()) } else { raw }
+		Require((mode == 0 || mode == 0x8000) && ArchiveName(name) && !seen.Has(name.ToLower()),"非法或重复的 ZIP 路径 " + name)
+		total += size
+		Require(local || total <= 268435456,"SDK 解压超过 256 MiB")
+		seen.Add(name.ToLower())
+		entries.Set(name,ZipItem{start: start; length: length; size: size; crc: crc; method: method})
+	}
+	Require(off == end,"无效的 ZIP 目录长度")
+	entries
+}
+
+// Windows 上的 tar 受系统代码页影响。仅给它数字文件名，真实 UTF-8 路径由 Lin 处理。
+fun PackZip(dir: String, dest: String) -> I64 {
+	let tmp = Temp(Parent(dest))
+	let path = tmp + "/packed.zip"
+	let names = Files(dir,[])
+	names.Sort()
+	for i in 0..names.Len() { Copy(names[i],tmp+"/in/"+i.ToString()) }
+	Run("tar.exe",["-caf",path,"-C",tmp+"/in","."],"","")
+	let data = Read(path)
+	let entries = ZipDirectory(data,true)
+	let zip = NewZip()
+	Require(entries.Keys().Len() == names.Len(),"压缩文件数不匹配")
+	for i in 0..names.Len() {
+		let name = names[i].Slice(dir.Len()+1,names[i].Len())
+		Require(ArchiveName(name) && entries.Has(i.ToString()),"无效归档路径 " + name)
+		let item = entries.GetOr(i.ToString(),ZipItem{})
+		ZipAppend(zip,name,data.Slice(item.start,item.start+item.length),item.size,item.crc,item.method)
+	}
+	ZipFinish(zip,dest)
+	RemoveTree(tmp)
+	names.Len()
+}
+
+fun UnpackKit(archive: String, dir: String) {
+	let data = Read(archive)
+	let files = ZipDirectory(data,false)
+	let zip = NewZip()
+	let names = files.Keys()
+	for i in 0..names.Len() {
+		let item = files.GetOr(names[i],ZipItem{})
+		ZipAppend(zip,i.ToString(),data.Slice(item.start,item.start+item.length),item.size,item.crc,item.method)
+	}
+	let tmp = Temp(Parent(dir))
+	ZipFinish(zip,tmp+"/safe.zip")
+	Require(!fs.Exists(dir),"SDK 解压目录已存在")
+	Dir(tmp+"/out")
+	Run("tar.exe",["-xf",tmp+"/safe.zip","-C",tmp+"/out"],"","")
+	for i in 0..names.Len() {
+		let name = names[i]
+		let item = files.GetOr(name,ZipItem{})
+		let bytes = Read(tmp+"/out/"+i.ToString())
+		Require(bytes.Len() == item.size && hash.Crc32(bytes) as I64 == item.crc,"SDK 校验失败 " + name)
+		Write(dir+"/"+name,bytes)
+	}
+	RemoveTree(tmp)
+}

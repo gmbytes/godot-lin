@@ -61,10 +61,49 @@ fun EmptyTargets(cmd: String, target: String) {
 				Packaged(g)
 			} else if platform == "wechat" {
 				Write(g.root + "/page.html", WebPage(g))
-				Run("node", ["tools/exporters/wechat/exporter.mjs", "test", g.id, g.root, g.path], "", "")
+				Run("node", ["tests/platforms/wechat.mjs", "test", g.id, g.root, g.path], "", "")
 			} else if g.target == WEB {
 				Run("node", ["tests/platforms/web.mjs", "test", g.id, g.path, platform, "0"], "", "")
 			}
 		}
+	}
+}
+
+
+
+// 在 Windows 导出未签名的 macOS 空项目，用于测量归档大小。
+fun EmptyMac() {
+	let output = "bin/empty_sizes"
+	let game = "bin/games/" + EMPTY_ID
+	Require(fs.Exists(EMPTY_DIR+"/.lin_generated") && !fs.Exists(GamePath(EMPTY_ID)),"Build the isolated probe first")
+	let template = Quote(Absolute(ExportTemplate("macos.zip")))
+	for mode in ["bare","lin"] {
+		let base = output+"/macos/"+mode
+		let tmp = Temp(base)
+		let src = tmp+"/project"
+		if mode == "lin" {
+			Tree(game+"/macos_aarch64/project",src,[".godot"])
+			// 首次扫描前注册扩展，避免编辑器在扫描中延迟加载共享运行时。
+			Copy(game+"/macos_aarch64/project/.godot/extension_list.cfg",src+"/.godot/extension_list.cfg")
+			let addon = src+"/addons/godot_lin"
+			let extension = addon+"/game.gdextension"
+			Write(extension,Read(extension)+"\nwindows.x86_64 = \"res://addons/godot_lin/bin/game.dll\"\n")
+			Copy(game+"/windows_x86_64/game.dll",addon+"/bin/game.dll")
+		} else {
+			Copy(EMPTY_DIR+"/godot/project.godot",src+"/project.godot")
+			Write(src+"/main.tscn","[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node\"]\n")
+		}
+		let preset = Read(PLATFORMS+"/desktop/export_presets.cfg").Split("[preset.0.options]")[0].Replace("@NAME@","macOS")
+		let settings = ["[preset.0.options]","custom_template/release="+template,"custom_template/debug="+template,
+			"binary_format/architecture=\"arm64\"","application/bundle_identifier=\"org.godotengine.lin.emptyprobe\"",
+			"codesign/codesign=0","notarization/notarization=0","debug/export_console_wrapper=0"]
+		Write(src+"/export_presets.cfg",preset+String.Join(settings,"\n")+"\n")
+		let dest = tmp+"/empty_probe.zip"
+		ImportProject(src,base+"/import.log")
+		Run(Engine(),["--headless","--path",src,"--export-release","macOS",Absolute(dest)],"",base+"/export.log")
+		Require(!Read(base+"/export.log").Contains("ERROR:"),"See " + base+"/export.log")
+		Run("node",["tests/empty_sizes/measure.mjs","check-mac",mode,dest],"","")
+		Rename(dest,base+"/empty_probe.zip",true)
+		RemoveTree(tmp)
 	}
 }

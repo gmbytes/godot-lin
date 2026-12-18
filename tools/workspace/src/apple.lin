@@ -1,0 +1,91 @@
+//! Apple 只执行交叉链接与符号检查，不涉及签名或设备安装。
+import std.fs
+import std.os
+import std.strings
+import process
+
+fun Llvm(name: String) -> String {
+	let exe = name + ".exe"
+	let configured = EnvOr("LIN_GAME_LLVM","")
+	if configured != "" { return configured + "/" + exe }
+	let local = DEPS + "/toolchains/llvm_tools/llvm-tools-preview/lib/rustlib/x86_64-pc-windows-msvc/bin/" + exe
+	if fs.Exists(local) { return Absolute(local) }
+	let ndk = "C:/Programm/AndroidEnv/NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/" + exe
+	if fs.Exists(ndk) { return ndk }
+	exe
+}
+
+fun DarwinLinker() -> String {
+	let custom = EnvOr("LIN_GAME_LLD","")
+	if custom != "" { return custom }
+	let root = EnvOr("USERPROFILE","") + "/.rustup/toolchains"
+	for name in Entries(root) {
+		let local = root + "/" + name + "/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe"
+		if name.StartsWith("stable-") && fs.Exists(local) { return local }
+	}
+	"ld64.lld"
+}
+
+fun InspectSymbols(file: String, temp: String) -> String {
+	let log = temp + "/symbols.log"
+	Run(Llvm("llvm-nm"), ["-g",file], "", log)
+	Read(log)
+}
+
+fun AppleProbe(g: Game, compiler: String, work: String) {
+	let ios = g.platform == "ios"
+	let min = if ios { "14.0" } else { "11.0" }
+	let tmp = Temp(g.root)
+	let lib = tmp + "/libgame.a"
+	let raw = tmp + "/lin_raw.a"
+	let trial = tmp + "/link_probe.dylib"
+	let source = tmp + "/source"
+	Tree(work,source,[".lin"])
+	// 静态归档由宿主入口初始化，动态库保留原始入口与上游生命周期。
+	let entry = source + "/src/_host.lin"
+	let symbol = "@Export(\"lin_godot_init\")"
+	Require(Read(entry).Split(symbol).Len() == 2, "Expected one Godot entry")
+	Write(entry,Read(entry).Replace(symbol,"@Export(\"lin_game_entry\")"))
+	process.Set("LIN_GAME_APPLE_HOST","1")
+	Run(Absolute(compiler),["build","--no-cache","--target",g.target,"--static","-o",Absolute(raw)],source,"")
+	process.Set("LIN_GAME_APPLE_HOST","0")
+	let ar = Llvm("llvm-ar")
+	Run(ar,["x",Absolute(raw),"lin_mod.o"],tmp,"")
+	Run(ar,["--format=darwin","rcs",Absolute(lib),"lin_mod.o"],tmp,"")
+	let imports: List[String] = []
+	for line in InspectSymbols(lib,tmp).Split("\n") {
+		if line.Trim().StartsWith("U ") {
+			let name = line.Trim().Slice(2,line.Trim().Len()).Trim()
+			Require(!name.Contains("lin_") && !name.Contains("hot_") && !name.Contains("__arm64_") && !name.Contains("__aarch64_"),"Unresolved Apple import " + name)
+			imports.Push(Quote(name))
+		}
+	}
+	imports.Sort()
+	Require(Has(imports,Quote("_pthread_key_create")),"Missing TLS initialization")
+	let linker = DarwinLinker()
+	let args: List[String] = []
+	if linker != "ld64.lld" { args.Push("-flavor"); args.Push("darwin") }
+	for item in ["-dylib","-arch","arm64","-platform_version",g.platform,min,min,"-dead_strip","-fatal_warnings","-undefined","dynamic_lookup","-u","_lin_godot_init",lib,"-o",trial] {
+		args.Push(item)
+	}
+	Run(linker,args,"","")
+	let symbols = InspectSymbols(trial,tmp)
+	for name in ["_lin_godot_init","_lin_game_entry"] { Require(symbols.Contains(" T " + name),"Missing " + name) }
+	let log = tmp + "/headers.log"
+	Run(Llvm("llvm-objdump"),["--macho","--private-headers",trial],"",log)
+	let header = Read(log)
+	Require(header.Contains("ARM64") && header.ToLower().Contains("platform " + g.platform),"Incorrect Mach-O platform")
+	let file = if ios { lib } else { tmp + "/libgame.dylib" }
+	if !ios {
+		Run(Absolute(Compiler()),["build","--no-cache","--target",g.target,"--shared","-o",Absolute(file)],work,"")
+		let data = Read(file)
+		Require(data.Contains("__mod_init_func") && data.Contains("__mod_term_func"), "Missing Mach-O initialization or termination")
+	}
+	Require(InspectSymbols(file,tmp).Contains(" T _lin_godot_init"),"Missing GDExtension entry")
+	Copy(file,Binary(g))
+	Write(g.root + "/link_report.json","{\"game\":" + Quote(g.id) + ",\"target\":" + Quote(g.target) + ",\"lin\":" + Quote(Version()) +
+		",\"mode\":\"preset\",\"platform_minimum\":" + Quote(min) + ",\"imports\":[" + String.Join(imports,",") +
+		"],\"entry\":\"lin_godot_init\",\"sha256\":" + Quote(Digest(file)) + ",\"device_tested\":false,\"xcode_exported\":false}\n")
+	RemoveTree(tmp)
+	Println("PASS " + g.target + " Mach-O entry and static link")
+}

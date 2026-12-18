@@ -1,11 +1,11 @@
-// Verify the output of the native Lin exporter and run the optional browser test.
+// 在已导出的固定包上独立验证文件、字节数、WASM 加载和浏览器触控。
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {brotliDecompressSync} from 'node:zlib'
-import {json,save,write,read,exists,run,digest,inside,root} from '../../shared/host.mjs'
-import {readZip} from '../../shared/archive.mjs'
-import {fingerprints,verified,verifyGlue,sync,pluginVersion} from './preview.mjs'
+import {json,save,write,read,exists,run,digest,inside,root} from '../../tools/shared/host.mjs'
+import {readZip} from '../../tools/shared/archive.mjs'
+import {fingerprints,verified} from './wechat_check.mjs'
 
 const [action,id,folder,src] = process.argv.slice(2)
 const fixed = folder+'/packages/fixed'
@@ -21,7 +21,7 @@ function check(dest) {
     loader(dest)
     assert.equal(read(dest+'/game.js').split('startLinGame').length,2)
     for (const name of ['project.config.json','game.json']) assert(exists(dest+'/'+name))
-    verifyGlue(dest)
+    verified(id,folder)
     assert.equal(digest(dest+'/engine/godot.wasm.br'),digest(folder+'/mini_input/godot.wasm.br'))
     assert(assets.has('addons/godot_lin/identity.json'))
     for (const name of assets.keys()) assert(!/godot_mini_game\/|\.(gd|gdc|gde|gdextension|lbc|dll|so|pem|wasm|br)$/.test(name), name)
@@ -30,7 +30,7 @@ function check(dest) {
         const key = /^(engine|subpacks)\//.exec(file)?.[1] || 'main'
         bytes[key] = (bytes[key] || 0) + fs.statSync(dest+'/'+file).size
     }
-    save(folder+'/wechat_report.json',{plugin:pluginVersion,bytes,files,device_tested:false})
+    assert.deepEqual(json(folder+'/wechat_report.json').bytes,bytes)
     console.log(dest,bytes)
 }
 async function test(mode='test') {
@@ -55,7 +55,7 @@ async function test(mode='test') {
             async instantiate(path,imports) { return WebAssembly.instantiate(await (await fetch(path)).arrayBuffer(),imports) }
         },GameGlobal,test);\n`)
     write(dir+'/index.html',page)
-    const {browser,captureChrome} = await import('../../../tests/platforms/web.mjs')
+    const {browser,captureChrome} = await import('./web.mjs')
     if (!simulate && !updates) await browser(id,src,folder,dir,false)
     const sequence = src+'/tests/wasm.json'
     if (!simulate && !updates && exists(sequence)) {
@@ -75,12 +75,15 @@ async function test(mode='test') {
         write(dir+'/'+name,fs.readFileSync(fixed+'/'+name))
     const touch = src+'/tests/touch.json'
     if (updates) fs.copyFileSync('tests/platforms/wechat_updates.js',dir+'/wechat_updates.js')
-    const recipe = updates ? {updates:(await import('../../../tests/platforms/web_updates.mjs')).updateFixture(folder,dir)} : simulate ? {device:json(src+'/tests/device.json')} : exists(touch) ? json(touch) : {steps:[],expect:[]}
+    const recipe = updates ? {updates:(await import('./web_updates.mjs')).updateFixture(folder,dir)} : simulate ? {device:json(src+'/tests/device.json')} : exists(touch) ? json(touch) : {steps:[],expect:[]}
     if (simulate) fs.copyFileSync('tests/platforms/wechat_device.js',dir+'/wechat_device.js')
     save(dir+'/touch.json',recipe)
     fs.copyFileSync('tests/platforms/touch.mjs',dir+'/touch.js')
     fs.copyFileSync('tests/platforms/wechat_game.js',dir+'/wechat_game.js')
+    const started=performance.now()
     const messages = await captureChrome(folder,dir,{
+        // 验收要完整冷启动四次，更新测试三次。多次加载使用 Web 更新测试相同的总时限。
+        timeoutMs:simulate || updates ? 135000 : undefined,
         transform:html=>html.split('<script')[0]+'<script type="module" src="wechat_game.js"></script></body></html>',
         finished:updates ? /WX_UPDATES_DONE|MINI_START_FAILED/ : simulate ? /WX_QA_DONE|MINI_START_FAILED/ : /WX_GAME_DONE|MINI_START_FAILED/
     })
@@ -101,7 +104,7 @@ async function test(mode='test') {
         assert.equal(count('WX_QA_TOUCH_AUDIO_SAVE_RESUME '),2,result)
         assert.equal(count('WX_QA_RESTORE '),4,result)
         assert.equal(count('WX_QA_DONE'),1,result)
-        console.log('PASS WeChat QA simulation: 4 boots, 2 touch cycles, PCM, pause, resume, save, backup recovery')
+        console.log('PASS WeChat QA simulation: 4 boots, 2 touch cycles, PCM, pause, resume, save, backup recovery',Math.round(performance.now()-started)+' ms')
         console.log('Chrome simulation only. Confirm audible playback and account access on a phone.')
         return
     }
@@ -123,14 +126,8 @@ async function test(mode='test') {
 }
 inside(root+'/bin/games',folder)
 switch (action) {
-    case 'export': check(fixed); break
+    case 'check': check(fixed); break
     case 'test': case 'simulate': case 'updates': await test(action); break
-    case 'preview': case 'fresh': {
-        const project = sync(id,folder,{fresh:action==='fresh'})
-        verifyGlue(project)
-        console.log('微信开发者工具 → 小游戏 → 导入',project)
-        break
-    }
     case 'probe': loader(folder+'/probe'); break
     default: throw Error(action)
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {digest,inside,json,read,write} from '../../tools/shared/host.mjs'
-import {checkFeed} from '../../tools/release/feed.mjs'
+import {checkFeed} from '../release/feed.mjs'
 import {captureChrome} from './web.mjs'
 
 // Only a signed local fixture and its payloads are served on the loopback host.

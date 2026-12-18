@@ -2,3 +2,6 @@
 name = "workspace"
 version = "0.1.0"
 entry = "src"
+
+[dependencies]
+process = { path = "../shared/process" }

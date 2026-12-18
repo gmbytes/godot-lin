@@ -3,9 +3,8 @@ import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import {spawnSync} from 'node:child_process'
-import {readZip} from '../../tools/shared/archive.mjs'
-import {kit,standalone} from '../../tools/sdk/export.mjs'
-import {root,temporary,write,inside,spec,digest,files,json,read,sha} from '../../tools/shared/host.mjs'
+import {readZip,writeZip} from '../../tools/shared/archive.mjs'
+import {root,temporary,write,inside,spec,digest,files,json,read,sha,save} from '../../tools/shared/host.mjs'
 import {paths,generated} from '../../tools/editor/preview.mjs'
 
 const [id,...opts]=(process.env.LIN_ARGS||'').trim().split(/\s+/)
@@ -25,17 +24,29 @@ const run=(args,match)=>{
     console.log((match?'REJECT ':'PASS ')+args.join(' '))
     return log
 }
+// 独立构造框架变更样本，校验升级程序实际遵循锁文件中的摘要。
+function kit(vendor,version,mutate) {
+    const old=vendor+'/framework-0.0.1'
+    const items=[...readZip(old+'.zip')].map(([name,entry])=>[name,entry.read()])
+    mutate(items)
+    const base=vendor+'/framework-'+version
+    writeZip(base+'.zip',items)
+    const sum=prefix=>sha(items.filter(([name])=>name.startsWith(prefix+'/')).sort(([a],[b])=>a<b?-1:a>b?1:0)
+        .map(([name,bytes])=>name+'\0'+sha(bytes)).join('\n'))
+    const lock=json(old+'.json')
+    lock.components.framework=sum('framework')
+    save(base+'.json',{...lock,version,files:items.length,sha256:digest(base+'.zip')})
+}
 const hashGame=base=>new Map([...files(base,generated)].map(([file,name])=>[file,digest(name)]))
 const before=hashGame(game)
 try {
-    const {lock,archive}=kit(tmp.dir,'0.0.1')
-    const bundle=standalone(id,tmp.dir,lock,archive)
+    const bundle=process.argv[2]
     for(const [name,entry] of readZip(bundle)) {
         assert(!/^(bin|keys|data|examples|framework|tools|plugins)\//.test(name))
         write(inside(dir,dir+'/'+name),entry.read())
     }
     fs.mkdirSync(dir+'/bin/deps/downloads',{recursive:true})
-    for(const tool of [spec.lin,spec.godot]) {
+    for(const tool of [spec.lin,spec.godot,spec.wabt,spec.brotli]) {
         const file='/bin/deps/downloads/'+path.basename(tool.windows_url)
         if(fs.existsSync(root+file)) fs.copyFileSync(root+file,dir+file)
     }
@@ -71,6 +82,7 @@ try {
         run(['device','-p','wechat'])
         const sim=run(['wechat-targets','--simulate'])
         assert.match(sim,/PASS WeChat QA simulation: 4 boots/)
+        console.log(sim.split(/\r?\n/).find(line=>line.includes('PASS WeChat QA simulation: 4 boots')))
         console.log('PASS isolated WeChat QA simulation and backup recovery')
     }
     // Upgrade a real shared page along with a service. The game-owned theme and

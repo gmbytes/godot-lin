@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import {generateKeyPairSync,sign} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
 import {files,json,read,root,save,sha,spec,temporary,write} from '../tools/shared/host.mjs'
-import {selection,verifySelection} from '../tools/release/selection.mjs'
-import {checkFeed,checkManifest,stageFeed} from '../tools/release/feed.mjs'
+import {selection,verifySelection} from './release/selection.mjs'
+import {checkFeed,checkManifest} from './release/feed.mjs'
 
 // Disposable keys only. No production or local game credentials are needed.
 const pair=generateKeyPairSync('rsa',{modulusLength:2048})
@@ -19,10 +21,14 @@ const file='resources/config/base.json'
 const asset=Buffer.from('{"power":6}')
 const defaults={LIN_RELEASE_COHORT:'pilot',LIN_RELEASE_ROLLOUT:'1500'}
 
-function feed(t,mutate=()=>{}) {
+function feed(t,mutate=()=>{},folder='checkout') {
     const tmp=temporary('bin/cache','feed_')
     t.after(()=>tmp.close())
-    const base=tmp.dir+'/checkout/project', cdn=tmp.dir+'/cdn'
+    const checkout=tmp.dir+'/'+folder
+    const base=checkout+'/bin/games/demo/channels/qa/web_wasm32'
+    const directory=checkout+'/bin/dist/updates/demo/wasm32-none/qa/'+identity.build
+    save(checkout+'/plugins/third-party/dependencies.json',spec)
+    save(checkout+'/games/demo/game.json',{title:'Test',android_id:'org.demo',profiles:[{version:0,data:'base'}]})
     const entry={file:'config/base.json',sha256:sha(asset),size:asset.length}
     const profile={data:'config/base',patch:0,modules:[]}
     const catalog={...identity,assets:{'config/base':entry},profiles:{0:profile,1:profile},patches:{}}
@@ -40,7 +46,15 @@ function feed(t,mutate=()=>{}) {
     write(dir+'/manifest.sig',proof(raw))
     write(dir+'/'+file,asset)
     const initial=choose()
-    return {base,cdn,dir,initial,choose,tmp:tmp.dir,stage:()=>stageFeed(base,cdn)}
+    function stage() {
+        const env={...process.env,LIN_ROOT:checkout,LIN_RELEASE_CHANNEL:'qa',LIN_ARGS:'demo -p web'}
+        const result=spawnSync(root+'/bin/tools/workspace.exe',['stage-update'],{cwd:checkout,env,windowsHide:true,encoding:'utf8'})
+        if(result.error) throw result.error
+        if(result.status) throw Error(result.stdout+result.stderr)
+        const pointer=json(directory+'/current.json')
+        return {...pointer,directory,channel:'qa',files:[...files(directory+'/updates/'+pointer.release)].length}
+    }
+    return {base,dir,initial,choose,tmp:tmp.dir,stage}
 }
 
 test('signed feed stages only immutable bytes and publishes a fresh rollback',t=>{
@@ -60,6 +74,20 @@ test('signed feed stages only immutable bytes and publishes a fresh rollback',t=
     assert.equal(stage().version,0)
     assert.deepEqual(json(current),rollback)
     assert.equal(fs.statSync(dest+'/'+file,{bigint:true}).ino,inode)
+    save(base+'/feed/current.json',initial)
+    assert.throws(stage,/Replay refused/)
+    assert.deepEqual(json(current),rollback)
+})
+
+test('offline staging reuses an immutable release under a long Windows checkout path',t=>{
+    // 让版本目录和 current.json 都超过传统的 MAX_PATH，重复落盘时仍要识别原有文件。
+    const {stage,base,initial,choose}=feed(t,undefined,'project_'+'nested_'.repeat(17))
+    const first=stage()
+    const current=first.directory+'/current.json'
+    assert(path.resolve(current).length>260)
+    assert.deepEqual(stage(),first)
+    const rollback=choose(0,initial.issued)
+    assert.equal(stage().version,0)
     save(base+'/feed/current.json',initial)
     assert.throws(stage,/Replay refused/)
     assert.deepEqual(json(current),rollback)
@@ -93,8 +121,8 @@ test('a corrupt cache, tampered download or extra file cannot advance current.js
 
 test('a signed catalog must still respect dependency, ABI, size and preset limits',t=>{
     for (const [mutate,error] of [
-        [entry=>entry.dependencies=['config/base'],/Cyclic dependency/],
-        [entry=>entry.dependencies=['config/none'],/Unknown dependency/],
+        [entry=>entry.dependencies=['config/base'],/Cyclic (asset )?dependency/],
+        [entry=>entry.dependencies=['config/none'],/Unknown (asset )?dependency/],
         [entry=>entry.dependencies=['config/base','config/base'],/Invalid dependencies/],
         [entry=>entry.file='../config/base.json',/Invalid asset path/],
         [entry=>entry.size=67108865,/download budget/]
@@ -127,12 +155,18 @@ test('rollout, channel, issue time, expiry and version are authenticated',t=>{
 test('channel CLI accepts an external fixture key and refuses one in the project',t=>{
     const {tmp,base,dir,stage}=feed(t)
     const checkout=tmp+'/checkout'
-    const outside=tmp+'/fixture/signing.pem'
+    const temp=fs.mkdtempSync(path.join(os.tmpdir(),'lin-test-sign-'))
+    t.after(()=>fs.rmSync(temp,{force:true,recursive:true}))
+    const outside=path.join(temp,'signing.pem')
     const secret=pair.privateKey.export({type:'pkcs8',format:'pem'})
     const invoke=(action,key)=>{
         const env={...process.env,...defaults,LIN_SIGNING_KEY:key,LIN_RELEASE_TTL:'3600',LIN_RELEASE_ISSUED_MS:'0'}
-        return spawnSync(process.execPath,[root+'/tools/release/crypto.mjs',action,base,dir,'keys','1'],
-            {cwd:checkout,env,windowsHide:true,encoding:'utf8'})
+        env.LIN_TEST_RELEASE=path.relative(root,tmp).replaceAll('\\','/')
+        env.LIN_TEST_ACTION=action
+        const r=spawnSync(env.LIN,['test','tools/workspace','-f','TestReleaseFixture','--no-cache'],
+            {env,windowsHide:true,encoding:'utf8'})
+        if (r.error) throw r.error
+        return {status:r.status,stderr:r.stdout+r.stderr}
     }
     write(checkout+'/internal.pem',secret)
     write(outside,secret)
@@ -143,8 +177,14 @@ test('channel CLI accepts an external fixture key and refuses one in the project
         const result=invoke(action,outside)
         assert.equal(result.status,0,result.stderr)
     }
+    // 老版 Godot 的 PKCS#1 私钥必须与同一把 PKCS#8 私钥产生相同的签名。
+    const signed=fs.readFileSync(dir+'/manifest.sig')
+    write(outside,pair.privateKey.export({type:'pkcs1',format:'pem'}))
+    const legacy=invoke('release',outside)
+    assert.equal(legacy.status,0,legacy.stderr)
+    assert.deepEqual(fs.readFileSync(dir+'/manifest.sig'),signed)
     assert.equal(read(base+'/public.txt'),pem)
-    // crypto.mjs writes into the transaction folder. A successful publish moves
+    // SignCatalog writes into the transaction folder. A successful publish moves
     // its pointer one level up, just as the Lin release command does.
     write(base+'/feed/current.json',read(base+'/feed/updates/current.json'))
     assert.equal(stage().rollout,1500)

@@ -1,0 +1,150 @@
+//! 只从列出的公共目录收集源码。独立游戏由 standalone 单独指定。
+import std.fs
+import std.strings
+
+fun HasSuffix(name: String, suffixes: List[String]) -> Bool {
+	for suffix in suffixes { if name.EndsWith(suffix) { return true } }
+	false
+}
+
+// Godot 的加密库内含 PEM 标头和结尾常量。只在标头后出现密钥正文时拒绝打包。
+fun ContainsPrivateKey(data: String) -> Bool {
+	if !data.Contains("PRIVATE KEY-----") { return false }
+	let prefix = "-----BEGIN "
+	var cursor = 0
+	for cursor < data.Len() {
+		let at = data.Slice(cursor,data.Len()).IndexOf(prefix)
+		if at < 0 { break }
+		cursor += at + prefix.Len()
+		let limit = if data.Len()-cursor < 96 { data.Len() } else { cursor+96 }
+		let header = data.Slice(cursor,limit)
+		let line = header.IndexOf("\n")
+		if line < 0 { continue }
+		let kind = header.Slice(0,line).Trim()
+		if !kind.EndsWith("PRIVATE KEY-----") { continue }
+		var pos = cursor+line+1
+		var length = 0
+		for pos < data.Len() {
+			let c = data.ByteAt(pos)
+			if c.IsAsciiAlnum() || c == b'/' || c == b'+' || c == b'=' {
+				length += 1
+				if length >= 48 { return true }
+			} else if c != 10 && c != 13 && c != 32 && c != 9 { break }
+			pos += 1
+		}
+		if length > 0 && data.Slice(pos,data.Len()).StartsWith("-----END "+kind) { return true }
+		// 旧式加密 PEM 会在 Base64 之前写入独立的加密头。
+		if header.Slice(line+1,header.Len()).StartsWith("Proc-Type: 4,ENCRYPTED") { return true }
+	}
+	false
+}
+
+fun PublicFile(name: String, file: String, data: String) -> Bool {
+	let key = name.ToLower()
+	if !ArchiveName(name) || key.StartsWith("keys/") || key.StartsWith("bin/") || file.ToLower().StartsWith("keys/") { return false }
+	if HasSuffix(key,[".pem",".pfx",".p12",".key",".keystore",".jks",".env",".linmeta",".idsig"]) || Base(key) == "export_credentials.cfg" { return false }
+	if Base(key) == "project.private.config.json" {
+		return name == "project.private.config.json" && file.Contains("wechat_wasm32/") && data.Trim() == "{}"
+	}
+	!ContainsPrivateKey(data)
+}
+
+fun PublicCopy(name: String, file: String, dest: String) {
+	SafePath(file)
+	let data = Read(file)
+	Require(PublicFile(name,file,data),"不能打包私钥或私有文件 " + name)
+	Write(dest+"/"+name,data)
+}
+
+fun IgnoreSource(name: String) -> Bool {
+	let path = name.ToLower()
+	let leaf = Base(path)
+	if HasSuffix(path,[".gd",".gdc",".gde",".gd.uid",".gdc.uid",".gde.uid"]) { return true }
+	if leaf == ".env" || leaf.StartsWith(".env.") || Has(["export_credentials.cfg","project.private.config.json"],leaf) { return true }
+	if path.StartsWith("plugins/third-party/") && HasSuffix(path,[".zip",".7z",".tar",".gz",".exe",".msi",".apk",".log"]) { return true }
+	if (path.StartsWith("framework/platforms/native/lin_") || path.StartsWith("framework/platforms/apple/lin_")) && path.EndsWith(".patch") {
+		return !leaf.StartsWith("lin_" + Version().Replace(".","_") + "_")
+	}
+	false
+}
+
+fun SourceSkip() -> List[String] {
+	[".git",".lin",".godot",".vscode",".idea","bin","keys"]
+}
+
+fun BundleSources(sdk: Bool) -> List[String] {
+	let names = ["justfile","godot_lin.code-workspace"]
+	if !sdk {
+		for file in [".gitignore",".gitattributes",".gitmodules","LICENSE","README.md","AGENTS.md"] { names.Push(file) }
+	}
+	let skip = SourceSkip()
+	for file in EditorSkip(STARTER+"/godot") { if file.Contains("/") { skip.Push(file) } }
+	if !sdk && fs.Exists("examples") {
+		for id in Entries("examples") {
+			for file in EditorSkip("examples/"+id+"/godot") { if file.Contains("/") { skip.Push(file) } }
+		}
+	}
+	for dir in ["docs","examples","framework","tools","tests","plugins/third-party"] {
+		if dir == "examples" && (sdk || !fs.Exists(dir)) { continue }
+		for file in Files(dir,skip) {
+			if !IgnoreSource(file) { names.Push(file) }
+		}
+	}
+	// 源码包自带插件，所有命令都走主仓库 Just 入口。
+	for leaf in [".gitignore",".gitattributes","LICENSE","README.md","lin.toml"] { names.Push(BINDING+"/"+leaf) }
+	for sub in ["src","web","tools/bindgen","tests"] {
+		for file in Files(BINDING+"/"+sub,skip) {
+			let key = file.Slice(BINDING.Len()+1,file.Len())
+			if Has(["tests/project/main.tscn","tests/project/project.godot","tests/project/probe.gdextension"],key) { continue }
+			if key == "src/schema.json" || HasSuffix(key,[".lin",".toml",".mjs",".js",".gdextension",".godot",".tscn",".tres"]) { names.Push(file) }
+		}
+	}
+	if fs.Exists(PLUGIN+"/lin.toml") {
+		for leaf in [".gitignore",".gitattributes","LICENSE","README.md","lin.toml","main.lin","export_test.lin"] { names.Push(PLUGIN+"/"+leaf) }
+		for file in Files(PLUGIN+"/runtime",skip) { names.Push(file) }
+	}
+	names
+}
+
+fun StageSources(dir: String, sdk: Bool) {
+	for file in BundleSources(sdk) {
+		let name = if sdk && file == "justfile" { "sdk.just" } else { file }
+		if sdk && file.EndsWith(".md") {
+			let text = Read(file)
+			Require(PublicFile(name,file,text),"Invalid SDK document " + name)
+			// 独立工程没有 examples，示例链接指向主仓库。
+			var doc = text
+			for prefix in ["../","../../","../../../"] {
+				doc = doc.Replace("]("+prefix+"examples/","](https://github.com/gmbytes/godot-lin/blob/main/examples/")
+			}
+			Write(dir+"/"+name,doc)
+		} else {
+			PublicCopy(name,file,dir)
+		}
+	}
+	if sdk { PublicCopy("framework/license.txt","LICENSE",dir) }
+}
+
+fun Bundle(id: String, platform: String, output: String) {
+	let tmp = Temp(output)
+	let dir = tmp + "/stage"
+	var leaf = "lin_game_" + Version().Replace(".","_") + ".zip"
+	if id == "" {
+		StageSources(dir,false)
+	} else {
+		let g = Project(id,platform)
+		leaf = Base(DistPath(id,platform)) + ".zip"
+		// 微信的 dist 可能包含本机 AppID，始终从已校验的固定包归档。
+		let source = if platform == "wechat" { g.packages + "/fixed" } else { DistPath(id,platform) }
+		if platform == "wechat" { _ = VerifyWechat(g.id,g.root); VerifyWechatGlue(source) }
+		let identity = Json(g.root+"/identity.json")
+		Require(Field(identity,"game") == id && Field(identity,"lin") == Version() && Field(identity,"build") == Digest(source+"/"+Base(Binary(g))),"Stale package " + source)
+		for file in Files(source,[]) { PublicCopy(file.Slice(source.Len()+1,file.Len()),file,dir) }
+	}
+	let count = PackZip(dir,tmp+"/"+leaf)
+	Write(tmp+"/sum",Digest(tmp+"/"+leaf)+"  "+leaf+"\n")
+	Rename(tmp+"/"+leaf,output+"/"+leaf,true)
+	Rename(tmp+"/sum",output+"/"+leaf+".sha256",true)
+	RemoveTree(tmp)
+	Println(output+"/"+leaf+" "+count.ToString()+" files")
+}

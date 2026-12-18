@@ -10,25 +10,6 @@ const FIXED = "framework/fixed"
 const PLATFORMS = "framework/platforms"
 const BINDING = "plugins/godot-lin-binding"
 
-fun ValidID(id: String) -> Bool {
-	if id.Len() == 0 || id.Len() > 48 || id.Contains("__") || id.EndsWith("_") {
-		return false
-	}
-	if Has(["nul", "aux", "prn", "con"], id) { return false }
-	if id.Len() == 4 && (id.StartsWith("com") || id.StartsWith("lpt")) && id.ByteAt(3).IsAsciiDigit() {
-		return false
-	}
-	var i = 0
-	for i < id.Len() {
-		let c = id.ByteAt(i)
-		if !(c >= b'a' && c <= b'z') && (i == 0 || !(c == b'_' || c.IsAsciiDigit())) {
-			return false
-		}
-		i += 1
-	}
-	true
-}
-
 fun ValidOrigin(origin: String) -> Bool {
 	if !origin.StartsWith("https://") || origin.Len() < 9 || origin.Len() > 1200 || origin.Contains("..") { return false }
 	let host = origin.Slice(8,origin.Len()).Split("/")[0]

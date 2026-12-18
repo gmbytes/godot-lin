@@ -1,0 +1,47 @@
+//! 发布时再次校验整套数据表，阻止仅资源更新引入悬空引用。
+import std.json
+
+fun TableKey(item: ^json.JsonValue) -> String {
+	match *item {
+		.Str(s) => if s == "" { "" } else { "s:" + s }
+		.Int(n) => if n < -9007199254740991 || n > 9007199254740991 { "" } else { "i:" + n.ToString() }
+		_ => ""
+	}
+}
+
+fun CheckTables(document: ^json.JsonValue, file: String) {
+	if !KeyExists(document, "table_version") { return }
+	let version = Number(document, "table_version")
+	let tables = Members(document.Get("tables"))
+	Require(version >= 1 && version <= 2147483647 && tables.Len() >= 1 && tables.Len() <= 32, "Invalid table_version or tables in " + file)
+	let indices: Map[String, Set[String]] = Map.New()
+	var total = 0
+	for table in tables {
+		let key = Field(table.val, "key")
+		let rows = table.val.Get("rows")
+		Require(AssetName(table.key) && table.key.Len() <= 96 && AssetName(key) && key.Len() <= 96 && JsonArray(rows) && !indices.Has(table.key), "Invalid table " + table.key)
+		let ids: Set[String] = Set.New()
+		indices.Set(table.key, ids)
+		for row in Items(rows) {
+			total += 1
+			Require(total <= 10000, "Expected at most 10000 rows")
+			let value = TableKey(row.Get(key))
+			Require(value != "" && !ids.Has(value), "Invalid or duplicate primary key " + table.key + "." + key)
+			ids.Add(value)
+		}
+	}
+	for table in tables {
+		if !KeyExists(table.val, "references") { continue }
+		let refs = table.val.Get("references")
+		Require(JsonObject(refs) && Members(refs).Len() <= 8, "Invalid references for " + table.key)
+		for ref in Members(refs) {
+			let target = Text(ref.val)
+			Require(AssetName(ref.key) && ref.key.Len() <= 96 && indices.Has(target), "Unknown reference " + table.key + "." + ref.key)
+			let empty: Set[String] = Set.New()
+			let ids = indices.GetOr(target, empty)
+			for row in Items(table.val.Get("rows")) {
+				Require(ids.Has(TableKey(row.Get(ref.key))), "Missing foreign key " + table.key + "." + ref.key + " -> " + target)
+			}
+		}
+	}
+}

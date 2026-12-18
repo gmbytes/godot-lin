@@ -1,28 +1,34 @@
 # 构建和验证
 
-本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.12.0 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
+本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.13.1 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
 
 ## Lin 工具链
 
-版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 校验官方压缩包、`lin.exe` 和 VS Code 语言扩展。`just lin version` 应输出 `lin 0.12.0 (x86_64-windows)`。运行 `just setup` 重建工作区工具和[编辑工程](editor.md)。版本变更后重建每个目标的固定包，再按[发布步骤](updates.md)生成新指令。原有存档按游戏自身的 schema 读取与迁移。
+版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 校验官方压缩包、`lin.exe` 和 VS Code 语言扩展。`just lin version` 应输出 `lin 0.13.1 (x86_64-windows)`。运行 `just setup` 重建工作区工具和[编辑工程](editor.md)。版本变更后重建每个目标的固定包，再按[发布步骤](updates.md)生成新指令。原有存档按游戏自身的 schema 读取与迁移。历史版本补丁随对应提交保存在 Git 中，当前源码仅保留 0.13.1 的适配。
 
 | 目标 | 实际编译器 | 为什么需要这一步 |
 |---|---|---|
 | Windows 和 WASM | 官方 `lin.exe` | 直接生成 DLL 或 WASM。微信复用同一份 WASM 和 API 绑定。 |
-| Linux 和 Android | `lin_elf.exe` | Godot 动态加载 `libgame.so`。项目的[ELF 适配](../framework/platforms/native/lin_0_12_0_elf.patch)处理初始化和退出、线程本地状态、热更基线注册、重定位保护与 Android 对齐。 |
-| iOS 和 macOS | `lin_apple.exe` | [Apple 适配](../framework/platforms/apple/lin_0_12_0_apple.patch)让 Godot 持有程序入口，为静态库和动态库准备 Lin 运行时。当前仅验证链接。 |
+| Linux 和 Android | `lin_elf.exe` | 使用上游动态库入口。[ELF 适配](../framework/platforms/native/lin_0_13_1_elf.patch)处理可执行文件专用符号、初始化线程退出、RELRO 保护和 Android 页对齐。 |
+| iOS 和 macOS | `lin_apple.exe` 构建静态库，官方 `lin.exe` 构建 macOS 动态库 | [Apple 适配](../framework/platforms/apple/lin_0_13_1_apple.patch)只补充静态宿主入口与 ARM64 运行时符号。当前仅验证链接。 |
 
-[构建工具](../tools/workspace/src/dependencies.lin)从固定提交 `2250d5207d443b5311087327c4f53885afb73577` 导出临时源码，只应用与当前版本和目标匹配的补丁。官方编译器保持原样。工具链补丁只在构建机使用，与运行时下载的游戏规则分开。升级时先检查官方输出，再逐项移除已合入上游的改动。
+[构建工具](../tools/workspace/src/dependencies.lin)从固定提交 `b1087a5b005be34680284bf238f2fb97e774eeea` 导出临时源码，只应用与当前版本和目标匹配的补丁。官方编译器保持原样。工具链补丁只在构建机使用，与运行时下载的游戏规则分开。升级时先检查官方输出，再逐项移除已合入上游的改动。
 
-### 防止 ARM64 启动停在 OpenGL
+### 动态库初始化与 Android 页对齐
 
-对这次 Tower 构建，官方 Lin 0.12.0 生成的 ARM64 动态库仍引用 `__libc_start_main`，缺少本项目需要的初始化与清理入口。适配初版把 `hasInit` 限制在计算动态表大小的分支内，导致写表时没有发出入口。修正后计数和写入共用同一条件。`just unit` 会验证缺失、错位和不可执行的入口。签名前、安装 QA 包前和 `just packages` 审计时，[ELF 检查](../tools/shared/elf.mjs)读取程序头和动态表，校验架构、可执行段内的 `DT_INIT` 与 `DT_FINI`、重定位保护及 Android 的 16 KiB 对齐。`--bare` 的无运行时探针单独验证。
+Lin 0.13.1 已生成 `DT_INIT_ARRAY` 和 `DT_FINI_ARRAY`。项目沿用官方入口，加载线程在初始化完成后释放运行时线程状态。签名前的 [ELF 检查](../tools/workspace/src/elf.lin)验证架构、重定位、入口地址指向的可执行段与 RELRO，并拒绝共享库引入 `__libc_start_main`。无托管运行时的 `--bare` 探针单独验证。
+
+Android 15 开始支持 16 KiB 内存页。[Android 官方指南](https://developer.android.com/guide/practices/page-sizes?hl=zh-cn)要求同时检查 `arm64-v8a` 和 `x86_64`。Google Play 要求以 Android 15（API 35）及以上为目标的应用在 64 位设备上支持 16 KiB。根据 2026-12-18 查阅的指南，从 2027-02-01 起，不符合要求的应用更新将无法发布。
+
+项目把这项兼容性要求落实为两道构建检查。先逐个检查 APK 内所有 `.so` 的 `LOAD` 段和 `GNU_RELRO` 尾部，再用 `zipalign -c -P 16 4` 验证签名 APK 中未压缩动态库的偏移。两种 Android ABI 都要通过。
+
+[AOSP 页大小说明](https://source.android.com/docs/core/architecture/16kb-page-size/16kb)指出 16 KiB 对齐可兼容 4 KiB 和 16 KiB 内核。用 `adb shell getconf PAGE_SIZE` 读取运行环境的实际页大小。返回 `4096` 时，4 KiB 对齐本身无法解释启动卡住。发布前还要在返回 `16384` 的设备或模拟环境测试冷启动、首帧与触控。
 
 各 Android 导出共享 Godot 编辑器设置与临时 APK 目录。看到 `Waiting for android_editor` 时，构建正在等待另一个导出释放文件句柄。构建进程退出即释放，不需要删除锁文件。
 
 ## 工作区和 Windows
 
-```powershell
+```text
 just lin version
 just plugin
 just web-engine full
@@ -75,7 +81,20 @@ just verify-tower
 
 `just test-layout` 用 `--bare` 链接 Windows 动态库，执行没有宿主导入的 WASM，再把每个样本与 Windows 命令行程序的结果比对。`just test-layout tower` 追加示例断言，包含 192 组横屏布局的 1,536 个候选按钮中心。按物理像素取整后，每个点都只命中目标按钮。`just replay tower` 直接编译游戏逻辑，不启动 Godot。`just verify-tower` 则读取各平台的运行日志，需先完成对应平台的测试。已有手机记录只对当时的包有效。
 
-### 共享框架回归记录
+### Lin 0.13.1 回归记录
+
+2026-12-18 在 Windows x64 主机上运行。构建结果按平台分别验收。
+
+| 目标 | 本轮验证范围 |
+|---|---|
+| Windows、Linux | Windows 开发工程和打包游戏、QEMU 内的 Linux 打包游戏各通过 108 项战斗断言 |
+| Android | `aapt` 实测两个 APK 的 `minSdkVersion=24`、`targetSdkVersion=36`。每个 APK 内三份动态库和 ZIP 对齐检查通过。雷电实例 0 的内存页为 4096 字节，ARM64、x86_64 分别通过 108 项断言和触控。16 KiB 设备仍待实测 |
+| Web、精简 Web、微信 | Chrome 中各通过 106 项断言。微信另测 18 个 WASM 场景、10 项触控和独立 SDK 的 QA 存档恢复。结果只覆盖模拟环境 |
+| iOS、macOS | ARM64 静态库通过交叉链接检查，macOS 动态库通过入口检查。另验证 macOS 空场景和含 Lin 的未签名归档。未运行 Xcode、签名或安装到 Apple 设备 |
+| 绑定 | 七个目标以 `--bare` 编译 2143 个生成方法及 16 个数学构造器。实际场景在 Windows、完整 Web、微信模拟分别通过 63、62、61 项检查 |
+| SDK | 测试首次还原、拒绝本地修改、拒绝损坏归档、升级验证、回退及游戏文件摘要保持一致 |
+
+### 共享框架历史回归记录（Lin 0.12.0）
 
 2026-12-18 本机执行。Tower 是唯一示例，横屏和竖屏模板分别使用隔离目录。
 
@@ -93,15 +112,15 @@ just verify-tower
 
 ## 示例字体
 
-游戏附带已裁剪的字体。新增或改动显示文本后运行 `just font`。脚本提取 `examples/tower/fixed/` 和 `hot/` 中的 Lin 字符串，从 `bin/deps/downloads/` 读取并校验原始字体，生成 `examples/tower/godot/fonts/meadow.ttf`。优先使用 HarfBuzz 的 `hb-subset`，也可用 `LIN_GAME_HB_SUBSET` 指定路径。未安装且未显式指定时使用 FontTools 的 `fonttools` 命令。`just unit` 会核对字形覆盖。
+游戏附带裁剪过的字体。改动游戏文本后运行 `just font`。[Lin 字体工具](../examples/tower/tools/font.lin)提取源码和本地化文本，使用已校验的 HarfBuzz `hb-subset` 裁剪 Noto Sans SC，写入 `examples/tower/godot/fonts/meadow.ttf`。可用 `LIN_GAME_HB_SUBSET` 指定本地可执行文件。运行 `just unit` 检查字形覆盖。
 
 ## 可选平台
 
 `just binding-all` 为 Windows x64、Linux x64、Android x86_64 与 ARM64、macOS ARM64、iOS ARM64 和 WASM 编译独立无 GC 验证工程，并逐个目标检查移除 `hosted.lin` 的生成代码。iOS 为静态库，其他原生平台为动态库。Windows 和 WASM 产物在 `plugins/godot-lin-binding/bin/`，额外的 ELF、Apple 产物在 `bin/reports/bindings/`。首次交叉编译需要 Git 和 Lin 编译器源码。该命令不安装应用、不签名，也不代表设备通过。原生节点、WASM 导入和独立验证环境见[绑定说明](../plugins/godot-lin-binding/README.md)。
 
-微信、浏览器、集成测试、归档和体积测量使用 Node.js 24 内置模块。无需安装额外软件包。Chrome 可通过 `CHROME` 指定路径。导出模板按范围下载并校验 SHA-256。
+微信模拟、浏览器、集成测试和体积测量使用 Node.js 24 内置模块。归档、签名和离线发布由编译后的 Lin 工具负责。无需安装额外软件包。Chrome 可通过 `CHROME` 指定路径。导出模板按范围下载并校验 SHA-256。
 
-```powershell
+```text
 just test tower -p web
 just preview tower -p web --skip-build --port 8060
 just plugin
@@ -117,11 +136,11 @@ just probe tower -p preset
 
 两个目标都需要注册了 `LinHost` 的 Godot 4.8 单线程引擎。`just web-engine full` 生成含 3D 的 `bin/deps/templates/lin_full/`。`just web-engine compact_2d` 生成供 `web-2d` 和微信复用的 `bin/deps/templates/lin_compact_2d/`。已有匹配的归档时，命令只校验模板并准备导出输入。普通 Godot Web 模板缺少该宿主模块。
 
-首次编译使用 WSL 的 Ubuntu 24.04 x64、Git、curl、Python 3、apt 软件包索引和基础编译工具，需要访问 GitHub、PyPI 和 Ubuntu 镜像。默认发行版名为 `Ubuntu-24.04`。可用 `LIN_GAME_WSL` 选择同环境的发行版。[构建脚本](../framework/platforms/web/build_engine.sh) 使用独立的 `~/.cache/lin_game/godot_48_wasm/` 缓存，固定 Godot 提交、Emscripten 6.0.12 和 SCons 4.10.1，静态链接 LinHost，关闭线程、SIMD 和 GDScript。只有引擎或宿主模块发生变化时才需要重新编译引擎。
+首次构建在 Windows x64 上使用 Git、curl、tar 和 Just，需要访问 GitHub、Godot 源码、Emscripten 镜像与 PyPI。运行 [Web 构建配方](../framework/platforms/web/build_engine.just) 时，[Lin 工具](../tools/workspace/src/web_engine.lin)准备固定提交的 Godot 4.8、Emscripten 6.0.12 和上游 SCons 4.10.1。Godot 和 SCons 自身可以使用 Python。项目只维护 Just、编译后的 Lin 工具和 LinHost 原生模块。下载、源代码快照和工具缓存都放在 `bin/deps/` 下。引擎、构建参数或宿主模块变化后重新运行对应的 `just web-engine` 命令。
 
 也可将 `LIN_GAME_WEB_FULL_TEMPLATE` 和 `LIN_GAME_WEB_TEMPLATE` 分别指向完整与精简模板的目录。目录应包含 `godot.zip`、`engine.json` 和 `godot_copyright.txt`。构建工具按版本类型、源文件摘要和归档 SHA-256 校验，拒绝过期的外部模板。
 
-```powershell
+```text
 just test tower -p web-2d
 just bench tower -p compare --repeat 5
 just web-sizes tower
@@ -135,8 +154,8 @@ just probe tower -p macos
 
 | 目标 | 额外环境 |
 |---|---|
-| Linux | 使用 WSL 运行产物，默认发行版为 `Ubuntu-24.04`。用 `wsl.exe -l -q` 查看已安装的名称，按需设置 `$env:LIN_GAME_WSL = 'Debian'`。名称可含英文字母、数字、点、下划线和连字符，不能以连字符开头。 |
-| Android | `LIN_GAME_JAVA` 指向 JDK，`LIN_GAME_SDK` 指向 SDK，`LIN_GAME_BUILD_TOOLS` 默认 36.1.0。测试需用 `LDPLAYER_HOME` 指定雷电的专用实例所在目录。会安装并操作测试包，可选 `--mode smoke` 或 `--mode play`。 |
+| Linux | 使用 WSL 运行产物，默认发行版为 `Ubuntu-24.04`。用 `wsl.exe -l -q` 查看已安装的名称，按需设置环境变量 `LIN_GAME_WSL` 为 `Debian`。名称可含英文字母、数字、点、下划线和连字符，不能以连字符开头。 |
+| Android | 通过 `LIN_GAME_JAVA` 指定 JDK，否则依次查找 `bin/deps/toolchains/jdk-17/` 与 `JAVA_HOME`。`LIN_GAME_SDK` 指向 SDK，`LIN_GAME_BUILD_TOOLS` 默认 36.1.0。测试需用 `LDPLAYER_HOME` 指定雷电的专用实例所在目录。会安装并操作测试包，可选 `--mode smoke` 或 `--mode play`。 |
 | Apple | `LIN_GAME_LLVM` 指向 llvm-ar、llvm-nm、llvm-objdump，`LIN_GAME_LLD` 指向支持 Darwin 的链接器。只做交叉链接探测，无 Xcode 导出和真机验证。 |
 
 ## 手机与模拟器
@@ -144,6 +163,17 @@ just probe tower -p macos
 - 微信见[权限与验收步骤](wechat.md)。开发者工具的模拟器、本地 Chrome 的微信 API 回放和手机扫码分别记录。
 - Android 普通包按设备使用兼容渲染，雷电验收包使用模拟器专用渲染配置。真实手机和雷电 ARM64 QA 分开构建，包名末尾为 `.device`。测试会安装对应 QA 包，开始第一波，检查音频通道和存档，切到桌面再返回，冷启动复查读档。运行前让目标设备保持解锁并留在测试状态，按屏幕提示确认安装权限。播放状态需要配合实际听音。
 - `just device tower -p android-arm64` 后执行 `just test-device tower <USB设备序列号>`。雷电使用 `just device tower -p android-arm64 --emulator` 和 `just test-device tower emulator-5554 --emulator`，按实例调整序列号。结果存放在对应设备构建目录下的 `qa/result.json`。
+
+### Lin 0.13.1 升级验证（2026-12-18）
+
+| 环境 | 已验证的范围 |
+|---|---|
+| Windows x86_64、Linux x86_64 | Tower 各通过 108 项检查。Linux 使用 QEMU 启动隔离的 Debian 环境运行最终包，退出时句柄和上下文计数都归零。 |
+| Android x86_64、ARM64 | 雷电实例 0 上各通过 108 项检查和触控测试。系统页大小为 4 KiB。两个本地签名 APK 的目标 API 为 36，均通过 ELF、ZIP 对齐和签名检查。仍需在 16 KiB 环境运行。 |
+| Web 完整版、精简 2D | Chrome 中各通过 106 项检查，并验证签名安装、两次重启、离线恢复和重试。 |
+| 微信小游戏 | Chrome 回放通过 106 项检查、10 项触控检查、签名安装、篡改拒绝与离线恢复。此轮未在微信开发者工具或手机上复验。 |
+| Apple ARM64 | iOS 和 macOS 交叉链接通过。已检查 Lin 运行时和 ARM64 辅助符号，系统库导入留给 Apple SDK。尚未做 Xcode 导出或真机验证。 |
+| Godot.Lin 绑定 | 7 个目标通过 `--bare` 编译。Windows、Web 和微信模拟环境分别通过 63、62 和 61 项场景检查。 |
 
 ### Lin 0.12.0 升级时的实测记录
 
@@ -164,7 +194,7 @@ just probe tower -p macos
 
 ## 发布和审计
 
-```powershell
+```text
 just export tower
 just patch tower --version 2
 just stage-update tower -p windows

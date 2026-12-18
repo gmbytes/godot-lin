@@ -1,0 +1,153 @@
+//! 离线发布只接受已验签且与清单逐字节匹配的文件，并在最后一步替换 current.json。
+import std.fs
+import std.strings
+import std.hash
+import std.json
+
+fun ReleaseFile(dir: String, name: String, limit: I64) -> String {
+	let path = dir + "/" + name
+	SafePath(path)
+	let value = Read(path)
+	Require(value.Len() > 0 && value.Len() <= limit, "Invalid length: " + name)
+	value
+}
+
+fun ValidVersion(name: String) -> Bool {
+	let value = Integer(name)
+	name.Len() <= 10 && value >= 0 && value <= 2147483647 && value.ToString() == name
+}
+
+fun CheckAssetPath(id: String, file: String) {
+	let parts = id.Split("/")
+	Require(parts.Len() > 1 && id.Len() <= 256, "Invalid asset name: " + id)
+	for part in parts { Require(AssetName(part), "Invalid asset name: " + id) }
+	let group = parts[0]
+	let ext = file.Split(".")
+	Require(ext.Len() == 2 && ext[0] == id && Has(Groups(),group), "Invalid asset path: " + id)
+	let valid = if group == "textures" { Has(["png","jpg","webp"],ext[1]) } else if group == "audio" { ext[1] == "wav" } else { ext[1] == "json" }
+	Require(valid,"Invalid asset path: " + id)
+}
+
+fun ReleaseDependencies(assets: ^json.JsonValue) {
+	let graph: Map[String,List[String]] = Map.New()
+	let seen: Set[String] = Set.New()
+	for item in Members(assets) {
+		let list: List[String] = []
+		if KeyExists(item.val,"dependencies") {
+			let deps = item.val.Get("dependencies")
+			Require(JsonArray(deps), "Invalid dependencies: " + item.key)
+			for dep in Items(deps) {
+				let id = Text(dep)
+				Require(id != "" && list.Len() < 8 && !Has(list,id), "Invalid dependencies: " + item.key)
+				list.Push(id)
+			}
+		}
+		Require(!seen.Has(item.key), "Duplicate asset " + item.key)
+		seen.Add(item.key)
+		graph.Set(item.key,list)
+	}
+	let levels: Map[String,I64] = Map.New()
+	for key in graph.Keys() { _ = DependencyDepth(graph, seen, levels, key, 0) }
+}
+
+fun VerifyFiles(dir: String, files: Map[String,String], message: String) {
+	let found = Files(dir, [])
+	Require(found.Len() == files.Len(), message)
+	for file in found {
+		let key = file.Slice(dir.Len()+1,file.Len())
+		Require(files.Has(key) && Digest(file) == files.GetOr(key,""), message + ": " + key)
+	}
+}
+
+fun ReleaseFiles(dir: String, identity: ^json.JsonValue, pubKey: String, pointer: ^json.JsonValue) -> Map[String,String] {
+	let raw = ReleaseFile(dir,"manifest.json",1048576)
+	let signature = ReleaseFile(dir,"manifest.sig",256)
+	Require(VerifyProof(pubKey,raw,signature), "Invalid catalog signature")
+	let catalog = ExactJson(raw,"manifest.json")
+	SameIdentity(identity,catalog)
+	let assets = catalog.Get("assets")
+	let profiles = catalog.Get("profiles")
+	let patches = catalog.Get("patches")
+	Require(JsonObject(assets) && JsonObject(profiles) && JsonObject(patches), "Missing manifest tables")
+	Require(Members(assets).Len() <= 2048 && Members(profiles).Len() <= 256 && Members(patches).Len() <= 255, "Catalog capacity exceeded")
+	Require(Field(identity,"mode") != "preset" || Members(patches).Len() == 0, "Unexpected patch in preset")
+	Require(Number(profiles.Get("0"),"patch") == 0, "Fixed profile required")
+	for pair in Members(profiles) {
+		let patch = Number(pair.val, "patch")
+		let data = Field(pair.val, "data")
+		Require(ValidVersion(pair.key) && (patch == 0 || KeyExists(patches,patch.ToString())), "Invalid profile " + pair.key)
+		Require(data.StartsWith("config/") && KeyExists(assets,data), "Unknown config " + data)
+	}
+	ReleaseDependencies(assets)
+	let files: Map[String,String] = Map.New()
+	files.Set("manifest.json",hash.Sha256Hex(raw))
+	files.Set("manifest.sig",hash.Sha256Hex(signature))
+	var bytes = 0
+	for code in [false, true] {
+		let table = if code { patches } else { assets }
+		for pair in Members(table) {
+			let file = Field(pair.val,"file")
+			if code {
+				let count = Number(pair.val,"functions")
+				Require(ValidVersion(pair.key) && pair.key != "0" && file == PatchFile(Integer(pair.key)) && count >= 1 && count <= 65535, "Invalid patch path")
+			} else { CheckAssetPath(pair.key,file) }
+			let path = if code { file } else { "resources/" + file }
+			let size = Number(pair.val,"size")
+			let sum = Field(pair.val,"sha256")
+			Require(!files.Has(path) && size > 0 && size <= 67108864-bytes, "Invalid size or release exceeds download budget: " + path)
+			let data = ReleaseFile(dir,path,if code { 1048576 } else { 16777216 })
+			Require(size == data.Len() && HexDigest(sum) && sum == hash.Sha256Hex(data),"Damaged payload: " + path)
+			bytes += size
+			files.Set(path,sum)
+		}
+	}
+	Require(Field(pointer,"release") == files.GetOr("manifest.json","") && KeyExists(profiles, Number(pointer,"version").ToString()), "Mismatched release")
+	VerifyFiles(dir,files,"Unexpected release files")
+	files
+}
+
+fun StageFeed(g: Game) {
+	let identity = ExactJson(ReleaseFile(g.root,"identity.json",4096),"identity.json")
+	let id = Field(identity,"game")
+	let target = Field(identity,"target")
+	let channel = Field(identity,"channel")
+	let build = Field(identity,"build")
+	let mode = Field(identity,"mode")
+	let abi = Field(identity,"abi")
+	Require(Number(identity,"schema") == 2 && Field(identity,"lin") == Version() && id == g.id && target == g.target && channel == Channel() && HexDigest(build), "Invalid fixed identity")
+	Require(if Preset(g) { mode == "preset" && abi == "" } else { mode == "lbc" && HexDigest(abi) }, "Invalid ABI identifier")
+	let pubKey = ReleaseFile(g.root,"public.txt",4096)
+	let feed = g.root + "/feed"
+	let raw = ReleaseFile(feed,"current.json",4096)
+	let pointer = ExactJson(raw,"current.json")
+	Require(SignedPointer(identity,pointer,pubKey), "Invalid release pointer")
+	let issued = Number(pointer,"issued")
+	let now = UnixMillis()
+	Require(Number(pointer,"expires") > now && issued <= now+300000, "Release pointer outside validity window")
+	let release = Field(pointer,"release")
+	let folder = feed + "/updates/" + release
+	let files = ReleaseFiles(folder,identity,pubKey,pointer)
+	let dir = String.Join([DIST,"updates",id,target,channel,build],"/")
+	let dest = dir + "/updates/" + release
+	let current = dir + "/current.json"
+	let lock = BuildLock("feed_" + hash.Sha256Hex(dir).Slice(0,32))
+	defer { ReleaseBuildLock(lock) }
+	SafePath(dest)
+	SafePath(current)
+	if fs.Exists(Disk(current)) {
+		let old = ExactJson(Read(current),"current.json")
+		Require(SignedPointer(identity,old,pubKey),"The previous CDN pointer is damaged")
+		let before = Number(old,"issued")
+		Require(before < issued || (before == issued && Field(old,"signature") == Field(pointer,"signature")), "Replay refused")
+	}
+	if !fs.Exists(Disk(dest)) {
+		let stage = Temp(CACHE)
+		for file in files.Keys() { Copy(folder + "/" + file,stage + "/" + file) }
+		VerifyFiles(stage,files,"Release changed during staging")
+		Dir(Parent(dest))
+		Rename(stage,dest,false)
+	}
+	VerifyFiles(dest,files,"Damaged immutable release")
+	StoreVerified(current,raw,true)
+	Println("PASS offline CDN staging " + dir + " " + release + " files=" + files.Len().ToString())
+}

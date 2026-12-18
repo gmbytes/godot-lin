@@ -1,5 +1,6 @@
 import std.fs
 import std.os
+import process
 import std.strings
 
 struct Options {
@@ -168,6 +169,27 @@ pub fun Main() -> I64 {
 	let args = os.Args()
 	Require(args.Len() >= 2 && os.Env("LIN_ROOT") != "", "Use just --list")
 	let cmd = args[1]
+	if Has(["build", "debug", "test", "device", "export", "preview", "probe", "live", "updates", "services", "check", "build-empty", "build-bare", "build-mac", "test-editor"], cmd) {
+		process.Set("APPDATA", Absolute("bin/test_appdata"))
+	}
+	if cmd == "updates" {
+		process.Set("LIN_RELEASE_CHANNEL", "local")
+		process.Set("LIN_RELEASE_ROLLOUT", "10000")
+		process.Set("LIN_RELEASE_ISSUED_MS", "0")
+		process.Set("LIN_RELEASE_TTL", "604800")
+		process.Set("LIN_RELEASE_COHORT", "test")
+	}
+	if cmd == "binding" || cmd == "binding-compat" {
+		BindingTests(cmd == "binding-compat")
+		return 0
+	}
+	if cmd == "test-editor" || cmd == "bench-editor" {
+		EditorTests(os.Env("LIN_ARGS").Trim(), cmd == "bench-editor")
+		return 0
+	}
+	if cmd == "test-sdk" { TestSdk(); return 0 }
+	if cmd == "sdk" || cmd == "standalone" { ExportSdk(cmd == "standalone"); return 0 }
+	if cmd == "font" { BuildFont(); return 0 }
 	if cmd == "binding-browser" {
 		CheckScenes()
 		return 0
@@ -179,6 +201,14 @@ pub fun Main() -> I64 {
 	if cmd == "unit" {
 		Run(Compiler(), ["test", "tools/workspace"], "", "")
 		Run("node", [BINDING + "/tests/web.mjs"], "", "")
+		let work = Temp(CACHE)
+		defer { RemoveTree(work) }
+		if fs.Exists("sdk.just") && fs.Exists("framework.lock.json") {
+			process.Set("LIN_TEST_SOURCE","standalone")
+		} else {
+			Bundle("","windows",work)
+			process.Set("LIN_TEST_SOURCE",Absolute(work+"/lin_game_"+Version().Replace(".","_")+".zip"))
+		}
 		Run("node", ["--test", "tests/editor/tools.mjs", "tests/workspace.mjs", "tests/release.mjs", "tests/platforms/elf.mjs", "tests/platforms/wechat_io.mjs"], "", "")
 		return 0
 	}
@@ -190,7 +220,8 @@ pub fun Main() -> I64 {
 		EmptyTargets(cmd, os.Env("LIN_ARGS").Trim())
 		return 0
 	}
-	if Has(["build-mac", "measure", "report"], cmd) {
+	if cmd == "build-mac" { EmptyMac(); return 0 }
+	if Has(["measure", "report"], cmd) {
 		Run("node", ["tests/empty_sizes/measure.mjs", cmd], "", "")
 		return 0
 	}
@@ -208,7 +239,7 @@ pub fun Main() -> I64 {
 			Require(fs.Exists(qa + "/wechat_report.json"), "Run just device " + project.id + " -p wechat first")
 			Require(fs.Exists(project.path + "/tests/device.json"),"Missing device test recipe")
 			Write(qa + "/page.html", WebPage(project))
-			Run("node", ["tools/exporters/wechat/exporter.mjs", "simulate", project.id, qa, project.path], "", "")
+			Run("node", ["tests/platforms/wechat.mjs", "simulate", project.id, qa, project.path], "", "")
 		}
 		return 0
 	}
@@ -263,7 +294,7 @@ pub fun Main() -> I64 {
 			_ = Project(opt.id, "windows")
 		}
 		InstallEngine()
-		CheckGame(STARTER)
+		if opt.core { CheckGameLayout(STARTER) } else { CheckGame(STARTER) }
 		Generate("check")
 		if !opt.core { PrepareEditor(opt.id) }
 		return 0
@@ -275,7 +306,7 @@ pub fun Main() -> I64 {
 			if game.platform != "wechat" { Publish(game) }
 			if game.target.EndsWith("-android") { return 0 }
 		}
-		Run("node", ["tools/bundle/main.mjs", opt.id, opt.platform], "", "")
+		Bundle(opt.id, opt.platform, DIST)
 		return 0
 	}
 	if cmd == "bench" || cmd == "packages" || cmd == "web-sizes" {
@@ -322,7 +353,7 @@ pub fun Main() -> I64 {
 		LocalProject(opt.id,opt.platform)
 	} else { Project(opt.id,opt.platform) }
 	if cmd == "stage-update" {
-		Run("node",["tools/release/feed.mjs",g.root],"","")
+		StageFeed(g)
 		return 0
 	}
 	if cmd == "dev-build" || cmd == "dev-patch" {
@@ -388,7 +419,7 @@ pub fun Main() -> I64 {
 		}
 		if g.platform == "wechat" {
 			Write(g.root + "/page.html", WebPage(g))
-			Run("node", ["tools/exporters/wechat/exporter.mjs", "test", g.id, g.root, g.path], "", "")
+			Run("node", ["tests/platforms/wechat.mjs", "test", g.id, g.root, g.path], "", "")
 		} else if g.target == WEB {
 			Run("node", ["tests/platforms/web.mjs", cmd, g.id, g.path, g.platform, opt.port.ToString()], "", "")
 		} else if g.target.EndsWith("-android") {

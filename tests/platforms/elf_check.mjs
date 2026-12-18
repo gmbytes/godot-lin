@@ -1,8 +1,6 @@
 // Validate the hosted Lin runtime before signing a game or installing an APK.
 // The --bare binding probes intentionally have no runtime constructors.
-import fs from 'node:fs'
 import assert from 'node:assert/strict'
-import {pathToFileURL} from 'node:url'
 
 const machines = {'aarch64-android':183,'x86_64-android':62,'x86_64-linux':62}
 export function checkGameElf(bytes,target) {
@@ -30,11 +28,11 @@ export function checkGameElf(bytes,target) {
             check(!(flags&1 && flags&2),'writable executable segment')
             check(align>=(target.endsWith('-android')?16384:4096) &&
                 Number.isInteger(Math.log2(align)) && off%align===addr%align,'invalid LOAD alignment')
-            loads.push({flags,off,addr,size})
+            loads.push({flags,off,addr,size,mem})
         } else if(kind===2) {
             check(!dynamic && size%16===0,'invalid PT_DYNAMIC')
             dynamic={off,size}
-        } else relro=mem>0
+        } else if(mem>0) relro={addr,end:addr+mem}
     }
     check(dynamic,'missing PT_DYNAMIC')
     const tags=new Map()
@@ -42,12 +40,33 @@ export function checkGameElf(bytes,target) {
     for(let i=dynamic.off;i<dynamic.off+dynamic.size;i+=16) {
         const tag=u64(i)
         if(!tag){end=true;break}
-        if(![5,10,12,13].includes(tag))continue
+        if(![5,7,8,9,10,12,13,25,26,27,28].includes(tag))continue
         check(!tags.has(tag),'duplicate dynamic tag '+tag)
         tags.set(tag,u64(i+8))
     }
     check(end,'missing DT_NULL')
-    const init=tags.get(12),fini=tags.get(13)
+    // 单独从加载段解析数组并核对装载器实际应用的 RELATIVE 重定位。
+    function offset(address,size,label) {
+        const s=loads.find(x=>address>=x.addr && address-x.addr+size<=x.size)
+        check(s && size>0,'invalid '+label)
+        return address-s.addr+s.off
+    }
+    function entry(tag,label) {
+        const slot=tags.get(tag)
+        check(slot>0 && slot%8===0 && tags.get(tag+2)===8,'invalid '+label+' array')
+        const address=u64(offset(slot,8,label))
+        const size=tags.get(8)
+        check(tags.get(9)===24 && size>0 && size%24===0,'invalid DT_RELA')
+        const start=offset(tags.get(7),size,'relocation table')
+        let found=0
+        for(let i=start;i<start+size;i+=24) if(u64(i)===slot) {
+            check(u64(i+8)===(machines[target]===183?1027:8) && u64(i+16)===address,'invalid relocation for '+label)
+            found++
+        }
+        check(found===1,'missing or repeated relocation for '+label)
+        return address
+    }
+    const init=entry(25,'DT_INIT'),fini=entry(26,'DT_FINI')
     for(const [name,pc] of [['DT_INIT',init],['DT_FINI',fini]]) {
         check(pc>0 && loads.some(s=>(s.flags&1) && pc>=s.addr && pc-s.addr<s.size),
             'missing or non-executable '+name+' in the Lin runtime')
@@ -57,14 +76,12 @@ export function checkGameElf(bytes,target) {
     const str=tags.get(5), len=tags.get(10)
     const section=loads.find(s=>str>=s.addr && str-s.addr+len<=s.size)
     check(section && len>0,'invalid dynamic string table')
-    const offset=section.off+(str-section.addr)
-    check(!bytes.subarray(offset,offset+len).includes('__libc_start_main\0'),'executable libc startup in a shared library')
+    const strings=section.off+(str-section.addr)
+    check(!bytes.subarray(strings,strings+len).includes('__libc_start_main\0'),'executable libc startup in a shared library')
     check(relro,'missing PT_GNU_RELRO')
+    if(target.endsWith('-android')) {
+        check(relro.end%16384===0 || loads.some(s=>s.addr<=relro.addr && s.addr+s.mem===relro.end),
+            'GNU_RELRO end is not 16 KiB aligned within LOAD segment')
+    }
     return {init,fini}
-}
-
-if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
-    const [path,target]=process.argv.slice(2)
-    const {init,fini}=checkGameElf(fs.readFileSync(path),target)
-    console.log('PASS Lin shared runtime',target,'DT_INIT=0x'+init.toString(16),'DT_FINI=0x'+fini.toString(16))
 }

@@ -1,0 +1,196 @@
+//! 通过 Windows CNG 生成开发密钥、导入 PKCS#8、签名与验签。
+//! 与已有客户端保持一致，公钥为 SPKI，签名为 RSA-2048 PKCS#1 v1.5 / SHA-256。
+import std.ffi
+import std.strings
+import std.hash
+import std.encoding
+import process
+
+@Extern("NCryptOpenStorageProvider", lib: "ncrypt")
+unsafe fun OpenProvider(handle: *I64, name: I64, flags: U32) -> U32
+@Extern("NCryptCreatePersistedKey", lib: "ncrypt")
+unsafe fun NewKey(provider: I64, key: *I64, algorithm: *U16, name: I64, spec: U32, flags: U32) -> U32
+@Extern("NCryptSetProperty", lib: "ncrypt")
+unsafe fun SetProperty(key: I64, property: *U16, value: *U32, length: U32, flags: U32) -> U32
+@Extern("NCryptFinalizeKey", lib: "ncrypt")
+unsafe fun FinishKey(key: I64, flags: U32) -> U32
+@Extern("NCryptExportKey", lib: "ncrypt")
+unsafe fun ExportPrivate(key: I64, other: I64, format: *U16, params: I64, data: *U8, size: U32, bytes: *U32, flags: U32) -> U32
+@Extern("NCryptImportKey", lib: "ncrypt")
+unsafe fun ImportPrivate(provider: I64, other: I64, format: *U16, params: I64, key: *I64, data: *U8, size: U32, flags: U32) -> U32
+@Extern("NCryptSignHash", lib: "ncrypt")
+unsafe fun SignHash(key: I64, padding: **U16, data: *U8, len: U32, signature: *U8, capacity: U32, size: *U32, flags: U32) -> U32
+@Extern("NCryptFreeObject", lib: "ncrypt")
+unsafe fun FreeKey(handle: I64) -> U32
+@Extern("CryptExportPublicKeyInfo", lib: "crypt32")
+unsafe fun PublicInfo(key: I64, spec: U32, encoding: U32, info: *U8, size: *U32) -> I32
+@Extern("CryptEncodeObjectEx", lib: "crypt32")
+unsafe fun EncodePublic(encoding: U32, kind: I64, info: *U8, flags: U32, options: I64, data: *U8, size: *U32) -> I32
+@Extern("CryptDecodeObjectEx", lib: "crypt32")
+unsafe fun DecodePublic(encoding: U32, kind: I64, data: *U8, size: U32, flags: U32, options: I64, info: *U8, bytes: *U32) -> I32
+@Extern("CryptImportPublicKeyInfoEx2", lib: "crypt32")
+unsafe fun ImportPublic(encoding: U32, info: *U8, flags: U32, options: I64, key: *I64) -> I32
+@Extern("BCryptVerifySignature", lib: "bcrypt")
+unsafe fun VerifyHash(key: I64, padding: **U16, data: *U8, size: U32, signature: *U8, bytes: U32, flags: U32) -> U32
+@Extern("BCryptGetProperty", lib: "bcrypt")
+unsafe fun KeyProperty(key: I64, property: *U16, data: *U32, size: U32, bytes: *U32, flags: U32) -> U32
+@Extern("BCryptDestroyKey", lib: "bcrypt")
+unsafe fun ReleasePublic(key: I64) -> U32
+
+fun CryptoStatus(code: U32, operation: String) {
+	Require(code == 0, operation + " (Windows CNG " + code.ToString() + ")")
+}
+
+fun Base64Data(text: String) -> String {
+	match encoding.Base64Decode(text) {
+		.Ok(value) => value
+		.Err(_) => ""
+	}
+}
+
+fun Der(pem: String, kind: String) -> String {
+	let begin = "-----BEGIN " + kind + "-----"
+	let end = "-----END " + kind + "-----"
+	let text = pem.Trim()
+	Require(text.StartsWith(begin) && text.EndsWith(end) && text.Len() > begin.Len() + end.Len(), "Expected " + kind + " PEM")
+	let data = Base64Data(text.Slice(begin.Len(), text.Len()-end.Len()).Replace("\n","").Replace("\r",""))
+	Require(data.Len() > 0 && data.Len() < 8192, "Invalid " + kind)
+	data
+}
+
+fun Pem(data: String, kind: String) -> String {
+	let raw = encoding.Base64Encode(data)
+	var text = "-----BEGIN " + kind + "-----\n"
+	var start = 0
+	for start < raw.Len() {
+		let end = if start + 64 < raw.Len() { start + 64 } else { raw.Len() }
+		text += raw.Slice(start, end) + "\n"
+		start = end
+	}
+	text + "-----END " + kind + "-----\n"
+}
+
+fun DevKey() -> String {
+	unsafe {
+		var provider: I64 = 0
+		var key: I64 = 0
+		CryptoStatus(OpenProvider(&provider, 0, 0), "OpenProvider")
+		defer { _ = FreeKey(provider) }
+		let rsa = process.Wide("RSA")
+		defer { ffi.Free(rsa as *ffi.CVoid) }
+		// 不提供密钥名，密钥只在此进程的临时句柄中存在。
+		CryptoStatus(NewKey(provider, &key, rsa, 0, 0, 0), "NewKey")
+		defer { _ = FreeKey(key) }
+		let length = process.Wide("Length")
+		let policy = process.Wide("Export Policy")
+		defer { ffi.Free(length as *ffi.CVoid); ffi.Free(policy as *ffi.CVoid) }
+		var bits: U32 = 2048
+		var flags: U32 = 3
+		CryptoStatus(SetProperty(key, length, &bits, 4, 0), "Length")
+		CryptoStatus(SetProperty(key, policy, &flags, 4, 0), "Export Policy")
+		CryptoStatus(FinishKey(key, 0), "FinishKey")
+		let format = process.Wide("PKCS8_PRIVATEKEY")
+		defer { ffi.Free(format as *ffi.CVoid) }
+		let data = ffi.AllocBytes(8192) as *U8
+		defer { ffi.Free(data as *ffi.CVoid) }
+		var size: U32 = 0
+		CryptoStatus(ExportPrivate(key, 0, format, 0, data, 8192, &size, 0x40), "ExportPrivate")
+		Pem(ffi.StringFromBytes(data, size as I64), "PRIVATE KEY")
+	}
+}
+
+// 旧版开发密钥由 Godot 以 PKCS#1 保存。仅在内存中加上 PKCS#8 的 RSA 标识和长度。
+fun PrivateDer(pem: String) -> String {
+	if !pem.Trim().StartsWith("-----BEGIN RSA PRIVATE KEY-----") { return Der(pem, "PRIVATE KEY") }
+	let rsa = Der(pem, "RSA PRIVATE KEY")
+	Require(rsa.Len() >= 256 && rsa.Len() <= 8192, "Invalid RSA key size")
+	let versionAndAlgorithm = match encoding.HexDecode("020100300d06092a864886f70d0101010500") {
+		.Ok(value) => value
+		.Err(_) => ""
+	}
+	let octet = LE(0x8204,2) + LE(rsa.Len() >> 8,1) + LE(rsa.Len(),1) + rsa
+	let length = versionAndAlgorithm.Len() + octet.Len()
+	LE(0x8230,2) + LE(length >> 8,1) + LE(length,1) + versionAndAlgorithm + octet
+}
+
+fun SigningKey(pem: String) -> I64 {
+	let data = PrivateDer(pem)
+	unsafe {
+		var provider: I64 = 0
+		var key: I64 = 0
+		CryptoStatus(OpenProvider(&provider, 0, 0), "OpenProvider")
+		defer { _ = FreeKey(provider) }
+		let format = process.Wide("PKCS8_PRIVATEKEY")
+		defer { ffi.Free(format as *ffi.CVoid) }
+		pin (data) {
+			CryptoStatus(ImportPrivate(provider, 0, format, 0, &key, data.AsPtr(), data.Len() as U32, 0x40), "ImportPrivate")
+		}
+		key
+	}
+}
+
+fun PublicKey(key: I64) -> String {
+	unsafe {
+		let info = ffi.AllocBytes(4096) as *U8
+		let data = ffi.AllocBytes(4096) as *U8
+		defer { ffi.Free(info as *ffi.CVoid); ffi.Free(data as *ffi.CVoid) }
+		var size: U32 = 4096
+		var bytes: U32 = 4096
+		Require(PublicInfo(key, 0xffffffff as U32, 1, info, &size) != 0, "Cannot export public key")
+		Require(EncodePublic(1, 8, info, 0, 0, data, &bytes) != 0, "Cannot encode public key")
+		Pem(ffi.StringFromBytes(data, bytes as I64), "PUBLIC KEY")
+	}
+}
+
+fun ShaBytes(raw: String) -> String {
+	let bytes = StringBuilder.New()
+	for b in hash.Sha256Bytes(raw) { bytes.AppendByte(b) }
+	bytes.Build()
+}
+
+fun Proof(key: I64, message: String) -> String {
+	let digest = ShaBytes(message)
+	unsafe {
+		var alg = process.Wide("SHA256")
+		defer { ffi.Free(alg as *ffi.CVoid) }
+		let signature = ffi.AllocBytes(256) as *U8
+		defer { ffi.Free(signature as *ffi.CVoid) }
+		var bytes: U32 = 0
+		pin (digest) {
+			CryptoStatus(SignHash(key, &alg, digest.AsPtr(), 32, signature, 256, &bytes, 2), "SignHash")
+		}
+		Require(bytes == 256, "Expected RSA-2048")
+		ffi.StringFromBytes(signature, 256)
+	}
+}
+
+fun VerifyProof(pem: String, message: String, proof: String) -> Bool {
+	if proof.Len() != 256 { return false }
+	let der = Der(pem, "PUBLIC KEY")
+	let digest = ShaBytes(message)
+	unsafe {
+		let info = ffi.AllocBytes(4096) as *U8
+		defer { ffi.Free(info as *ffi.CVoid) }
+		var size: U32 = 4096
+		pin (der) {
+			Require(DecodePublic(1, 8, der.AsPtr(), der.Len() as U32, 0, 0, info, &size) != 0, "Invalid public key")
+		}
+		var key: I64 = 0
+		Require(ImportPublic(1, info, 0, 0, &key) != 0, "Cannot import public key")
+		defer { _ = ReleasePublic(key) }
+		let length = process.Wide("KeyLength")
+		defer { ffi.Free(length as *ffi.CVoid) }
+		var bits: U32 = 0
+		CryptoStatus(KeyProperty(key, length, &bits, 4, &size, 0), "KeyLength")
+		Require(bits == 2048, "Expected RSA-2048")
+		var alg = process.Wide("SHA256")
+		defer { ffi.Free(alg as *ffi.CVoid) }
+		var valid = false
+		pin (digest) {
+			pin (proof) {
+				valid = VerifyHash(key, &alg, digest.AsPtr(), 32, proof.AsPtr(), 256, 2) == 0
+			}
+		}
+		valid
+	}
+}

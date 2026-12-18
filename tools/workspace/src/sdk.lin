@@ -1,0 +1,86 @@
+//! SDK 压缩包与独立源码工程。相同版本允许重复生成，内容不同必须更换版本号。
+import std.fs
+import std.os
+import std.strings
+
+fun PublishSdk(tmp: String, names: List[String]) {
+	let lock = BuildLock("sdk_export")
+	defer { ReleaseBuildLock(lock) }
+	for name in names {
+		let dst = DIST+"/"+name
+		SafePath(dst)
+		Require(!fs.Exists(dst) || Digest(dst) == Digest(tmp+"/"+name),"Version exists with different content. Choose a new version.")
+	}
+	for name in names {
+		let dst = DIST+"/"+name
+		if !fs.Exists(dst) { Rename(tmp+"/"+name,dst,false) }
+		Println(dst+" "+Digest(dst))
+	}
+}
+
+fun StandaloneSource(id: String, dir: String, archive: String, lock: String) {
+	let game = GamePath(id)
+	Require(fs.Exists(game+"/game.json"),"Missing game " + id)
+	Copy(archive,dir+"/vendor/"+Base(archive))
+	Write(dir+"/vendor/"+Base(archive).Replace(".zip",".json"),lock)
+	Write(dir+"/"+SDK_LOCK,lock)
+	Write(dir+"/justfile",Read("tools/sdk/standalone.just").Replace("@GAME@",id))
+	Copy("tools/just/lin.just",dir+"/bootstrap/lin.just")
+	Copy(DEPENDENCIES,dir+"/bootstrap/dependencies.json")
+	for name in ["workspace/lin.toml","workspace/src/files.lin","workspace/src/archive.lin","workspace/src/sdk_lock.lin","shared/process/lin.toml","shared/process/src/process.lin"] {
+		Copy("tools/"+name,dir+"/bootstrap/"+name)
+	}
+	Copy("tools/sdk/bootstrap.lin",dir+"/bootstrap/workspace/src/main.lin")
+	for name in ["LICENSE",".gitattributes","AGENTS.md"] { Copy(name,dir+"/"+name) }
+	Write(dir+"/.gitmodules","")
+	Write(dir+"/.gitignore",Read(".gitignore")+"\n# Managed by just setup\n/framework/\n/tools/\n/tests/\n/docs/\n/plugins/\n/sdk.just\n/godot_lin.code-workspace\n!/vendor/framework-*.zip\n")
+	let intro = "# "+id+"\n\n游戏目录为 games/"+id+"。用 just setup 校验并恢复框架，再用 just test 验证，或用 just run 启动。\n\n"
+	let guide = "开发时运行 just dev，使用 just validate 检查配置和资源。独立工程会自动传入游戏名。恢复后可阅读 [框架手册](docs/framework.md)。\n\n"
+	let upgrade = "将可信的框架 ZIP 和 JSON 放进 vendor/。运行 just upgrade-framework <版本> 查看差异，追加 --apply 做隔离验证并切换。保留旧版本归档，用 just rollback-framework --apply 回退。\n"
+	Write(dir+"/README.md",intro+guide+upgrade)
+	let skip = SourceSkip()
+	skip.Push("data")
+	for part in EditorSkip(game+"/godot") { skip.Push(part) }
+	for file in Files(game,skip) {
+		if IgnoreSource(file) || HasSuffix(file.ToLower(),[".exe",".dll",".so",".dylib",".pdb",".apk",".lbc",".linmeta",".zip",".wasm",".log",".tmp"]) { continue }
+		PublicCopy("games/"+id+file.Slice(game.Len(),file.Len()),file,dir)
+	}
+}
+
+fun ExportSdk(standalone: Bool) {
+	let args = os.Env("LIN_ARGS").Trim().Split(" ")
+	Require(args.Len() == (if standalone { 2 } else { 1 }),"just sdk <version> | just standalone <game> <version>")
+	let version = args[args.Len()-1]
+	Require(SdkVersion(version),"Expected an SDK version like 1.0.0")
+	let tmp = Temp(DIST+"/.state")
+	PublishSdk(tmp,PrepareSdk(tmp,version,if standalone { args[0] } else { "" }))
+	RemoveTree(tmp)
+}
+
+fun TestSdk() {
+	let game = os.Env("LIN_ARGS").Trim().Split(" ")[0]
+	Require(ValidID(game),"just test-sdk <game> [--wechat]")
+	let tmp = Temp(CACHE)
+	let names = PrepareSdk(tmp,"0.0.1",game)
+	Run("node",["tests/sdk/upgrade.mjs",tmp+"/"+names[0]],"","")
+	RemoveTree(tmp)
+}
+
+fun PrepareSdk(tmp: String, version: String, game: String) -> List[String] {
+	let base = "framework-"+version
+	let kit = tmp+"/sdk"
+	let archive = tmp+"/"+base+".zip"
+	StageSources(kit,true)
+	let files = SdkHashes(kit)
+	_ = PackZip(kit,archive)
+	let lock = DescribeSdk(kit,version,Digest(archive),files)
+	if game != "" {
+		let name = game+"_source_"+version+".zip"
+		StandaloneSource(game,tmp+"/source",archive,lock)
+		_ = PackZip(tmp+"/source",tmp+"/"+name)
+		return [name]
+	} else {
+		Write(tmp+"/"+base+".json",lock)
+		return [base+".zip",base+".json"]
+	}
+}

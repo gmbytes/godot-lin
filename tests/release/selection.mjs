@@ -1,5 +1,4 @@
-// Wire format shared by signing, packaging and the CDN verification command.
-// The runtime independently reconstructs this canonical string in Lin.
+// 用独立实现核对客户端和发布工具的签名格式。
 import assert from 'node:assert/strict'
 import {createHash,verify} from 'node:crypto'
 

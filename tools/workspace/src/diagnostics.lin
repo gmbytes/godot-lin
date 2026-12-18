@@ -1,5 +1,7 @@
 //! Source maps are developer artifacts only. They stay outside packages and fixed digests.
 import std.fs
+import std.os
+import process
 import std.strings
 
 fun MapEntry(to: String,from: String) -> String { "["+Quote(to)+","+Quote(from)+"]" }
@@ -53,4 +55,24 @@ fun MapDiagnostic(cwd: String,output: String) -> String {
         lines.Append("\n")
     }
     lines.Build()
+}
+
+
+fun RunProcess(program: String, args: List[String], cwd: String, log: String, distro: String) {
+	if distro != "" { process.Set("WSL_UTF8", "1") }
+	if log != "" {
+		Dir(Parent(log))
+		CheckLink(log)
+	}
+	let command = CommandLine(program, args, distro)
+	let status = process.Start(command, cwd, log)
+	if status != 0 {
+		if log != "" && fs.Exists(log) { Println(MapDiagnostic(cwd, Read(log))) }
+		Println("Failed: " + command)
+		os.Exit(status)
+	}
+}
+
+fun Run(program: String, args: List[String], cwd: String, log: String) {
+	RunProcess(program, args, cwd, log, "")
 }

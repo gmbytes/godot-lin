@@ -1,0 +1,82 @@
+//! SDK 生成与独立工程恢复共用同一份组件清单和内容校验。
+import std.fs
+import std.hash
+import std.strings
+import std.json
+
+const SDK_LOCK = "framework.lock.json"
+const SDK_PREVIOUS = "framework.previous.json"
+
+fun SdkRoots() -> List[String] {
+	["framework","plugins","tools","tests","docs","sdk.just","godot_lin.code-workspace"]
+}
+
+fun SdkVersion(version: String) -> Bool {
+	let pair = version.Split("-")
+	if pair.Len() > 2 || pair[0].Split(".").Len() != 3 || version.EndsWith("-") || version.Len() > 72 { return false }
+	for part in pair[0].Split(".") {
+		if part.Len() == 0 || part.Len() > 5 { return false }
+		for i in 0..part.Len() { if !part.ByteAt(i).IsAsciiDigit() { return false } }
+	}
+	if pair.Len() == 2 {
+		let tag = pair[1]
+		for i in 0..tag.Len() {
+			let c = tag.ByteAt(i)
+			if !c.IsAsciiDigit() && (c < b'a' || c > b'z') { return false }
+		}
+	}
+	true
+}
+
+fun SdkHashes(dir: String) -> Map[String,String] {
+	let files: Map[String,String] = Map.New()
+	let roots = SdkRoots()
+	let seen: Set[String] = Set.New()
+	var total = 0
+	for name in Files(dir,[]) {
+		let file = name.Slice(dir.Len()+1,name.Len())
+		let root = file.Split("/")[0]
+		Require(Has(roots,root) && ArchiveName(file) && !seen.Has(file.ToLower()),"Invalid SDK entry " + file)
+		Require((root == file) == Has(["sdk.just","godot_lin.code-workspace"],root),"Invalid SDK root " + root)
+		let data = Read(name)
+		total += data.Len()
+		Require(total <= 268435456,"Oversized SDK")
+		files.Set(file,hash.Sha256Hex(data))
+		seen.Add(file.ToLower())
+	}
+	for name in roots { Require(fs.Exists(dir+"/"+name),"Missing SDK root " + name) }
+	files
+}
+
+fun SdkComponent(files: Map[String,String], root: String) -> String {
+	let keys = files.Keys()
+	keys.Sort()
+	let hashes: List[String] = []
+	for file in keys {
+		if file.StartsWith(root+"/") { hashes.Push(file+"\0"+files.GetOr(file,"")) }
+	}
+	hash.Sha256Hex(String.Join(hashes,"\n"))
+}
+
+fun DescribeSdk(dir: String, version: String, sum: String, files: Map[String,String]) -> String {
+	Require(SdkVersion(version),"Expected an SDK version like 1.0.0")
+	let deps = Json(dir+"/plugins/third-party/dependencies.json")
+	let parts = ["\"schema\":1","\"version\":"+Quote(version),"\"sha256\":"+Quote(sum),"\"files\":"+files.Keys().Len().ToString()]
+	parts.Push("\"lin\":"+Quote(Field(deps.Get("lin"),"version")))
+	parts.Push("\"godot\":"+Quote(Field(deps.Get("godot"),"version")))
+	let components = [
+		"\"framework\":"+Quote(SdkComponent(files,"framework")),
+		"\"tools\":"+Quote(SdkComponent(files,"tools")),
+		"\"bindings\":"+Quote(SdkComponent(files,"plugins/godot-lin-binding")),
+		"\"wechat\":"+Quote(SdkComponent(files,"plugins/godot-lin-for-mini-game"))
+	]
+	parts.Push("\"components\":{"+String.Join(components,",")+"}")
+	"{" + String.Join(parts,",") + "}\n"
+}
+
+fun ValidateSdkLock(actual: ^json.JsonValue, expected: ^json.JsonValue) {
+	Require(Members(actual).Len() == Members(expected).Len(),"SDK does not match lock")
+	for item in Members(expected) {
+		if item.key == "components" { ValidateSdkLock(actual.Get(item.key),item.val) } else { Require(actual.Get(item.key).Stringify() == item.val.Stringify(),"SDK does not match lock: " + item.key) }
+	}
+}

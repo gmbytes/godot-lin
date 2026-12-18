@@ -47,7 +47,7 @@ godot-lin/
 | 改所有游戏的 UI、日志、事件、网络、下载或调试 | [ui/](../framework/fixed/ui/) · [game_services/](../framework/fixed/game_services/) 与 [Lin 服务接口](../framework/fixed/lin_services/services.lin) | `just services <id>` |
 | 改启动、版本、资源或存档 | [game_bootstrap/](../framework/fixed/game_bootstrap/) · [game_resources/](../framework/fixed/game_resources/) · [game_state/](../framework/fixed/game_state/) | `just live <id>` 和 `just updates <id>` |
 | 添加 Godot API | [生成配置](../plugins/godot-lin-binding/tools/bindgen/profile.lin)、[原生调用](../plugins/godot-lin-binding/src/nodes.lin)、[WASM 绑定生成](../tools/workspace/src/bindings.lin)与[Godot 宿主](../framework/platforms/web/lin_host/) | `just generate`、`just check --api`、`just binding-all`、`just binding-scenes` |
-| 处理微信宿主差异 | [平台脚本](https://github.com/gmbytes/godot-lin-for-mini-game)、[导出适配](../tools/exporters/wechat/) | `just test <id> -p wechat`，再用[开发者工具](wechat.md)验证 |
+| 处理微信宿主差异 | [平台脚本](https://github.com/gmbytes/godot-lin-for-mini-game)、[导出适配](../tools/workspace/src/wechat.lin) | `just test <id> -p wechat`，再用[开发者工具](wechat.md)验证 |
 | 修改新游戏默认内容 | [starter/](../framework/templates/starter/) | `just check --starter`，只影响之后新建的游戏 |
 
 ## 游戏宿主与框架的边界
@@ -61,8 +61,8 @@ godot-lin/
 [工具目录说明](../tools/readme.md)列出各个工具的入口、用途和测试命令。
 
 1. [项目描述](../tools/workspace/src/project.lin)读取游戏配置并计算目标路径。[构建工具](../tools/workspace/src/pipeline.lin)从游戏、框架和所选平台组装源码。
-2. [导出工具](../tools/exporters/)按平台准备 Godot 工程。Windows 开发时同步到游戏自己的 `godot/`，其他导出在 `bin/games/<id>/<目标>/project/` 中完成。
-3. [构建程序](../tools/workspace/src/catalog.lin)生成清单和累计补丁，再由[签名工具](../tools/release/crypto.mjs)签署清单与版本指针。[打包入口](../tools/bundle/main.mjs)只收集指定源码或固定包。
+2. [导出工具](../tools/workspace/src/platforms.lin)按平台准备 Godot 工程。Windows 开发时同步到游戏自己的 `godot/`，其他导出在 `bin/games/<id>/<目标>/project/` 中完成。
+3. [构建程序](../tools/workspace/src/catalog.lin)生成清单和累计补丁，再由[签名工具](../tools/workspace/src/release.lin)签署清单与版本指针。[打包入口](../tools/workspace/src/bundle.lin)只收集指定源码或固定包。
 4. [运行时测试](../tests/runtime/)负责服务、热更新和恢复。[平台测试](../tests/platforms/)负责桌面、雷电、浏览器和微信。[空包测试](../tests/empty_sizes/readme.md)比较同一平台的空场景和最小框架。每个游戏的断言、操作坐标和输入数据随游戏维护。
 
 共享代码不依赖某个示例的路径或名字。新增平台沿用同一套游戏源码、Godot.Lin、资源清单与版本系统。平台差异放在 `framework/platforms/` 和对应的导出器中。具体能力见[架构计划](plans/godot_lin_hot_update.md)。

@@ -9,6 +9,7 @@ fun ExportTemplate(name: String) -> String {
 		"windows_release_x86_64.exe" => "1313683665 37350836 582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb"
 		"linux_release.x86_64" => "818517690 30271306 b82e14a8372e07ac58abf333459175bbe2c156e2c66258390dcc7adb4900a535"
 		"android_release.apk" => "120123576 102062471 6318a9e7dc145a42da13f5223402efc3012dac2bafab33844ffcf4b876e34e48"
+		"macos.zip" => "848789084 118214458 f96640cbbf5c126cd32f021459a08635e184aa04a7d98aabf10cbaec97946197"
 		"web_nothreads_release.zip" => "1123487494 9688851 db4f4b1b66353f7e33e0f190dc2e608e50970a1995e8ad9628e8d2852e57105a"
 		_ => ""
 	}
@@ -22,8 +23,7 @@ fun ExportTemplate(name: String) -> String {
 		let tmp = Temp(DEPS + "/templates")
 		let path = tmp + "/entry"
 		Run("curl.exe", ["-fsSL", "--retry", "2", "--max-filesize", (size + 600).ToString(), "-r", parts[0] + "-" + (start + size + 511).ToString(), "-o", path, Field(Spec("godot"), "templates_url")], "", "")
-		let unpack = "$ErrorActionPreference='Stop'; $s=[IO.File]::OpenRead('" + path + "'); $r=[IO.BinaryReader]::new($s); if($r.ReadUInt32() -ne 67324752){throw 'Invalid ZIP'}; $s.Position=26; $s.Position=30+$r.ReadUInt16()+$r.ReadUInt16(); $d=[IO.Compression.DeflateStream]::new($s,[IO.Compression.CompressionMode]::Decompress); $out=[IO.File]::Create('" + tmp + "/out'); try{$d.CopyTo($out)} finally{$out.Dispose();$d.Dispose();$s.Dispose()}"
-		Run("powershell.exe", ["-NoProfile", "-Command", unpack], "", "")
+		UnpackTemplate(Read(path), name, size, tmp)
 		Checksum(tmp + "/out", parts[2])
 		Rename(tmp + "/out", dest, false)
 		RemoveTree(tmp)
@@ -60,7 +60,10 @@ fun EnvOr(key: String, fallback: String) -> String {
 }
 
 fun Android(g: Game, project: String, dest: String, smoke: Bool, bare: Bool) {
-	let java = EnvOr("LIN_GAME_JAVA", "C:/Program Files/JetBrains/JetBrains Rider 2025.2.0.1/jbr")
+	let jdk = Absolute(DEPS + "/toolchains/jdk-17")
+	let fallback = if fs.Exists(jdk + "/bin/java.exe") { jdk } else { EnvOr("JAVA_HOME","C:/Program Files/JetBrains/JetBrains Rider 2025.2.0.1/jbr") }
+	let java = EnvOr("LIN_GAME_JAVA", fallback).Replace("\\","/")
+	Require(fs.Exists(java + "/bin/keytool.exe") && fs.Exists(java + "/bin/java.exe"), "请设置 LIN_GAME_JAVA 或 JAVA_HOME 指向完整 JDK")
 	let sdk = EnvOr("LIN_GAME_SDK", Absolute(DEPS + "/toolchains/android_sdk"))
 	let tools = sdk + "/build-tools/" + EnvOr("LIN_GAME_BUILD_TOOLS", "36.1.0")
 	// Godot shares editor settings and a second-resolution temporary APK name
@@ -110,10 +113,24 @@ fun Android(g: Game, project: String, dest: String, smoke: Bool, bare: Bool) {
 	let signer = tools + "/lib/apksigner.jar"
 	Run(java + "/bin/java.exe", ["-jar", signer, "sign", "--ks", ks, "--ks-pass", "pass:android", "--out", final, apk], "", "")
 	Run(java + "/bin/java.exe", ["-jar", signer, "verify", final], "", "")
+	// ELF 段对齐和 APK 内未压缩 .so 的偏移是两项独立检查。
+	Run(tools + "/zipalign.exe", ["-c", "-P", "16", "4", final], "", "")
 	let log = Parent(project) + "/apk_files.txt"
 	Run("tar.exe", ["-tf", final], "", log)
 	Require(!Read(log).Contains(".dll") && Read(log).Contains("lib/" + abi + "/libgame.so") != bare, "Unexpected APK libraries")
-	Println(Absolute(final))
+	// 校验实际打包的所有 .so，覆盖 Godot 以及随模板附带的 C++ 运行时。
+	let tmp = Temp(CACHE)
+	Run("tar.exe",["-xf",final,"-C",tmp,"lib/"+abi],"","")
+	let libs = Files(tmp+"/lib/"+abi,[])
+	Require(libs.Len() > 0,"Missing Android native libraries")
+	for file in libs {
+		if !file.EndsWith(".so") { continue }
+		let hosted = Base(file) == "libgame.so"
+		if hosted { Require(Digest(file) == Digest(Binary(g)),"APK contains a different libgame.so") }
+		InspectElf(Read(file),g.target,hosted)
+	}
+	RemoveTree(tmp)
+	Println("PASS APK " + abi + " ELF and ZIP alignment " + Absolute(final))
 }
 
 fun WebPage(g: Game) -> String {

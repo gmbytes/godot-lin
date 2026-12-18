@@ -1,16 +1,15 @@
 # 用同一框架接入自己的游戏
 
-在根目录执行 `just setup`。`just check --api --starter` 独立验证绑定和模板，不向 `games/` 写入游戏。`<id>` 代表自己的[项目 ID](naming.md)。
+在根目录执行 `just setup`。`just check --api --starter` 独立验证绑定和模板，不向 `games/` 写入游戏。下文的 `my_game` 代表自己的[项目 ID](naming.md)。
 
-```powershell
-$id = Read-Host '游戏 ID'
-just new $id
-just build $id
-just test $id
-just run $id
+```text
+just new my_game
+just build my_game
+just test my_game
+just run my_game
 ```
 
-默认横屏按宽度适配。竖屏项目使用 `just new $id --orientation portrait`，按高度适配。两种方式任选其一。已有项目用 `just migrate $id` 只读比较配置和页面注册点，可传 `--orientation` 查看改方向的差异。保留 ID、包名和存档，修改前检查自己的 UI、场景和输入。使用 `just validate $id` 复查引用。
+默认横屏按宽度适配。竖屏项目使用 `just new my_game --orientation portrait`，按高度适配。两种方式任选其一。已有项目用 `just migrate my_game` 只读比较配置和页面注册点，可传 `--orientation` 查看改方向的差异。保留 ID、包名和存档，修改前检查自己的 UI、场景和输入。使用 `just validate my_game` 复查引用。
 
 新项目只复制 [starter](../framework/templates/starter)，起始玩法是点击移动的星星。构建时自动接入 UI 管理、事件、存档和网络等服务。新游戏与 Tower 共用框架与平台目录，各自拥有源码、场景、包名、签名密钥、导出物和存档。可用 `just paths <id>` 核对路径。新建后先确认能得分，再逐步换掉下列文件。
 
@@ -82,7 +81,7 @@ fun ReadView(g: ^Game, kind: I64) -> List[I32]
 
 开发时用 `just dev <id>` 自动预览，或用 `just run <id> --watch` 手动监听。以下在另一个终端操作已有 v1 和 v2 的 Tower。新项目需先添加匹配的版本配置和实际改动。
 
-```powershell
+```text
 just patch tower --version 2
 just patch tower --version 2 --resources-only
 just patch tower --version 0

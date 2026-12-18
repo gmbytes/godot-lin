@@ -1,0 +1,148 @@
+//! Windows x64 直接启动程序。命令行只传递参数，工作目录和日志使用 Win32 句柄。
+import std.ffi
+import std.os
+import std.strings
+
+@ReprC
+struct Startup {
+	size: U32 = 104
+	reserved: I64 = 0
+	desktop: I64 = 0
+	title: I64 = 0
+	x: U32 = 0
+	y: U32 = 0
+	width: U32 = 0
+	height: U32 = 0
+	cols: U32 = 0
+	rows: U32 = 0
+	attributes: U32 = 0
+	flags: U32 = 0
+	show: U16 = 0
+	bytes: U16 = 0
+	extra: I64 = 0
+	input: I64 = 0
+	output: I64 = 0
+	error: I64 = 0
+}
+
+@ReprC
+struct Child {
+	process: I64 = 0
+	thread: I64 = 0
+	pid: U32 = 0
+	tid: U32 = 0
+}
+
+@ReprC
+struct Security {
+	size: U32 = 24
+	descriptor: I64 = 0
+	inherit: I32 = 1
+}
+
+@Extern("MultiByteToWideChar", lib: "kernel32")
+unsafe fun Convert(cp: U32, flags: U32, src: *U8, count: I32, dst: *U16, length: I32) -> I32
+@Extern("CreateFileW", lib: "kernel32")
+unsafe fun CreateFile(path: *U16, access: U32, sharing: U32, security: *Security, creation: U32, flags: U32, template: I64) -> I64
+@Extern("CreateProcessW", lib: "kernel32")
+unsafe fun Create(app: I64, command: *U16, process: I64, thread: I64, inherit: I32, flags: U32, env: I64, cwd: *U16, startup: *Startup, child: *Child) -> I32
+@Extern("GetStdHandle", lib: "kernel32")
+unsafe fun StdHandle(id: I32) -> I64
+@Extern("WaitForSingleObject", lib: "kernel32")
+unsafe fun Wait(handle: I64, milliseconds: U32) -> U32
+@Extern("GetExitCodeProcess", lib: "kernel32")
+unsafe fun ExitCode(handle: I64, status: *U32) -> I32
+@Extern("GetLastError", lib: "kernel32")
+unsafe fun LastError() -> U32
+@Extern("CloseHandle", lib: "kernel32")
+unsafe fun Close(handle: I64) -> I32
+@Extern("SetEnvironmentVariableW", lib: "kernel32")
+unsafe fun SetEnv(key: *U16, value: *U16) -> I32
+
+fun Check(ok: Bool, message: String) {
+	if !ok {
+		let code = unsafe { LastError() }
+		Println(message + " (Windows " + code.ToString() + ")")
+		os.Exit(1)
+	}
+}
+
+pub unsafe fun Wide(p: String) -> *U16 {
+	Check(!p.Contains("\0"), "路径或参数包含空字符")
+	let s = p + "\0"
+	unsafe {
+		let data = ffi.AllocBytes(2 * s.Len()) as *U16
+		pin (s) {
+			Check(Convert(65001, 8, s.AsPtr(), s.Len() as I32, data, s.Len() as I32) > 0, "无效的 UTF-8 参数")
+		}
+		data
+	}
+}
+
+pub fun Set(key: String, value: String) {
+	unsafe {
+		let k = Wide(key)
+		defer { ffi.Free(k as *ffi.CVoid) }
+		let v = Wide(value)
+		defer { ffi.Free(v as *ffi.CVoid) }
+		Check(SetEnv(k, v) != 0, "无法设置环境变量 " + key)
+	}
+}
+
+// 按 Windows argv 规则转义引号及引号前的反斜杠，保留空参数。
+pub fun Arg(s: String) -> String {
+	Check(!s.Contains("\0") && !s.Contains("\r") && !s.Contains("\n"), "无效的程序参数")
+	var value = "\""
+	var start = 0
+	var slashes = ""
+	for i in 0..s.Len() {
+		let c = s.ByteAt(i)
+		if c == 34 {
+			value += s.Slice(start, i) + slashes + "\\\""
+			start = i + 1
+		}
+		slashes = if c == 92 { slashes + "\\" } else { "" }
+	}
+	value + s.Slice(start, s.Len()) + slashes + "\""
+}
+
+pub fun Command(program: String, args: List[String]) -> String {
+	Check(program != "" && !program.Contains("\""), "无效的程序名")
+	var command = Arg(program)
+	for arg in args { command += " " + Arg(arg) }
+	command
+}
+
+pub fun Start(command: String, cwd: String, log: String) -> I64 {
+	unsafe {
+		let line = Wide(command)
+		defer { ffi.Free(line as *ffi.CVoid) }
+		let dir = Wide(if cwd == "" { "." } else { cwd })
+		defer { ffi.Free(dir as *ffi.CVoid) }
+		var info = Startup{}
+		var child = Child{}
+		if log != "" {
+			let file = Wide(log)
+			defer { ffi.Free(file as *ffi.CVoid) }
+			var security = Security{}
+			let handle = CreateFile(file, 0x40000000, 1, &security, 2, 0x80, 0)
+			Check(handle != -1, "无法写入日志 " + log)
+			info.flags = 0x100
+			info.input = StdHandle(-10)
+			info.output = handle
+			info.error = handle
+		}
+		let ok = Create(0, line, 0, 0, 1, 0, 0, dir, &info, &child)
+		Check(ok != 0, "无法启动 " + command)
+		if log != "" { _ = Close(info.output) }
+		_ = Close(child.thread)
+		defer { _ = Close(child.process) }
+		var status: U32 = 1
+		Check(Wait(child.process, 0xFFFFFFFF as U32) == 0 && ExitCode(child.process, &status) != 0, "无法读取退出代码")
+		status as I64
+	}
+}
+
+pub fun Run(program: String, args: List[String]) -> I64 {
+	Start(Command(program, args), "", "")
+}

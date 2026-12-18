@@ -1,0 +1,92 @@
+//! 在 bin 下隔离 Godot 源码、上游编译工具链和两种模板。
+import std.fs
+import std.strings
+import std.hash
+import process
+
+const WEB_ENGINE = "framework/platforms/web"
+
+fun WebInputs() -> List[String] {
+	["build_engine.just", "compact.patch", "lin_host/register_types.cpp", "lin_host/register_types.h"]
+}
+
+fun WebToolchain() -> String {
+	hash.Sha256Hex(Field(Spec("godot"), "commit") + Spec("emscripten").Stringify() + Spec("uv").Stringify())
+}
+
+fun WebMetadata(variant: String, zip: String) -> String {
+	let parts = ["\"variant\":" + Quote(variant), "\"sha256\":" + Quote(Digest(zip)), "\"toolchain\":" + Quote(WebToolchain())]
+	for name in WebInputs() { parts.Push(Quote(name) + ":" + Quote(Digest(WEB_ENGINE + "/" + name))) }
+	"{" + String.Join(parts, ",") + "}\n"
+}
+
+fun TemplateCurrent(dir: String, variant: String) -> Bool {
+	for name in ["godot.zip", "engine.json", "godot_copyright.txt"] {
+		if !fs.Exists(dir + "/" + name) || fs.IsDirectory(dir + "/" + name) { return false }
+	}
+	let meta = Json(dir + "/engine.json")
+	if Field(meta, "variant") != variant || Field(meta, "toolchain") != WebToolchain() { return false }
+	for name in WebInputs() {
+		if Field(meta, name) != Digest(WEB_ENGINE + "/" + name) { return false }
+	}
+	Read(dir + "/godot_copyright.txt").Trim() != "" && Field(meta, "sha256") == Digest(dir + "/godot.zip")
+}
+
+fun WebSource(variant: String) -> String {
+	let spec = Spec("godot")
+	let base = DEPS + "/web/" + variant
+	let dir = base + "/godot"
+	let stamp = base + "/source.sha256"
+	let patch = WEB_ENGINE + "/compact.patch"
+	let version = Field(spec, "commit") + (if variant == "compact_2d" { Digest(patch) } else { "" })
+	SafePath(dir)
+	if !fs.Exists(dir) {
+		let repo = Repository("godot_4_8", spec)
+		let stage = Temp(base)
+		Println("准备 Godot " + Field(spec, "version") + " " + variant)
+		Snapshot(repo, spec, stage, [])
+		if variant == "compact_2d" {
+			// 在隔离快照中打补丁，避免 git 向上找到主工程。
+			Run("git", ["init", "-q"], stage, "")
+			Run("git", ["apply", "--check", Absolute(patch)], stage, "")
+			Run("git", ["apply", Absolute(patch)], stage, "")
+			RemoveTree(stage + "/.git")
+		}
+		Rename(stage, dir, false)
+		Write(stamp, version)
+	}
+	Require(fs.ReadText(stamp) == version, "请移走过期的引擎构建缓存 " + base)
+	let dest = base + "/modules/lin_host/"
+	// 直接复用此 Godot 版本的通用 C++ 模块规则，保持上游文件原样。
+	for file in ["SCsub", "config.py"] { Copy(dir + "/modules/bmp/" + file, dest + file) }
+	for file in ["register_types.cpp", "register_types.h"] { Copy(WEB_ENGINE + "/lin_host/" + file, dest + file) }
+	dir
+}
+
+fun CompileWebEngine(variant: String, output: String) {
+	let lock = BuildLock("web_engine")
+	defer { ReleaseBuildLock(lock) }
+	if TemplateCurrent(output, variant) { return }
+	let ems = NativeTool("emscripten")
+	let uvx = NativeTool("uv")
+	let dir = WebSource(variant)
+	process.Set("LIN_WEB_EMSCRIPTEN", Absolute(Parent(Parent(ems))))
+	process.Set("LIN_WEB_UVX", uvx)
+	Run("just", ["--justfile", WEB_ENGINE + "/build_engine.just", "compile", variant], "", "")
+	let archives: List[String] = []
+	for file in Entries(dir + "/bin") {
+		if file.StartsWith("godot.web.template_release.wasm32") && file.EndsWith(".zip") {
+			archives.Push(dir + "/bin/" + file)
+		}
+	}
+	Require(archives.Len() == 1, "Godot 必须输出唯一的 Web 模板")
+	let stage = Temp(output)
+	Copy(archives[0], stage + "/godot.zip")
+	ExtractWebEngine(stage + "/godot.zip", stage)
+	Copy(dir + "/COPYRIGHT.txt", stage + "/godot_copyright.txt")
+	Write(stage + "/engine.json", WebMetadata(variant, stage + "/godot.zip"))
+	for name in ["godot.zip", "godot_copyright.txt", "engine.json"] {
+		Rename(stage + "/" + name, output + "/" + name, true)
+	}
+	RemoveTree(stage)
+}

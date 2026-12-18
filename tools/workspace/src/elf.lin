@@ -1,0 +1,138 @@
+//! Lin 0.13.1 的共享运行时通过 DT_INIT_ARRAY / DT_FINI_ARRAY 进入和退出。
+//! 裸绑定不携带运行时，不在这里要求其具备构造器。
+import std.strings
+
+struct ElfLoad {
+	addr: I64
+	offset: I64
+	size: I64
+	mem: I64
+	flags: I64
+}
+
+fun ElfOffset(loads: List[ElfLoad], address: I64, bytes: I64, label: String) -> I64 {
+	for seg in loads {
+		let delta = address - seg.addr
+		if delta >= 0 && bytes > 0 && delta <= seg.size - bytes {
+			return seg.offset + delta
+		}
+	}
+	Require(false, "ELF 字段超出映射范围 " + label)
+	-1
+}
+
+fun ElfEntry(data: String, loads: List[ElfLoad], tags: Map[I64,I64], tag: I64, arm: Bool) -> I64 {
+	let label = if tag == 25 { "DT_INIT_ARRAY" } else { "DT_FINI_ARRAY" }
+	let slot = tags.GetOr(tag, 0)
+	Require(slot > 0 && slot % 8 == 0 && tags.GetOr(tag+2,0) == 8, "Missing or invalid " + label)
+	let pc = ReadLE(data, ElfOffset(loads,slot,8,label), 8)
+	Require(pc > 0 && (!arm || pc%4 == 0), "Invalid " + label)
+	var executable = false
+	for seg in loads {
+		if seg.flags & 1 != 0 && pc >= seg.addr && pc - seg.addr < seg.size { executable = true }
+	}
+	Require(executable, "Non-executable " + label)
+	let bytes = tags.GetOr(8,0)
+	Require(tags.GetOr(9,0) == 24 && bytes > 0 && bytes % 24 == 0, "Invalid DT_RELA")
+	let start = ElfOffset(loads,tags.GetOr(7,0),bytes,"DT_RELA")
+	var matches = 0
+	for i in 0..(bytes/24) {
+		let at = start + i * 24
+		if ReadLE(data,at,8) != slot { continue }
+		let relative = if arm { 1027 } else { 8 }
+		Require(ReadLE(data,at+8,8) == relative && ReadLE(data,at+16,8) == pc,"Invalid relocation for " + label)
+		matches += 1
+	}
+	Require(matches == 1, "Missing or duplicate relocation for " + label)
+	pc
+}
+
+fun CheckElf(path: String, target: String) {
+	InspectElf(Read(path),target,true)
+}
+
+// 这是目标产物的最小段对齐，与运行构建任务的机器或连接的模拟器页大小无关。
+fun ElfPage(target: String) -> I64 {
+	if target.EndsWith("-android") { 16384 } else { 4096 }
+}
+
+fun ElfAligned(page: I64, boundary: I64, off: I64, addr: I64) -> Bool {
+	boundary >= page && boundary & (boundary-1) == 0 && off%boundary == addr%boundary
+}
+
+// 保护区结束于加载段末尾时，向上取整不会覆盖同段后续的可写数据。
+fun AndroidRelro(loads: List[ElfLoad], start: I64, end: I64, page: I64) -> Bool {
+	if end%page == 0 { return true }
+	for load in loads {
+		if load.addr <= start && load.addr+load.mem == end { return true }
+	}
+	false
+}
+
+// 谷歌的兼容性检查适用于 APK 内所有 64 位动态库。只有 libgame.so 使用 Lin 运行时。
+fun InspectElf(data: String, target: String, hosted: Bool) {
+	let arm = target == "aarch64-android"
+	let machine = if arm { 183 } else { 62 }
+	let page = ElfPage(target)
+	Require(arm || Has(["x86_64-linux","x86_64-android"], target), "Unknown ELF target")
+	Require(data.Len() >= 64 && ReadLE(data,0,4) == 0x464c457f && ReadLE(data,4,3) == 0x010102, "Invalid ELF64")
+	Require(ReadLE(data,16,2) == 3 && ReadLE(data,18,2) == machine, "Unexpected ELF architecture")
+	let base = ReadLE(data,32,8)
+	let count = ReadLE(data,56,2)
+	Require(ReadLE(data,54,2) == 56 && base >= 64 && base <= data.Len()-count*56, "Invalid program header table")
+	let loads: List[ElfLoad] = []
+	var dynStart = -1
+	var dynSize = 0
+	var relroStart = -1
+	var relroEnd = -1
+	for i in 0..count {
+		let at = base + i * 56
+		let kind = ReadLE(data,at,4)
+		if kind != 1 && kind != 2 && kind != 0x6474e552 { continue }
+		let flags = ReadLE(data,at+4,4)
+		let off = ReadLE(data,at+8,8)
+		let addr = ReadLE(data,at+16,8)
+		let size = ReadLE(data,at+32,8)
+		let mem = ReadLE(data,at+40,8)
+		Require(addr >= 0 && off >= 0 && size >= 0 && size <= mem && off <= data.Len()-size,"Truncated ELF segment")
+		if kind == 1 {
+			let boundary = ReadLE(data,at+48,8)
+			Require(flags & 3 != 3, "Writable executable ELF LOAD")
+			Require(ElfAligned(page,boundary,off,addr), target + " ELF LOAD 对齐不符，p_align=" + boundary.ToString() + "，要求至少 " + page.ToString() + " 字节且文件偏移与虚拟地址同余")
+			loads.Push(ElfLoad{ addr: addr; offset: off; size: size; mem: mem; flags: flags })
+		} else if kind == 2 {
+			Require(dynStart == -1 && size%16 == 0, "Invalid PT_DYNAMIC")
+			dynStart = off
+			dynSize = size
+		} else {
+			Require(relroStart < 0 && mem > 0 && addr+mem > addr,"Invalid PT_GNU_RELRO")
+			relroStart = addr
+			relroEnd = addr+mem
+		}
+	}
+	Require(dynStart >= 0 && (!hosted || relroStart >= 0),"Missing PT_DYNAMIC or PT_GNU_RELRO")
+	Require(loads.Len() > 0, "Missing ELF LOAD")
+	if target.EndsWith("-android") && relroStart >= 0 {
+		Require(AndroidRelro(loads,relroStart,relroEnd,page),"Unaligned Android GNU_RELRO end with trailing writable data")
+	}
+	if !hosted { return }
+	let tags: Map[I64,I64] = Map.New()
+	var end = false
+	for i in 0..(dynSize / 16) {
+		let at = dynStart + 16*i
+		let tag = ReadLE(data,at,8)
+		if tag == 0 { end = true; break }
+		if tag == 5 || (tag >= 7 && tag <= 10) || (tag >= 25 && tag <= 28) {
+			Require(!tags.Has(tag), "Duplicate ELF dynamic tag")
+			tags.Set(tag,ReadLE(data,at+8,8))
+		}
+	}
+	Require(end, "Missing DT_NULL")
+	let init = ElfEntry(data,loads,tags,25,arm)
+	let fini = ElfEntry(data,loads,tags,26,arm)
+	Require(init != fini, "ELF constructors must differ")
+	let length = tags.GetOr(10,0)
+	let offset = ElfOffset(loads,tags.GetOr(5,0),length,"DT_STRTAB")
+	Require(!data.Slice(offset,offset+length).Contains("__libc_start_main\0"), "Executable startup in Lin shared library")
+	Println("PASS Lin shared runtime " + target + " INIT_ARRAY=" + init.ToString() + " FINI_ARRAY=" + fini.ToString() + " page=" + page.ToString())
+}

@@ -1,0 +1,119 @@
+diff --git a/compiler/backend/linker_elf64.lin b/compiler/backend/linker_elf64.lin
+index a94baf7..5681646 100644
+--- a/compiler/backend/linker_elf64.lin
++++ b/compiler/backend/linker_elf64.lin
+@@ -192,7 +192,7 @@ pub fun LinkELF64Exe(var lk: NatLinker) -> List[U8] {
+ 	lk.data.EmitZeros(dynSize)
+ 
+ 	// Compute page-aligned file offsets and virtual RVAs (`p_vaddr = imgBase + rva`, `p_offset = rva`)
+-	let pageSize = 0x1000
++	let pageSize = if lk.target.IsAndroid() { 0x4000 } else { 0x1000 }
+ 	let interpStr = ElfInterpStr(lk.target)
+ 	let interpOff = 512 // 64 (Ehdr) + 8 * 56 (Phdrs) = 512
+ 	let interpLen = interpStr.Len() + 1
+@@ -379,7 +379,7 @@ pub fun LinkELF64Exe(var lk: NatLinker) -> List[U8] {
+ 	elf.Emit16LE(64)   // e_ehsize
+ 	elf.Emit16LE(56)   // e_phentsize
+ 	let isDyn = lk.usedExterns.Len() > 0 || lk.isShared
+-	let phNum = if !isDyn { 5 } else if lk.isShared { 7 } else { 8 }
++	let phNum = if !isDyn { 5 } else { 8 }
+ 	elf.Emit16LE(phNum) // e_phnum
+ 	elf.Emit16LE(64)   // e_shentsize
+ 	elf.Emit16LE(0)    // e_shnum
+@@ -403,6 +403,10 @@ pub fun LinkELF64Exe(var lk: NatLinker) -> List[U8] {
+ 		EmitElfPhdr(var elf, 1, if lk.isShared && nRelAbs > 0 { 6 } else { 4 }, rdataFileOff, imgBase + rdataRva, rdataVirtSize, rdataVirtSize, pageSize) // PT_LOAD (.rdata R or RW for rel.ro)
+ 		EmitElfPhdr(var elf, 1, 6, dataFileOff, imgBase + dataRva, dataFileSize, dataVirtSize, pageSize) // PT_LOAD (.data RW + .bss)
+ 		EmitElfPhdr(var elf, 2, 6, dataFileOff + dynOff, imgBase + dataRva + dynOff, dynSize, dynSize, 8) // PT_DYNAMIC
++		if lk.isShared {
++			// 装载器完成重定位后恢复只读数据页的保护。
++			EmitElfPhdr(var elf, 0x6474E552, 4, rdataFileOff, imgBase + rdataRva, dataRva - rdataRva, dataRva - rdataRva, pageSize)
++		}
+ 		EmitElfPhdr(var elf, 0x6474E551, 6, 0, 0, 0, 0, 16) // PT_GNU_STACK (RW)
+ 		if !lk.isShared {
+ 			// PT_INTERP string at offset 512
+@@ -842,7 +846,7 @@ pub fun LinkELF64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
+ 		relAbsIdx += 1
+ 	}
+ 
+-	let phnum = if isDyn { if lk.isShared { 7 } else { 8 } } else { 5 }
++	let phnum = if isDyn { 8 } else { 5 }
+ 	var elf = NatBuf.New()
+ 	elf.Emit8(0x7F); elf.Emit8(b'E' as I64); elf.Emit8(b'L' as I64); elf.Emit8(b'F' as I64)
+ 	elf.Emit8(2); elf.Emit8(1); elf.Emit8(1); elf.Emit8(if lk.target.IsFreeBSD() { 9 } else { 0 })
+@@ -879,6 +883,9 @@ pub fun LinkELF64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
+ 		EmitElfPhdr(var elf, 1, if lk.isShared && nRelAbs > 0 { 6 } else { 4 }, rdataRva, imgBase + rdataRva, rdataVirtSize, rdataVirtSize, pageSize)
+ 		EmitElfPhdr(var elf, 1, 6, dataRva, imgBase + dataRva, dataFileSize, dataVirtSize, pageSize)
+ 		EmitElfPhdr(var elf, 2, 6, dataRva + dynOff, imgBase + dataRva + dynOff, dynSize, dynSize, 8)
++		if lk.isShared {
++			EmitElfPhdr(var elf, 0x6474E552, 4, rdataRva, imgBase + rdataRva, dataRva - rdataRva, dataRva - rdataRva, pageSize)
++		}
+ 		EmitElfPhdr(var elf, 0x6474E551, 6, 0, 0, 0, 0, 16)
+ 		if !lk.isShared {
+ 			elf.EmitCStr(interpStr)
+diff --git a/compiler/backend/native_arm64.lin b/compiler/backend/native_arm64.lin
+index cc10f7f..b257340 100644
+--- a/compiler/backend/native_arm64.lin
++++ b/compiler/backend/native_arm64.lin
+@@ -1338,7 +1338,7 @@ def Arm64Linker {
+ 			self.RegisterExtern("__stdio_common_vfprintf", cLib)
+ 			self.RegisterExtern("__stdio_common_vsprintf", cLib)
+ 		} else if !self.useLinuxSyscall {
+-			if isLinux {
++			if isLinux && !self.isShared {
+ 				self.RegisterExtern("__libc_start_main", cLib)
+ 			}
+ 			self.RegisterExtern("pthread_key_create", cLib)
+@@ -1546,6 +1546,8 @@ def Arm64Linker {
+ 				self.asm.PopPair(ARM64_FP, ARM64_LR)
+ 				self.asm.Ret()
+ 			}
++		} else if isLinux && self.isShared {
++			// 由上游 __lin_so_init 初始化。Android 动态库不引用 glibc 的入口。
+ 		} else if isLinux {
+ 			self.fnAddrs.Set("_start", self.asm.Pos())
+ 			self.definedSyms.Add("_start")
+@@ -1690,6 +1692,10 @@ def Arm64Linker {
+ 				self.asm.AdrpAddSym(ARM64_X0, "__lin_hot_baseline_desc", 0)
+ 				self.asm.BlSym("lin_hot_register_baseline_desc")
+ 			}
++			if isLinux && self.allFuncs.Has("lin_gc_export_leave") {
++				self.asm.MovImm64(ARM64_X0, 1)
++				self.asm.BlSym("lin_gc_export_leave")
++			}
+ 			self.asm.PatchBCond(soInitSkip, ARM64_COND_EQ, self.asm.Pos())
+ 			self.asm.PopPair(ARM64_FP, ARM64_LR)
+ 			self.asm.Ret()
+diff --git a/compiler/backend/native_x64.lin b/compiler/backend/native_x64.lin
+index 19b603c..61cc5f8 100644
+--- a/compiler/backend/native_x64.lin
++++ b/compiler/backend/native_x64.lin
+@@ -4302,7 +4302,7 @@ def NatLinker {
+ 		}
+ 
+ 		if self.IsLinux() && !self.useLinuxSyscall {
+-			_ = self.RequireExtern("__libc_start_main", "c")
++			if !self.isShared { _ = self.RequireExtern("__libc_start_main", "c") }
+ 			_ = self.RequireExtern("exit", "c")
+ 			_ = self.RequireExtern("calloc", "c")
+ 			_ = self.RequireExtern("getrlimit", "c")
+@@ -4674,7 +4674,7 @@ def NatLinker {
+ 			self.asm.XorR32(REG_R8, REG_R8)  // fini = NULL
+ 			self.asm.XorR32(REG_RCX, REG_RCX)// init = NULL
+ 			self.asm.LeaRip(REG_RDI, "__lin_crt_main", 0)
+-			self.asm.CallRipInd("__imp___libc_start_main")
++			if !self.isShared { self.asm.CallRipInd("__imp___libc_start_main") }
+ 			self.asm.Int3()
+ 
+ 			// __lin_crt_main(edi = argc, rsi = argv, rdx = envp) -> I32 (sentinel RBP=0 terminates GC stack walk)
+@@ -4795,6 +4795,11 @@ def NatLinker {
+ 					self.asm.LeaRip(REG_RDI, "__lin_hot_baseline_desc", 0)
+ 					self.asm.CallRel32("lin_hot_register_baseline_desc")
+ 				}
++				// Godot 的加载线程和渲染线程可以不同，将加载线程交还宿主。
++				if self.allFuncs.Has("lin_gc_export_leave") {
++					self.asm.MovRI64(REG_RDI, 1)
++					self.asm.CallRel32("lin_gc_export_leave")
++				}
+ 				let initDoneOff = self.asm.code.Len()
+ 				self.asm.code.Patch32LE(pInitDone, initDoneOff - (pInitDone + 4))
+ 				self.asm.PopR(REG_RBP)

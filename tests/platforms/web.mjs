@@ -56,9 +56,13 @@ export async function captureChrome(base,dir,{transform,query='',finished,timeou
     let diagnostics = ''
     proc.stderr.on('data',chunk => { diagnostics = (diagnostics+chunk).slice(-4000) })
     const ended = once(proc,'exit')
-    const timeout = setTimeout(resolve,timeoutMs)
+    const timeout = setTimeout(resolve,timeoutMs,'timeout')
     try {
-        await Promise.race([ended,promise])
+        const reason = await Promise.race([ended,promise])
+        if (reason==='timeout') {
+            write(base+'/chrome_timeout.log',messages.join('\n')+'\n'+diagnostics)
+            throw Error('Chrome timed out after '+timeoutMs+' ms waiting for '+finished+'\n'+messages.slice(-12).join('\n'))
+        }
         await delay(650)
     } finally {
         clearTimeout(timeout)

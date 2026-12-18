@@ -98,9 +98,8 @@ fun Crypto(g: Game, action: String, folder: String, version: I64) {
 	Dir(g.keys)
 	SafePath(g.keys + "/dev_signing_key.pem")
 	SafePath(folder)
-	Run("node", ["tools/release/crypto.mjs", action, Absolute(g.root), Absolute(folder), Absolute(g.keys), version.ToString()], "", g.root + "/sign.log")
-	let log = Read(g.root + "/sign.log")
-	Require(log.Contains("CRYPTO_OK") && !log.Contains("ERROR:"), log)
+	SignCatalog(g.root, folder, g.keys, action, version)
+	Write(g.root + "/sign.log", "CRYPTO_OK\n")
 }
 
 fun Sign(g: Game, packages: String, records: List[Record], version: I64) {
@@ -254,7 +253,7 @@ fun ProbeResourceUpdates(project: Game) {
 	Patch(probe,-1,true)
 	if probe.platform == "wechat" {
 		Write(probe.root + "/page.html",WebPage(probe))
-		Run("node",["tools/exporters/wechat/exporter.mjs","updates",probe.id,probe.root,project.path],"","")
+		Run("node",["tests/platforms/wechat.mjs","updates",probe.id,probe.root,project.path],"","")
 	} else {
 		Run("node",["tests/platforms/web_updates.mjs",probe.root],"","")
 	}
