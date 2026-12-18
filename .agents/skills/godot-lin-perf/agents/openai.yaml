@@ -1,0 +1,4 @@
+interface:
+  display_name: "Godot Lin 性能优化与终审"
+  short_description: "用项目实测定位性能瓶颈，质疑优化方案，复测收益与跨端回归"
+  default_prompt: "用 $godot-lin-perf 复核 Tower 的性能优化方案，核对实测证据、找反例，并给出最小改动和复测方法。"
