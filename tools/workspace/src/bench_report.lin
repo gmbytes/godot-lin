@@ -1,0 +1,157 @@
+//! Self-contained offline report, rendered by the workspace tool from verified samples.
+import std.strings
+import core.math
+
+fun BenchHtml(value: String) -> String {
+    value.Replace("&","&amp;").Replace("<","&lt;").Replace(">","&gt;").Replace("\"","&quot;")
+}
+
+fun BenchTitle(group: String) -> String {
+    match group {
+        "A1" => "String 动态调用"
+        "A2" => "延迟调用与信号"
+        "A3" => "直接方法与属性"
+        _ => "StringName 预构造"
+    }
+}
+
+fun BenchNote(group: String) -> String {
+    match group {
+        "A1" => "每次传入字符串形式的方法名、属性名或信号名。int 为优先级，bool 为可见性，String 为标签文本，Vector3 为三维位置。"
+        "A2" => "延迟调用只计入队，后续帧确认生效。发射信号包含同一个 Lin 回调，逐批核对实际回调次数。"
+        "A3" => "直接使用各语言提供的节点 API。Lin 的 Name 与 ProcessPriority 经过生成的 NodeApi 包装，包含对象类型检查与 Variant 调用。"
+        _ => "每批计时前构造一次 StringName。Lin 复用内部名称参数，外层 V.Call 仍按方法名查找。"
+    }
+}
+
+// Return n for a tie. Compare twice the unrounded batch median within a case.
+fun BenchWinner(series: List[BenchSeries], n: I64) -> I64 {
+    var index = 0
+    var tie = false
+    for i in 1..n {
+        if series[i].twice < series[index].twice {
+            index = i
+            tie = false
+        } else if series[i].twice == series[index].twice { tie = true }
+    }
+    if tie { n } else { index }
+}
+
+fun BenchOverlap(series: List[BenchSeries], n: I64, winner: I64) -> Bool {
+    if winner >= n { return false }
+    for i in 0..n {
+        if i != winner && series[i].low <= series[winner].high { return true }
+    }
+    false
+}
+
+fun BenchCell(s: BenchSeries, count: I64, first: Bool, fast: Bool) -> String {
+    let classes = (if first { "start " } else { "" }) + (if fast { "fast" } else { "" })
+    let range = BenchDecimal(s.low,count,4)+" – "+BenchDecimal(s.high,count,4)
+    "<td class=\""+classes+"\" title=\""+range+" µs\">"+BenchDecimal(s.twice,2*count,4)+
+        "<span class=\"range\">"+range+"</span></td>"
+}
+
+struct BenchScore {
+    wins: I64 = 0
+    ties: I64 = 0
+    losses: I64 = 0
+    mean: F64 = 0.0
+}
+
+fun BenchCompare(cases: List[BenchCase], data: List[List[BenchSeries]], group: String, other: I64) -> BenchScore {
+    var score = BenchScore{}
+    var logs = 0.0
+    for c in cases {
+        if c.group != group { continue }
+        let row = data[c.index-1]
+        let a = row[0].twice
+        let b = row[other].twice
+        if a < b { score.wins += 1 } else if a == b { score.ties += 1 } else { score.losses += 1 }
+        logs += math.Ln((a as F64)/(b as F64))
+    }
+    let count = score.wins+score.ties+score.losses
+    score.mean = math.Exp(logs/(count as F64))
+    score
+}
+
+fun BenchMean(score: BenchScore) -> String {
+    BenchDecimal(math.Round(score.mean*100.0) as I64,100,2)+"×"
+}
+
+// The same public Node interface has two dispatch mechanisms on the Lin side.
+fun BenchDirectBreakdown(cases: List[BenchCase], run: BenchRun) -> String {
+    let rows: List[String] = []
+    for direct in [true,false] {
+        let subset: List[BenchCase] = []
+        for c in cases {
+            if c.group == "A3" && (c.id <= 22) == direct { subset.Push(c) }
+        }
+        let label = if direct { "专用绑定" } else { "NodeApi 包装" }
+        let gd = BenchMean(BenchCompare(subset,run.series,"A3",1))
+        let cs = BenchMean(BenchCompare(subset,run.series,"A3",2))
+        rows.Push("<span><strong>"+label+" · "+subset.Len().ToString()+" 项</strong>　Lin / GDScript "+gd+"　Lin / C# "+cs+"</span>")
+    }
+    "<aside>"+String.Join(rows,"")+"</aside>"
+}
+
+fun BenchGroup(group: String, cases: List[BenchCase], run: BenchRun) -> String {
+    let out = StringBuilder.New()
+    out.Append("<section id=\""+group+"\"><h2><em>"+group+"</em>"+BenchTitle(group)+
+        "<small>µs / 次</small></h2><p class=\"note\">"+BenchNote(group)+
+        "</p><div class=\"grid\"><table><thead><tr><th>测试项</th><th class=\"start\">Lin</th><th>GDScript</th><th>C#</th>"+
+        "<th class=\"start\">Lin / GDScript</th><th>Lin / C#</th><th>样本最快</th></tr></thead><tbody>")
+    for c in cases {
+        if c.group != group { continue }
+        let row = run.series[c.index-1]
+        let winner = BenchWinner(row,3)
+        let suffix = if group == "A4" { " SN" } else { "" }
+        out.Append("<tr><th scope=\"row\" title=\"每批 "+c.count.ToString()+" 次\">"+BenchHtml(c.label)+suffix+"</th>")
+        for j in 0..3 { out.Append(BenchCell(row[j],c.count,j == 0,winner == j)) }
+        for j in 1..3 {
+            let start = if j == 1 { "start " } else { "" }
+            out.Append("<td class=\""+start+"ratio\">"+BenchDecimal(row[0].twice,row[j].twice,2)+"×</td>")
+        }
+        let name = if winner == 3 { "并列" } else { BenchLanguage(winner) }
+        let flag = if BenchOverlap(row,3,winner) { "<b title=\"样本范围重叠\">≈</b>" } else { "" }
+        out.Append("<td class=\"rank\">"+name+flag+"</td></tr>")
+    }
+    out.Append("</tbody></table></div><div class=\"foot\">")
+    for j in 1..3 {
+        let score = BenchCompare(cases,run.series,group,j)
+        let label = "Lin / "+BenchLanguage(j)
+        let total = score.wins.ToString()+" 赢 · "+score.ties.ToString()+" 平 · "+score.losses.ToString()+" 输"
+        out.Append("<span><strong>"+label+"</strong>　"+total+"　几何平均 <b>"+BenchMean(score)+"</b></span>")
+        Println(group+" "+label+" "+total+" "+BenchMean(score))
+    }
+    out.Append("</div>")
+    if group == "A3" { out.Append(BenchDirectBreakdown(cases,run)) }
+    out.Append("</section>\n")
+    out.Build()
+}
+
+fun BenchPage(cases: List[BenchCase], run: BenchRun, repeat: I64, id: String) -> String {
+    let tables = StringBuilder.New()
+    let charts = StringBuilder.New()
+    for group in ["A1","A2","A3","A4"] {
+        charts.Append("<a class=\"chart\" href=\"#"+group+"\"><h3><span>"+group+"</span> "+BenchTitle(group)+"</h3>")
+        for j in 1..3 {
+            let score = BenchCompare(cases,run.series,group,j)
+            let color = if score.mean < 1.0 { "check" } else { "" }
+            charts.Append("<div class=\"bar\"><span>Lin / "+BenchLanguage(j)+"</span><strong class=\""+color+"\">"+
+                BenchMean(score)+"</strong></div>")
+        }
+        charts.Append("</a>")
+        tables.Append(BenchGroup(group,cases,run))
+    }
+    let meta = ["Windows x64",BenchHtml(run.cpu),BenchHtml(run.dotnet)+" · Debug",
+        "预热 "+BENCH_WARMUPS.ToString()+" 轮","采样 "+repeat.ToString()+" 轮"]
+    let command = "just bench-bindings --repeat "+repeat.ToString()
+    let caution = if repeat < 3 { "本次采样不足三轮，仅适合流程检查。" } else { "" }
+    let html = Read(BENCH_SRC+"/report.html")
+    html.Replace("@GODOT@",BenchHtml(run.engine.Split("-")[0])).Replace("@LIN@",Version()).Replace("@CHECKS@",run.checks.ToString()).
+        Replace("@UTC@",BenchHtml(run.utc)).Replace("@META@",String.Join(meta," <span class=\"sep\">/</span> ")).
+        Replace("@CHARTS@",charts.Build()).Replace("@TABLES@",tables.Build()).Replace("@WARM@",BENCH_WARMUPS.ToString()).
+        Replace("@REPEAT@",repeat.ToString()).Replace("@COMMAND@",command).Replace("@CAUTION@",caution).
+        Replace("@ENGINE@",BenchHtml(run.engine)).Replace("@RUN@",id)
+}

@@ -39,6 +39,7 @@ test('just new --output creates an isolated, locked game without overwriting a d
     assert.match(read(project+'/godot/project.godot'),/viewport_width=1080\r?\nwindow\/size\/viewport_height=1920/)
     assert.match(read(project+'/godot/project.godot'),/window\/handheld\/orientation=1/)
     assert.match(read(game+'/justfile'),/exec test my_game/)
+    assert.match(read(game+'/justfile'),/exec bench-bindings\r?\n/)
     for(const file of ['bootstrap/workspace/src/main.lin','.gitignore','games/my_game/hot/game_logic/.keep'])
         assert(exists(game+'/'+file),file)
     const lock=json(game+'/framework.lock.json'), sdk=game+'/vendor/framework-'+lock.version
@@ -46,6 +47,9 @@ test('just new --output creates an isolated, locked game without overwriting a d
     assert.deepEqual(json(sdk+'.json'),lock)
     const kit=readZip(sdk+'.zip')
     assert(kit.has('sdk.just') && kit.has('plugins/godot-lin-binding/src/scene.lin'))
+    for(const file of ['tests/bench_bindings/cases.json','tests/bench_bindings/report.html',
+        'tests/bench_bindings/measure.lin','tests/bench_bindings/official.gd','tests/bench_bindings/official.cs',
+        'tools/workspace/src/bench_bindings.lin']) assert(kit.has(file),file)
     for(const name of kit.keys()) assert(!/^(keys|bin|games|examples|data)\//.test(name),name)
     for(const file of ['games/my_game','bin/editor/projects.json','bin/dist','keys'])
         assert(!exists(checkout+'/'+file),file)
@@ -78,7 +82,8 @@ test('source package excludes credentials, generated files and SDKs',{skip:proce
     for (const name of entries.keys()) assert(!name.startsWith(binding+'bin/') && !name.startsWith(binding+'.git/'),name)
     for (const name of ['justfile','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/workspace/src/bundle.lin','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)
     for (const name of entries.keys()) assert(!/^(keys|bin|games)\/|\/\.git\/|\.pem$|\.keystore$/i.test(name),name)
-    for (const name of entries.keys()) assert(!/\.(?:gd|gdc|gde)(?:\.uid)?$/i.test(name),name)
+    assert.deepEqual([...entries.keys()].filter(name=>/\.(?:gd|gdc|gde)(?:\.uid)?$/i.test(name)),
+        ['tests/bench_bindings/official.gd'])
     for (const name of ['native','web','session','controls','bytecode','preset']) assert(entries.has('framework/templates/game_host/'+name+'.lin'))
     assert([...entries.keys()].every(name=>!name.startsWith('runtime/')))
     const version=spec.lin.version.replaceAll('.','_')

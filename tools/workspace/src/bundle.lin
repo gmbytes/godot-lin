@@ -59,7 +59,7 @@ fun PublicCopy(name: String, file: String, dest: String) {
 fun IgnoreSource(name: String) -> Bool {
 	let path = name.ToLower()
 	let leaf = Base(path)
-	if HasSuffix(path,[".gd",".gdc",".gde",".gd.uid",".gdc.uid",".gde.uid"]) { return true }
+	if path != BENCH_GD && HasSuffix(path,[".gd",".gdc",".gde",".gd.uid",".gdc.uid",".gde.uid"]) { return true }
 	if leaf == ".env" || leaf.StartsWith(".env.") || Has(["export_credentials.cfg","project.private.config.json"],leaf) { return true }
 	if path.StartsWith("plugins/third-party/") && HasSuffix(path,[".zip",".7z",".tar",".gz",".exe",".msi",".apk",".log"]) { return true }
 	if (path.StartsWith("framework/platforms/native/lin_") || path.StartsWith("framework/platforms/apple/lin_")) && path.EndsWith(".patch") {

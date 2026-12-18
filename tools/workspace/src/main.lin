@@ -39,6 +39,9 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 	if cmd == "bench" {
 		opt.repeat = 3
 	}
+	if cmd == "bench-bindings" {
+		opt.repeat = 7
+	}
 	var i = 0
 	for i < args.Len() {
 		let arg = args[i]
@@ -53,9 +56,15 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			Println("just setup [--core | game] | just check [--api] [--starter [--orientation landscape|portrait]]")
 			Println("just new <game> [--orientation landscape|portrait] [--output <directory>]")
 			Println("just migrate <game> [--orientation landscape|portrait]")
+			Println("just bench-bindings [--setup | --repeat 1..11]")
 			Println("just build|run|test|export|preview|patch|bench|probe <game> [-p platform]")
 			Println("just --list")
 			os.Exit(0)
+		}
+		if arg == "--setup" && cmd == "bench-bindings" {
+			Require(args.Len() == 1,"Use --setup separately from --repeat")
+			opt.mode = "setup"
+			continue
 		}
 		if arg == "--core" && cmd == "setup" {
 			opt.core = true
@@ -124,7 +133,7 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 				Require(opt.version >= 0, value)
 				continue
 			}
-			if arg == "--repeat" && Has(["test", "bench"], cmd) {
+			if arg == "--repeat" && Has(["test", "bench", "bench-bindings"], cmd) {
 				opt.repeat = Integer(value)
 				Require(opt.repeat > 0, value)
 				continue
@@ -159,7 +168,9 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 	if cmd == "check" {
 		Require(opt.id == "" && (opt.orientation == "" || opt.starter), "just check [--api] [--starter [-p windows|web|wechat] [--orientation landscape|portrait]]")
 	}
-	if opt.platform != "" {
+	if cmd == "bench-bindings" {
+		Require(opt.id == "" && opt.repeat <= 11,"just bench-bindings [--setup | --repeat 1..11]")
+	} else if opt.platform != "" {
 		if cmd == "check" {
 			Require(opt.starter && Has(["windows","web","wechat"], opt.platform), "Use just check --starter -p windows|web|wechat")
 		} else {
@@ -185,7 +196,7 @@ pub fun Main() -> I64 {
 	let args = os.Args()
 	Require(args.Len() >= 2 && os.Env("LIN_ROOT") != "", "Use just --list")
 	let cmd = args[1]
-	if Has(["build", "debug", "test", "device", "export", "preview", "probe", "live", "updates", "services", "check", "build-empty", "build-bare", "build-mac", "test-editor"], cmd) {
+	if Has(["build", "debug", "test", "device", "export", "preview", "probe", "live", "updates", "services", "check", "bench-bindings", "build-empty", "build-bare", "build-mac", "test-editor"], cmd) {
 		process.Set("APPDATA", Absolute("bin/test_appdata"))
 	}
 	if cmd == "updates" {
@@ -261,6 +272,10 @@ pub fun Main() -> I64 {
 		}
 	}
 	let opt = Parse(cmd, input)
+	if cmd == "bench-bindings" {
+		BenchmarkBindings(opt)
+		return 0
+	}
 	if cmd == "updates" && opt.platform != "windows" {
 		Require(opt.id != "" && Target(opt.platform) == WEB && Channel() == "local","Use just updates <game> [-p windows|web|web-2d|wechat]")
 		ProbeResourceUpdates(LocalProject(opt.id,opt.platform))

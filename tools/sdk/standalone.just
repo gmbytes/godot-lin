@@ -32,6 +32,12 @@ plugin *$SDK_ARGS: _boot
 test-layout *$SDK_ARGS: _boot
     {{boot}} exec test-layout
 
+bench-bindings *$SDK_ARGS: _boot
+    {{boot}} exec bench-bindings
+
+verify-bench-bindings: _boot
+    {{boot}} exec verify-bench-bindings
+
 build *$SDK_ARGS: _boot
     {{boot}} exec build @GAME@
 

@@ -114,6 +114,12 @@ fun TestTargetLayout(t: ^testing.Test) {
 
 @Test
 fun TestOptions(t: ^testing.Test) {
+	let bench = Parse("bench-bindings",[])
+	t.Equal(bench.platform,"windows")
+	t.Equal(bench.repeat,7)
+	t.Equal(Parse("bench-bindings",["--repeat","11"]).repeat,11)
+	t.Equal(Parse("bench-bindings",["--setup"]).mode,"setup")
+	t.Equal(Parse("bench",["tower","-p","web"]).repeat,3)
 	t.Equal(Parse("new",["demo"]).orientation,"landscape")
 	t.Equal(Parse("new",["demo"]).output,"")
 	let external = Parse("new",["my_game","--orientation","portrait","--output","../my_game"])

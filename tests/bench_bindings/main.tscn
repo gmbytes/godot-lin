@@ -1,0 +1,24 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://official.gd" id="1_gd"]
+[ext_resource type="Script" path="res://Official.cs" id="2_cs"]
+
+[node name="Root" type="Node"]
+
+[node name="Probe" type="Node3D" parent="."]
+
+[node name="Caption" type="Label" parent="."]
+visible = false
+text = "LinAlpha"
+
+[node name="Action" type="Button" parent="."]
+visible = false
+toggle_mode = true
+
+[node name="GDScriptBench" type="Node" parent="."]
+script = ExtResource("1_gd")
+
+[node name="CSharpBench" type="Node" parent="."]
+script = ExtResource("2_cs")
+
+[node name="Runtime" type="LinHost" parent="."]

@@ -172,6 +172,14 @@ probe *$LIN_ARGS: _tools
 bench *$LIN_ARGS: _tools
     {{tool}} bench
 
+# 在同一 Godot .NET 进程对比 Lin、GDScript 和 C# 的 API 调用
+bench-bindings *$LIN_ARGS: _tools
+    {{tool}} bench-bindings
+
+# 从引擎日志复核最近一次绑定基准的每轮样本、排名、倍数与报告
+verify-bench-bindings:
+    node tests/bench_bindings/verify.mjs
+
 # 测试同局热更新和回滚
 live *$LIN_ARGS: _tools
     {{tool}} live

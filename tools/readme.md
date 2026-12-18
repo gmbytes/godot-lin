@@ -17,6 +17,7 @@
 | 下载、校验和安装依赖 | [dependencies.lin](workspace/src/dependencies.lin) | `bin/deps/` |
 | 创建独立游戏 | [new_project.lin](workspace/src/new_project.lin)、[sdk.lin](workspace/src/sdk.lin) | `just new <id> --output <目录>` 指定的工程根目录 |
 | 生成绑定与编译 | [api.lin](workspace/src/api.lin)、[pipeline.lin](workspace/src/pipeline.lin) | `bin/games/` |
+| 绑定性能对照 | [隔离场景](../tests/bench_bindings/)、[调度](workspace/src/bench_bindings.lin)、[原始采样](workspace/src/bench_samples.lin)、[报告](workspace/src/bench_report.lin) | `just bench-bindings` 写入 `bin/reports/perf/bindings/` |
 | 构建 LinHost 引擎 | [web_engine.lin](workspace/src/web_engine.lin)、[Web 构建配方](../framework/platforms/web/build_engine.just) | `bin/deps/templates/` |
 | 导出各平台 | [platforms.lin](workspace/src/platforms.lin)、[mini.lin](workspace/src/mini.lin)、[wechat.lin](workspace/src/wechat.lin)、[dist.lin](workspace/src/dist.lin) | `bin/dist/` 下可运行或可导入的工程 |
 | 检查动态库与静态链接 | [elf.lin](workspace/src/elf.lin)、[apple.lin](workspace/src/apple.lin) | ELF 检查和 Apple 链接报告 |

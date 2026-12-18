@@ -1,0 +1,87 @@
+//! Optional comparison toolchain. It is never installed by setup or a normal game build.
+import std.fs
+import std.os
+import std.time
+import process
+
+fun BenchSdk() -> String {
+    DEPS + "/toolchains/bench_dotnet_" + Field(Spec("benchmark_dotnet"),"version")
+}
+
+fun BenchGodot() -> String {
+    "Godot_v" + Field(Spec("godot"),"version") + "_mono_win64"
+}
+
+fun BenchEngineDir() -> String {
+    DEPS + "/toolchains/bench_godot/" + BenchGodot()
+}
+
+fun BenchEngine() -> String { BenchEngineDir()+"/"+BenchGodot()+"_console.exe" }
+
+fun BenchInstall(url: String, checksum: String, folder: String, program: String) {
+    if fs.Exists(folder+"/"+program) { return }
+    let archive = DEPS + "/downloads/" + Base(url)
+    if !fs.Exists(archive) && fs.Exists(archive+".part") {
+        Checksum(archive+".part",checksum)
+        Rename(archive+".part",archive,false)
+    } else {
+        Download(url,archive,checksum)
+    }
+    let tmp = Temp(DEPS+"/toolchains")
+    Run("tar.exe",["-xf",archive,"-C",tmp],"","")
+    Require(fs.Exists(tmp+"/"+program),"Unexpected benchmark archive layout "+tmp)
+    // Defender may still hold a just-extracted executable open after tar exits.
+    for _ in 0..100 {
+        if TryRename(tmp,folder,false) { return }
+        if fs.Exists(folder) { break }
+        time.SleepMillis(100)
+    }
+    Require(false,"Cannot move "+tmp+" to "+folder)
+}
+
+fun BenchTools() {
+    let lock = BuildLock("bench_tools")
+    defer { ReleaseBuildLock(lock) }
+    let engine = Spec("godot")
+    let sdk = Spec("benchmark_dotnet")
+    let urls = [Field(engine,"dotnet_windows_url"),Field(sdk,"windows_url")]
+    let programs = [BenchEngine(),BenchSdk()+"/dotnet.exe"]
+    let sizes = [Number(engine,"dotnet_windows_bytes"),Number(sdk,"windows_bytes")]
+    let args = ["--parallel","--parallel-max","2"]
+    Dir(DEPS+"/downloads")
+    for i in 0..2 {
+        let archive = DEPS+"/downloads/"+Base(urls[i])
+        if fs.Exists(programs[i]) || fs.Exists(archive) { continue }
+        SafePath(archive+".part")
+        if fs.Exists(archive+".part") && Read(archive+".part").Len() == sizes[i] { continue }
+        Require(urls[i].StartsWith("https://"),"Benchmark download requires HTTPS")
+        if args.Len() > 3 { args.Push("--next") }
+        for part in ["-fsSL","--retry","2","--retry-all-errors","--connect-timeout","20","--speed-time","60","--speed-limit","1024","-o",archive+".part",urls[i]] { args.Push(part) }
+        Println("Downloading "+Base(urls[i]))
+    }
+    if args.Len() > 3 { Run("curl.exe",args,"","") }
+    BenchInstall(Field(engine,"dotnet_windows_url"),Field(engine,"dotnet_windows_sha512"),
+        DEPS+"/toolchains/bench_godot",BenchGodot()+"/"+BenchGodot()+"_console.exe")
+    BenchInstall(Field(sdk,"windows_url"),Field(sdk,"windows_sha512"),BenchSdk(),"dotnet.exe")
+    Checksum(BenchEngine(),Field(engine,"dotnet_console_sha256"))
+    Checksum(BenchEngineDir()+"/"+BenchGodot()+".exe",Field(engine,"dotnet_engine_sha256"))
+    Checksum(BenchSdk()+"/dotnet.exe",Field(sdk,"executable_sha256"))
+    let home = Absolute(BenchSdk()).Replace("/","\\")
+    process.Set("DOTNET_ROOT",home)
+    process.Set("DOTNET_ROOT_X64",home)
+    process.Set("PATH",home+";"+os.Env("PATH"))
+    process.Set("DOTNET_CLI_HOME",Absolute(CACHE+"/bench_dotnet"))
+    process.Set("DOTNET_CLI_TELEMETRY_OPTOUT","1")
+    process.Set("DOTNET_ADD_GLOBAL_TOOLS_TO_PATH","0")
+    process.Set("DOTNET_GENERATE_ASPNET_CERTIFICATE","false")
+    process.Set("DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE","1")
+    process.Set("DOTNET_NOLOGO","1")
+    process.Set("NUGET_PACKAGES",Absolute(CACHE+"/bench_nuget"))
+    let log = CACHE + "/benchmark_version.txt"
+    Run(BenchSdk()+"/dotnet.exe",["--version"],"",log)
+    Require(Read(log).Trim()==Field(sdk,"version"),"Unexpected .NET SDK")
+    if !fs.Exists(BenchEngineDir()+"/_sc_") { Write(BenchEngineDir()+"/_sc_","") }
+    Run(BenchEngine(),["--version"],"",log)
+    Require(Read(log).Contains(Field(engine,"commit").Slice(0,9)),"Unexpected Godot .NET version")
+    Println("Godot "+Read(log).Trim()+" / SDK "+Field(sdk,"version")+" / Lin "+Version())
+}

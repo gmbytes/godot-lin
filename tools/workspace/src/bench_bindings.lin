@@ -1,0 +1,106 @@
+//! Run all three languages in one official Godot .NET process, on the same objects.
+import std.strings
+import std.time
+import std.fs
+
+const BENCH_SRC = "tests/bench_bindings"
+const BENCH_GD = "tests/bench_bindings/official.gd"
+const BENCH_REPORT = "bin/reports/perf/bindings"
+const BENCH_WARMUPS = 2
+
+struct BenchCase {
+    index: I64
+    id: I64
+    group: String
+    label: String
+    name: String
+    count: I64
+}
+
+fun BenchCases() -> List[BenchCase] {
+    let cases: List[BenchCase] = []
+    let seen: Set[String] = Set.New()
+    for row in Items(Json(BENCH_SRC + "/cases.json")) {
+        let fields = Items(row)
+        Require(fields.Len() == 5,"Malformed benchmark case")
+        let c = BenchCase{index:cases.Len()+1; id:Integer(fields[0].Stringify()); group:Text(fields[1])
+            label:Text(fields[2]); name:Text(fields[3]); count:Integer(fields[4].Stringify())}
+        let tag = c.group+"-"+c.id.ToString()
+        let valid = match c.group {
+            "A1" => c.id >= 1 && c.id <= 13
+            "A2" => c.id >= 14 && c.id <= 17
+            "A3" => c.id >= 18 && c.id <= 26
+            "A4" => (c.id >= 1 && c.id <= 12) || c.id == 15 || c.id == 16
+            _ => false
+        }
+        Require(valid && !seen.Has(tag) && c.label != "" && c.count > 0 && c.count % 2 == 0 &&
+            (c.group == "A3" || c.name != ""),"Invalid benchmark case " + row.Stringify())
+        seen.Add(tag)
+        cases.Push(c)
+    }
+    Require(cases.Len() == 40,"Incomplete binding benchmark")
+    cases
+}
+
+fun BenchFixture(folder: String, id: String, cases: List[BenchCase], repeat: I64) {
+    for sub in ["fixed/game_rules_base","resources","hot"] {
+        Tree(STARTER + "/" + sub, folder + "/" + sub, [".godot",".lin"])
+    }
+    let editor = folder+"/godot"
+    let project = Read(STARTER+"/godot/project.godot").Replace("@ID@",id).
+        Replace("[application]","[application]\nconfig/features=PackedStringArray(\"4.8\", \"C#\", \"GL Compatibility\")")
+    Write(editor+"/project.godot",project+"\n[dotnet]\nproject/assembly_name=\"Official\"\n")
+    Write(folder + "/game.json","{\"title\":\"@ID@\",\"product\":\"@ID@\",\"android_id\":\"org.godotengine.@ID@\",\"features\":[],\"api_classes\":[\"Node\"],\"profiles\":[{\"version\":0,\"data\":\"plain\"}]}".Replace("@ID@",id))
+    Copy(BENCH_SRC + "/main.tscn",editor + "/main.tscn")
+    Copy(BENCH_GD,editor+"/official.gd")
+    Copy(BENCH_SRC+"/official.cs",editor+"/Official.cs")
+    Copy(BENCH_SRC+"/official.csproj",editor+"/Official.csproj")
+    Copy(BENCH_SRC + "/suite.lin",folder + "/tests/fixture.lin")
+    let src = folder + "/fixed/game_bootstrap/"
+    for file in ["game.lin","measure.lin"] { Copy(BENCH_SRC + "/" + file,src + file) }
+    let plan: List[String] = []
+    for c in cases {
+        plan.Push("Batch{index:"+c.index.ToString()+"; id:"+c.id.ToString()+"; name:"+Quote(c.name)+
+            "; count:"+c.count.ToString()+"; cached:"+(c.group=="A4").ToString()+"}")
+    }
+    Write(src+"plan.lin","const BENCH_WARMUP = "+BENCH_WARMUPS.ToString()+"\nconst BENCH_ROUNDS = "+repeat.ToString()+
+        "\nfun BenchPlan() -> List[Batch] {\n    ["+String.Join(plan,",\n     ")+"]\n}\n")
+}
+
+fun RunBenchmarkScene(g: Game, report: String) {
+    Compile(g)
+    let editor = Materialize(g,true)
+    let packages = Absolute(BenchEngineDir()+"/GodotSharp/Tools/nupkgs")
+    Write(g.path+"/NuGet.Config","<configuration><packageSources><clear/><add key=\"Godot\" value=\""+
+        BenchHtml(packages)+"\"/></packageSources></configuration>")
+    Run(Absolute(BenchSdk()+"/dotnet.exe"),["build","Official.csproj","--configuration","Debug","--nologo",
+        "--disable-build-servers","--configfile",Absolute(g.path+"/NuGet.Config")],editor,report+"/dotnet.log")
+    // The fixture uses only text scenes and scripts. No editor asset imports are needed.
+    Run(BenchEngine(),["--headless","--path",editor,"--quit-after","9000","--","--smoke"],"",report+"/engine.log")
+}
+
+fun BenchmarkBindings(opt: Options) {
+    BenchTools()
+    if opt.mode == "setup" { return }
+    if !fs.Exists(Engine()) { InstallEngine() }
+    let cases = BenchCases()
+    let tmp = Temp("bin/games")
+    let id = "binding_bench"
+    let folder = tmp + "/fixture"
+    let report = BENCH_REPORT + "/run_" + time.NowNanos().ToString()
+    Println("Lin / GDScript / C# warmup="+BENCH_WARMUPS.ToString()+" repeat="+opt.repeat.ToString()+" "+report)
+    BenchFixture(folder,id,cases,opt.repeat)
+    var g = LoadGame(id,folder,tmp+"/products/"+id,"keys/tests/"+id,"windows")
+    g.suite = "fixture"
+    g.purpose = "preset"
+    RunBenchmarkScene(g,report)
+    let run = ReadBenchRun(g,report,cases,opt.repeat)
+    Write(report+"/results.json",BenchJson(cases,run,opt.repeat,Base(report)))
+    Write(report+"/samples.csv",BenchCsv(cases,run,opt.repeat))
+    Write(report+"/index.html",BenchPage(cases,run,opt.repeat,Base(report)))
+    for file in ["results.json","samples.csv","index.html"] {
+        Copy(report+"/"+file,BENCH_REPORT+"/"+file)
+    }
+    Println("PASS "+run.checks.ToString()+" checks "+Absolute(report+"/index.html"))
+    RemoveTree(tmp)
+}

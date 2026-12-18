@@ -125,6 +125,32 @@ Windows 实际窗口另在 240 × 220、300 × 240、360 × 260、960 × 540、1
 
 `just verify-tower` 汇总九次运行的 72 个逐波检查点。纯 Lin 回放在原生和 WASM 另各执行三次，最终均为 `7726 / 11 / 247 / 119 / 1`。新版的 Android 和微信真机验收仍待补充。
 
+## 绑定性能对照
+
+在 Windows x64 工程根目录执行以下命令。运行基准无需指定游戏，也不会打开或改写现有游戏。建议关闭其他高负载任务，使用相同的电源模式复测。
+
+```text
+just bench-bindings
+just verify-bench-bindings
+```
+
+第一条命令在一个官方 Godot 4.8 .NET 无窗口进程中，对比 Lin 0.13.1、静态类型 GDScript 和 GodotSharp C#（.NET 10.0.5，Debug）。首次执行会在 `bin/deps/` 下载并校验 Godot .NET 和便携 .NET SDK 10.0.201，两份压缩包合计约 387 MiB。也可用 `just bench-bindings --setup` 单独准备对照工具。C# 工程只从这个引擎自带的 NuGet 包恢复依赖。普通的 `just setup`、游戏构建和导出均不需要这些工具。[官方语言对照代码](../tests/bench_bindings/) 仅用于独立测试场景。
+
+第二条命令用 Node.js 24 从引擎日志重新计算中位数、每行排名和组内几何平均，检查 HTML、CSV 和 JSON 是否一致。无需重新运行引擎。
+
+结果保存在 `bin/reports/perf/bindings/`。打开 `index.html`，勾选“显示最小值与最大值”检查波动。原始顺序、批次微秒数和迭代次数在 `samples.csv`，运行环境、构建摘要和分项统计在 `results.json`。每次执行的 `run_<编号>/` 保留完整结果、`engine.log` 和 `dotnet.log`。只有完成运行校验后才更新顶层报告。
+
+| 分组 | 项数 | 测量范围 |
+|---|---:|---|
+| A1 | 13 | 按字符串调用方法、读写属性、判断信号是否存在 |
+| A2 | 4 | 延迟调用与延迟写入只计入队，下一帧确认效果。信号包括相同的 Lin 接收回调 |
+| A3 | 9 | Node3D 平移、旋转和可见性使用 Lin 专用绑定。名称和优先级通过生成的 NodeApi 包装，包含类型检查和 Variant 操作 |
+| A4 | 14 | 在计时前构造一次 StringName，复用同一方法名、属性名或信号名 |
+
+三种语言共享场景、目标对象、输入与迭代数。各自读取 Godot 的微秒计时器，调用测试入口、准备对象和最终状态检查都在计时外。Lin 的[计时循环](../tests/bench_bindings/measure.lin)使用 `@file:NoGC`。Lin A1 的方法调用直接使用 `V.Call(name)`，A4 将预构造的名称传入 `Object.call`。两组的调用路径有区别。C# 在字符串组逐次构造并释放名称。文本读回、临时值释放和必要的返回值校验计入耗时。Godot 内部、C# 及测试调度仍可能分配内存。
+
+每种语言的每项操作完整预热 2 轮，默认正式测量 7 轮，逐轮轮换项目起点和语言顺序。可用 `just bench-bindings --repeat 4` 改为四轮，支持 1 至 11 轮。每轮按整批微秒数除以迭代次数换算，取各轮中位数。比值以 Lin 耗时为分子，低于 1 表示本次 Lin 更快。胜负用未舍入中位数判断，组内各项等权取几何平均。标有 ≈ 的项目存在样本区间重叠，单次排名不足以证明稳定差异。结果仅适用于所测 API 和这台机器的运行环境，不直接预测整局帧率。
+
 ## 示例字体
 
 游戏附带裁剪过的字体。改动游戏文本后运行 `just font`。[Lin 字体工具](../examples/tower/tools/font.lin)提取源码和本地化文本，使用已校验的 HarfBuzz `hb-subset` 裁剪 Noto Sans SC，写入 `examples/tower/godot/fonts/meadow.ttf`。可用 `LIN_GAME_HB_SUBSET` 指定本地可执行文件。运行 `just unit` 检查字形覆盖。

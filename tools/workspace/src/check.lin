@@ -374,7 +374,8 @@ fun CheckWorkspace() {
 			Require(!seen.Has(file.ToLower()), "Case conflict: " + file)
 			seen.Add(file.ToLower())
             let ext = path.Path.New(file.ToLower()).Ext()
-            Require(!Has([".gd",".gdc",".gde"], ext) && !file.EndsWith(".gd.uid"), "GDScript is outside the Lin runtime contract: " + file)
+            // The official GDScript comparison is only loaded by the isolated benchmark.
+            Require(file == BENCH_GD || (!Has([".gd",".gdc",".gde"], ext) && !file.EndsWith(".gd.uid")), "GDScript is outside the Lin runtime contract: " + file)
             if file.EndsWith(".lin") && (file.StartsWith("framework/bindings/") || file.StartsWith("framework/fixed/") || file.StartsWith("framework/platforms/")) {
                 Require(Has(Read(file).Replace("\r","").Split("\n"),"@file:NoGC"),"Framework file requires @file:NoGC: "+file)
             }

@@ -133,6 +133,7 @@ Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置�
 |---|---|
 | 运行时预览配置或规则修改 | `just dev tower`，详见[编辑与调试](docs/editor.md) |
 | 验证 UI 和资源 | `just test-layout tower`、`just validate tower`、`just services tower` |
+| 对比 Lin、官方 GDScript 与 C# 的 API 调用耗时 | `just bench-bindings` 生成 [40 项同进程基准](docs/validation.md#绑定性能对照)，在 `bin/reports/perf/bindings/index.html` 查看 |
 | 回放八波并核对每一波 | `just replay tower` |
 | 验证模板 v0 及首次更新 | `just check --starter` |
 | 接入自己的玩法 | [移植指南](docs/porting.md) · [目录规划](docs/plans/framework_directories.md) · [适配策略](docs/plans/adaptive_ui.md) |
