@@ -53,17 +53,26 @@ fun ApiArgument(ty: String, name: String) -> String {
     if basic == "V" { name } else { fn + "(" + name + ")" }
 }
 
+// Non-Variant results own a temporary scope. Copy out before releasing its slots.
+// A V result instead belongs to the caller's scope and must stay readable there.
 fun TypedResult(result: String) -> String {
-    if result == "" { return "    answer.slot != 0\n" }
     let ty = ApiType(result,false)
-    if ty == "V" { return "    answer\n" }
-    if ty == "I64" { return "    if answer.Type() != 2 { return .None }\n    .Some(answer.Integer())\n" }
-    if ty == "F64" { return "    if answer.Type() != 3 { return .None }\n    .Some(answer.Number())\n" }
-    if ty == "Bool" { return "    if answer.Type() != 1 { return .None }\n    .Some(answer.Boolean())\n" }
-    "    answer.As" + ty + "()\n"
+    if result != "" && ty == "V" { return "    answer\n" }
+    var expr = "answer.slot != 0"
+    var convert = "value"
+    var guard = ""
+    if ty == "I64" || ty == "F64" || ty == "Bool" {
+        let kind = if ty == "I64" { "2" } else if ty == "F64" { "3" } else { "1" }
+        guard = "    if answer.Type() != " + kind + " { ReleaseTo(mark); return .None }\n"
+        expr = if ty == "I64" { "answer.Integer()" } else if ty == "F64" { "answer.Number()" } else { "answer.Boolean()" }
+        convert = ".Some(value)"
+    } else if result != "" {
+        expr = "answer.As" + ty + "()"
+    }
+    guard + "    let value = " + expr + "\n    ReleaseTo(mark)\n    " + convert + "\n"
 }
 
-fun ApiMethod(owner: String, singleton: Bool, method: ^json.JsonValue) -> String {
+fun ApiMethod(owner: String, classId: I64, singleton: Bool, method: ^json.JsonValue) -> String {
     if method.Get("is_virtual").Stringify() != "false" || method.Get("is_vararg").Stringify() != "false" { return "" }
     let name = Field(method,"name")
     let staticCall = method.Get("is_static").Stringify() == "true"
@@ -84,19 +93,13 @@ fun ApiMethod(owner: String, singleton: Bool, method: ^json.JsonValue) -> String
     let fail = if result == "" { "false" } else if ty == "V" { "V{}" } else { ".None" }
     var out = "    /// " + owner + "." + name + "  " + Number(method,"hash").ToString() + "\n"
     out += "    pub fun " + Pascal(name) + "(" + String.Join(params,", ") + ") -> " + returns + " {\n"
-    if returns != "V" { out += "        let mark = Mark()\n        defer { ReleaseTo(mark) }\n" }
     let tag = Quote(owner)
-    let arg = Quote(name) + suffix + ")\n"
-    if staticCall {
-        out += "        if !ClassExists(" + tag + ") { return " + fail + " }\n        let answer = Static(" + tag + "," + arg
-    } else {
-        if singleton {
-            out += "        if !HasSingleton(" + tag + ") { return " + fail + " }\n        let receiver = Singleton(" + tag + ")\n"
-        } else {
-            out += "        if !Compatible(receiver," + tag + ") { return " + fail + " }\n"
-        }
-        out += "        let answer = receiver.Call(" + arg
-    }
+    let guard = if staticCall { "ClassExists(" + tag + ")" } else if singleton { "HasSingleton(" + tag + ")" } else { "Compatible(receiver," + tag + "," + classId.ToString() + ")" }
+    out += "        if !" + guard + " { return " + fail + " }\n"
+    if returns != "V" { out += "        let mark = Mark()\n" }
+    if singleton && !staticCall { out += "        let receiver = Singleton(" + tag + ")\n" }
+    let call = if staticCall { "Static(" + tag + "," } else { "receiver.Call(" }
+    out += "        let answer = " + call + Quote(name) + suffix + ")\n"
     out + TypedResult(result).Replace("    ","        ") + "    }\n"
 }
 
@@ -109,7 +112,7 @@ fun CanConnect(signal: ^json.JsonValue) -> Bool {
 fun RequestedClasses(g: Game) -> List[String] {
     let types: List[String] = []
     if g.suite == "bindings" {
-        return ["Animation","Control","Curve","Engine","Gradient","TileMapLayer","Tween","Node3D"]
+        return ["Animation","Control","Curve","Engine","Gradient","TileMapLayer","Tween","Node","Node3D"]
     }
     let cfg = Json(g.path + "/game.json").Get("api_classes")
     if cfg.Stringify() == "null" { return types }
@@ -130,6 +133,7 @@ fun ApiClasses(dest: String, request: List[String], all: Bool) {
     MathBindings(dest)
     let handlers = StringBuilder.New()
     handlers.Append(API_HEADER + "fun ExtraSignal(id: I32, source: V) -> String {\n")
+    var n = 0
     if all || request.Len() != 0 {
         let file = API_ROOT + "/extension_api.json"
         if !fs.Exists(file) { Generate("check") }
@@ -139,7 +143,6 @@ fun ApiClasses(dest: String, request: List[String], all: Bool) {
         let global: Set[String] = Set.New()
         for item in Items(api.Get("singletons")) { global.Add(Field(item,"type")) }
         let found: Set[String] = Set.New()
-        var n = 0
         var calls = 0
         var connected = 0
         var constants = 0
@@ -170,7 +173,7 @@ fun ApiClasses(dest: String, request: List[String], all: Bool) {
                 }
             }
             for method in Items(cls.Get("methods")) {
-                let code = ApiMethod(name,singleton,method)
+                let code = ApiMethod(name,n,singleton,method)
                 if code == "" { skipped += 1; continue }
                 out.Append(code)
                 calls += 1
@@ -182,7 +185,7 @@ fun ApiClasses(dest: String, request: List[String], all: Bool) {
                 let receiver = if singleton { "Singleton(" + tag + ")" } else { "receiver" }
                 let arg = if singleton { "" } else { "receiver: V" }
                 out.Append("    pub fun On" + Pascal(key) + "(" + arg + ") -> Signal { Signal{source:" + receiver + ".Id();kind:" + id + "} }\n")
-                handlers.Append("    if id == " + id + " && Compatible(source," + tag + ") { return " + Quote(key) + " }\n")
+                handlers.Append("    if id == " + id + " && Compatible(source," + tag + "," + n.ToString() + ") { return " + Quote(key) + " }\n")
                 connected += 1
             }
             out.Append("}\n")
@@ -200,6 +203,9 @@ fun ApiClasses(dest: String, request: List[String], all: Bool) {
     }
     handlers.Append("    \"\"\n}\n")
     Write(dest + "/extra_signals.lin",handlers.Build())
+    // One class tag per requested Godot type. Slot zero is unused.
+    let tags = "@file:NoGC\n@file:When(BuildTarget.ARCH != .Wasm32)\n@file:Unsafe\n\n"
+    Write(dest + "/class_tags.lin",tags + "unsafe var apiTags: Array[USize," + (n+1).ToString() + "] = Array.Zero()\n")
     ExtendSignals(dest + "/signals.lin")
 }
 

@@ -45,6 +45,15 @@ fun WebInstance(value: V, name: String) -> Bool {
     value.Type() == 24 && value.Call("is_class",Str(name)).Boolean()
 }
 
+// Web and WeChat use the host's is_class dispatch, never native class pointers.
+fun Compatible(receiver: V, owner: String, classId: I32) -> Bool {
+    if classId <= 0 || receiver.Id() == 0 { return false }
+    let mark = Mark()
+    let ok = WebInstance(receiver,owner)
+    ReleaseTo(mark)
+    ok
+}
+
 // Match the native 128 resource handles independently of the Variant stack.
 unsafe var resources: Array[I32,128] = Array.Zero()
 fun ResourceIndex(id: I64) -> I64 {

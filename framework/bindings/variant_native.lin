@@ -9,6 +9,24 @@ struct RawVariant { a: U64 = 0; b: U64 = 0; c: U64 = 0 }
 unsafe var valueStack: Array[RawVariant,8193] = Array.Zero()
 unsafe var valueTop: I32 = 0
 
+// Only generated Godot classes have a tag slot. Resolve the live instance every
+// time, even for a cached class, so a freed node never becomes a stale pointer.
+fun Compatible(receiver: V, owner: String, classId: I32) -> Bool {
+    if classId <= 0 || classId as I64 >= apiTags.Len() { return false }
+    let obj = Resolve(receiver.Id())
+    if obj == 0 { return false }
+    if apiTags[classId] == 0 {
+        var key = TextArg{}
+        pin (owner) {
+            if !InitText(&key,owner.AsPtr(),owner.Len(),21) { return false }
+        }
+        let lookup = F_classdb_get_class_tag()
+        apiTags[classId] = lookup(&key.raw)
+        DropText(&key,21)
+    }
+    AsClass(obj,apiTags[classId]) != 0
+}
+
 // StringName storage must live through connect/disconnect and then be destroyed.
 fun BindExtraName(signal: Signal, name: *TextArg) -> Bool {
     let mark = Mark()
@@ -84,16 +102,28 @@ fun StackPut(kind: I32, data: USize, n: I32) -> I32 {
         let clone = copyVariant as ffi.CFunc[(USize,USize) -> Unit]
         clone(dest,(&kept[token & 511]) as USize)
     } else if kind == 4 || kind == 21 || kind == 22 || kind == -1 {
+        if kind == 21 {
+            let slot = CachedName(data as *U8,n,true)
+            if slot >= 0 {
+                PackValue(dest,21,(&nameCache[slot].text.raw) as USize)
+                valueTop = next
+                return next
+            }
+        }
         let t = if kind == -1 { 21 as I32 } else { kind }
         var text = TextArg{}
         if !InitText(&text,data as *U8,n as I64,t) { return 0 }
-        defer { DropText(&text,t) }
+        // The constructor copies the value. Release the temporary before any exit.
         if kind == -1 {
             let get = F_global_get_singleton()
             var obj = get(&text.raw)
+            DropText(&text,t)
             if obj == 0 { return 0 }
             PackValue(dest,24,(&obj) as USize)
-        } else { PackValue(dest,kind,(&text) as USize) }
+        } else {
+            PackValue(dest,kind,(&text) as USize)
+            DropText(&text,t)
+        }
     } else if kind == 24 {
         var obj = Resolve(*(data as *I64))
         if obj == 0 { return 0 }
@@ -147,14 +177,17 @@ fun StackCall(i: I32, data: *U8, n: I32, args: *I32, argc: I32) -> I32 {
         if args[j] <= 0 || args[j] > valueTop { return 0 }
         ptrs[j] = DataAt(args[j])
     }
-    var key = TextArg{}
-    if !InitText(&key,data,n as I64,21) { return 0 }
-    defer { DropText(&key,21) }
+    let slot = CachedName(data,n,false)
+    var temp = TextArg{}
+    if slot < 0 && !InitText(&temp,data,n as I64,21) { return 0 }
+    let key = if slot < 0 { &temp.raw } else { &nameCache[slot].text.raw }
     let call = F_variant_call()
     var error = CallError{}
     valueTop += 1
     let next = valueTop
-    call(DataAt(i),&key.raw,ptrs.AsPtr() as USize,argc as I64,DataAt(next),&error)
+    call(DataAt(i),key,ptrs.AsPtr() as USize,argc as I64,DataAt(next),&error)
+    // Godot borrows the name synchronously, including during reentrant callbacks.
+    if slot < 0 { DropText(&temp,21) }
     if error.error != 0 {
         StackPop(next-1)
         return 0

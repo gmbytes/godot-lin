@@ -10,7 +10,8 @@ assert(/^tmp_\d+$/.test(path.basename(dir)))
 inside('bin/godot-api',dir)
 const sources=[...files(dir)].filter(([name])=>name.endsWith('.lin') && !name.includes('/.lin/'))
 for (const [name,file] of sources) assert.match(read(file),/^@file:NoGC$/m,name)
-const probes=['services/services.lin','services/updates.lin','godot/src/variant.lin','godot/src/classes.lin']
+const probes=['services/services.lin','services/updates.lin','godot/src/variant.lin','godot/src/classes.lin',
+    'godot/src/class_tags.lin','godot/src/name_cache_native.lin','godot/src/variant_native.lin']
 for (const name of probes) {
     const file=inside(dir,path.join(dir,name))
     const original=fs.readFileSync(file)

@@ -18,21 +18,16 @@ pub fun NewObject(name: String) -> V { Singleton("ClassDB").Call("instantiate",K
 // alone logs an engine error for such a class, so query availability first.
 pub fun ClassExists(name: String) -> Bool {
     let mark = Mark()
-    defer { ReleaseTo(mark) }
-    Singleton("ClassDB").Call("class_exists",Key(name)).Boolean()
+    let exists = Singleton("ClassDB").Call("class_exists",Key(name)).Boolean()
+    ReleaseTo(mark)
+    exists
 }
 
 pub fun HasSingleton(name: String) -> Bool {
     let mark = Mark()
-    defer { ReleaseTo(mark) }
-    Singleton("Engine").Call("has_singleton",Str(name)).Boolean()
-}
-
-fun Compatible(receiver: V, owner: String) -> Bool {
-    if receiver.Type() != 24 || receiver.Id() == 0 { return false }
-    let mark = Mark()
-    defer { ReleaseTo(mark) }
-    receiver.Call("is_class",Str(owner)).Boolean()
+    let exists = Singleton("Engine").Call("has_singleton",Str(name)).Boolean()
+    ReleaseTo(mark)
+    exists
 }
 
 pub fun Static(owner: String, method: String, args: ...V) -> V {
