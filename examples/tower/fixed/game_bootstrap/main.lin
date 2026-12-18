@@ -3,6 +3,7 @@ import godot
 import services
 import src.gameplay.session
 import src.view
+import src.ui
 import src.gameplay.building
 import src.gameplay.battle
 import rules
@@ -10,13 +11,21 @@ import src.gameplay.field
 
 fun NewGame(root: godot.Node) -> ^Game {
     let data: List[I32] = []
+    let hud = root.GetNode("../Interface/HUD")
+    let report = root.GetNode("../Interface/Report")
+    let roster = view.Prepare(root)
+    let lane = box field.Lane{length:0}
+    let mapped = view.ReadMap(roster,lane)
+    let bound = mapped && ui.Bind(hud,report)
+    if !mapped { Trace("TOWER_SCENE_INVALID Battlefield/WorldBounds, Road or Plots") } else if !bound { Trace("TOWER_SCENE_INVALID Interface/HUD or Report") }
     box Game{
-        play: box session.Session{b:battle.NewBattle()}
-        roster: box view.Roster{layer:view.PrepareEnemies(root)}
-        coins: root.GetLabel("../Coins")
-        life: root.GetLabel("../Life")
-        wave: root.GetLabel("../Wave")
-        kills: root.GetLabel("../Kills")
+        play: box session.Session{b:battle.NewBattle(lane)}
+        roster: roster
+        hud: hud; report: report; bound:bound
+        coins: hud.GetLabel("%Coins")
+        life: hud.GetLabel("%Life")
+        wave: hud.GetLabel("%Wave")
+        kills: hud.GetLabel("%Kills")
         frame: data
     }
 }
@@ -35,22 +44,26 @@ fun Present(t: ^Game) -> Bool {
 }
 
 fun OnCommand(t: ^Game, op: I64, param1: I64, param2: I64) -> I64 {
+    if !t.bound { return -2 }
+    if op >= ui.REPORT && op < ui.ASSIST+field.PLOTS { return HudAction(t,op) }
     if DebugBuild() { EditorCommand(op) }
     let result = session.Dispatch(t.play,op,param1,param2)
     if result < 0 || op == 6 || op == 7 || op == 60 || op == 61 { return result }
-    if !Present(t) || !view.PresentEnemies(t.roster,t.play.b) { return -2 }
+    if op != 11 { t.dirty = true }
+    if !Present(t) || !view.Present(t.roster,t.play.b,t.play.slot,t.play.card,t.profile,t.radius,t.accent) { return -2 }
     result
 }
 
 fun Layout(t: ^Game) {
     let out = t.frame
     for i in 0..field.PLOTS {
-        let v = field.Plot(i)
+        let v = t.play.b.lane.plots[i]
         out.Push(v.x as I32)
         out.Push(v.y as I32)
     }
     var index = 0
     for v in t.play.b.lane.points {
+        if index*10 >= t.play.b.lane.length { break }
         if index % 4 == 0 {
             out.Push(v.x as I32)
             out.Push(v.y as I32)
@@ -117,7 +130,7 @@ fun ReadView(t: ^Game, kind: I64) -> List[I32] {
     }
     for idx in 0..b.shotCount {
         let shot = b.shots[idx]
-        let v = field.Mix(shot.from, shot.aim, shot.age as F64 / shot.duration as F64)
+        let v = battle.ShotPosition(shot)
         out.Push(shot.kind as I32)
         out.Push(v.x as I32)
         out.Push(v.y as I32)

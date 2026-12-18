@@ -1,0 +1,73 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://view/art/platform.svg" id="platform"]
+[ext_resource type="Texture2D" path="res://view/art/add.svg" id="add"]
+[ext_resource type="Texture2D" path="res://view/art/guard.svg" id="guard"]
+[ext_resource type="Texture2D" path="res://view/art/shadow.svg" id="shadow"]
+[ext_resource type="Texture2D" path="res://view/art/crown.svg" id="crown"]
+[ext_resource type="Texture2D" path="res://view/art/rank.svg" id="rank"]
+[ext_resource type="Texture2D" path="res://view/art/selection.svg" id="selection"]
+[ext_resource type="Texture2D" path="res://view/art/range.svg" id="range"]
+
+[sub_resource type="Animation" id="motion"]
+resource_name = "idle"
+length = 2.1
+loop_mode = 1
+tracks/0/type = "value"
+tracks/0/path = NodePath("Guard/Idle:position")
+tracks/0/interp = 1
+tracks/0/keys = {
+"times": PackedFloat32Array(0, 1.05, 2.1),
+"transitions": PackedFloat32Array(1, 1, 1),
+"update": 0,
+"values": [Vector2(0, 0), Vector2(0, -3), Vector2(0, 0)]
+}
+
+[sub_resource type="AnimationLibrary" id="clips"]
+_data = {&"idle": SubResource("motion")}
+
+[node name="Plot" type="Node2D"]
+
+[node name="Range" type="Sprite2D" parent="."]
+texture = ExtResource("range")
+visible = false
+z_index = -1
+
+[node name="Selection" type="Sprite2D" parent="."]
+texture = ExtResource("selection")
+visible = false
+
+[node name="Platform" type="Sprite2D" parent="."]
+texture = ExtResource("platform")
+
+[node name="Add" type="Sprite2D" parent="."]
+texture = ExtResource("add")
+
+[node name="Guard" type="Node2D" parent="."]
+visible = false
+
+[node name="Shadow" type="Sprite2D" parent="Guard"]
+position = Vector2(0, 1)
+texture = ExtResource("shadow")
+scale = Vector2(0.74, 0.67)
+
+[node name="Idle" type="Node2D" parent="Guard"]
+
+[node name="Body" type="Sprite2D" parent="Guard/Idle"]
+position = Vector2(0, -42)
+texture = ExtResource("guard")
+hframes = 3
+
+[node name="Crown" type="Sprite2D" parent="Guard/Idle"]
+position = Vector2(0, -88)
+texture = ExtResource("crown")
+visible = false
+
+[node name="Rank" type="Sprite2D" parent="Guard"]
+position = Vector2(0, 15)
+texture = ExtResource("rank")
+hframes = 3
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+libraries = {&"": SubResource("clips")}
+autoplay = "idle"

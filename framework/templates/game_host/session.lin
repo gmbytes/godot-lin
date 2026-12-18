@@ -8,6 +8,7 @@ struct GameVM {
     node: godot.Node
     token: I32
     game: ?^Game = .None
+    presented: Bool = false
 }
 
 fun VmBytes(value: godot.V, limit: I64) -> List[U8] {
@@ -33,6 +34,7 @@ fun CommandVM(vm: ^GameVM, op: I64, first: I64, second: I64) -> I64 {
         let mark = godot.Mark()
         let previous = services.SwapServices(vm.token)
         defer { godot.ReleaseTo(mark); _ = services.SwapServices(previous) }
+        if services.PageCommand(op) { return 0 }
         return OnCommand(game,op,first,second)
     }
     -1
@@ -126,7 +128,7 @@ fun ServiceTick(game: ^Game) {
 }
 
 fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
-    if what != 13 && what != 11 && what != 30 && what != 16 && what != -1 && what != 2015 && what != 2014 && what != 2016 && what != 2017 { return }
+    if what != 13 && what != 11 && what != 30 && what != 16 && what != -1 && what != -3 && what != 2015 && what != 2014 && what != 2016 && what != 2017 { return }
     let mark = godot.Mark()
     let previous = services.SwapServices(vm.token)
     defer { godot.ReleaseTo(mark); _ = services.SwapServices(previous) }
@@ -154,6 +156,8 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
         _ = vm.node.AsNode2D().QueueRedraw()
     } else if let .Some(game) = vm.game {
         if (what == 16 && EditorBreak(game)) || (what == -1 && EditorStopped()) { return }
+        // 第一轮物理回调可能早于 Container 的首次排序，在首帧之后再注入测试事件。
+        if what == 16 && services.IsTesting() && !vm.presented { return }
         if what == 16 && services.Advance() {
             if Adaptive() {
                 let start = services.TimingStart()
@@ -170,10 +174,13 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
                 services.TimingEnd(services.TIME_GAME,start)
             }
         } else if what == 30 {
+            vm.presented = true
             OnDraw(game)
             if services.FirstDraw() { Trace("LIN_GAME_DRAWN game="+GameId()+" target="+TargetId()+" time_ms="+I64ToString(services.Milliseconds())) }
+        } else if what == -3 {
+            services.ObserveInput(event)
         } else if what == -1 {
-            let input = services.ReadInput(event)
+            let input = services.UnhandledInput(event)
             if input.kind > 0 && !EditorInput(input) && !services.PageInput(input) && (!Adaptive() || services.Screen().ready) { OnInput(game,input) }
         } else if what == 11 {
             EditorRelease()

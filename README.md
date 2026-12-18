@@ -37,7 +37,7 @@ just run tower
 
 从旧版本更新 Git 工作区时用 `git pull --recurse-submodules` 同步锁定的子模块。源码 ZIP 由 `just bundle` 生成，已包含绑定源码。原有游戏的服务调用迁移见[移植指南](docs/porting.md)。
 
-看到「苔光防线」后，点击「开始第 1 波」手动游玩，或按 **F2** 自动演示 8 波。战斗中按 **F5** 切到「花期」，按 **F6** 回到「初始」。按 **F1** 查看帮助、**P** 暂停或继续、**H** 查看战报。
+看到「苔光防线」后，把守卫卡片拖到空地，或依次点击卡片和地块。地块过密时会弹出选位面板。点击「开始第 1 波」手动游玩，或按 **F2** 自动演示 8 波。战斗中按 **F5** 切到「花期」，按 **F6** 回到「初始」。按 **F1** 查看帮助、**P** 暂停或继续、**H** 查看战报。
 
 <details>
 <summary>查看 Windows 和 Android 运行截图</summary>
@@ -48,7 +48,9 @@ just run tower
 
 宽屏时操作栏靠右，较窄的窗口改为底部单排或双排。打开设置可以切换音效，返回后继续原来的战斗。
 
-![Tower 在雷电 Android x86_64 模拟器中运行，高密度横屏采用底部双排操作栏](docs/images/tower_android.png)
+![Tower 在雷电 Android x86_64 模拟器中运行，1280 × 720 横屏使用底部单排操作栏](docs/images/tower_android.png)
+
+![Tower 在 480 × 320 小窗口中显示精简顶栏和双排操作栏](docs/images/tower_compact.png)
 
 </details>
 
@@ -101,7 +103,7 @@ just wechat-targets tower
 
 ## 创建自己的游戏
 
-下面以 `my_game` 为项目 ID，按[命名规范](docs/naming.md)使用小写字母、数字和下划线。默认横屏，设计宽度 1920，高度 1080。要创建竖屏项目，在建项命令末尾添加 `--orientation portrait`，按 1080 × 1920 的高度适配。
+下面以 `my_game` 为项目 ID，按[命名规范](docs/naming.md)使用小写字母、数字和下划线。默认横屏画布为 1920 × 1080。添加 `--orientation portrait` 可创建 1080 × 1920 的竖屏项目。两者都由 Godot 等比缩放，在较长的一边扩展可见画布。
 
 ```text
 just new my_game
@@ -140,11 +142,24 @@ Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置�
 | `keys/` | 本机签名私钥和 Android 测试密钥库，Git 忽略，需单独备份 |
 | `data/` | 本机参考资料，Git 忽略，构建不依赖此目录 |
 
+## 用 Godot 编辑界面和战场
+
+执行 `just build tower`，在 Godot 中导入 [Tower 工程](examples/tower/godot/project.godot)，打开 [主场景](examples/tower/godot/main.tscn)。运行游戏可按 F5 或执行 `just run tower`。修改 Lin 后重新构建。
+
+| 要改的内容 | 打开的位置 |
+|---|---|
+| 状态栏、卡片、设置按钮、战报 | [HUD](examples/tower/godot/ui/hud.tscn)、[战报](examples/tower/godot/ui/report.tscn) 和 [主题](examples/tower/godot/ui/themes/meadow.tres) |
+| 道路、建造位、战场可见范围 | [战场](examples/tower/godot/view/battlefield.tscn) 中的 `Road`、`Plots`、`WorldBounds` |
+| 敌人、投射物、飘字动画 | [敌人](examples/tower/godot/view/enemy.tscn)、[投射物](examples/tower/godot/view/projectile.tscn)、[飘字](examples/tower/godot/view/effect.tscn) |
+| 伤害、弹道、建造费用 | [战斗](examples/tower/fixed/gameplay/battle/) 和 [建造](examples/tower/fixed/gameplay/building/) 中的纯 Lin 规则 |
+
+新游戏默认使用 Godot 原生 `Control`、容器和按钮信号。Godot 管理绘制、排版和控件命中，Lin 计算玩法状态并同步到节点。详见[添加 HUD 按钮](docs/framework.md#添加-hud-按钮)和[分辨率适配](docs/plans/adaptive_ui.md)。
+
 ## Godot API 绑定
 
 游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。基础绑定覆盖 39 个类、296 个 Godot 方法签名、86 组读写属性和 26 个信号。可在游戏的 `game.json` 中设置 `api_classes`，按需生成 `godot.ImageApi` 一类的调用。`just check --api` 还会对 985 个运行时类、15,214 个方法做生成与类型检查。具体功能受目标模板支持范围限制。六份生成的 Lin 源码全部使用 `@file:NoGC`。`just unit` 会移除测试副本中的手写字符串适配，强制用 `--bare` 链接每个生成的场景入口和数学类型构造器。离线生成器、游戏状态、Godot 和 JS 宿主有各自的内存管理。详见[绑定使用说明](plugins/godot-lin-binding/README.md)。
 
-[起步模板](framework/templates/starter/fixed/game_bootstrap/main.lin)通过 `Pressed().Connect(...)` 接收点击，用 `GetPosition()` 读取移动目标的位置。[Tower](examples/tower/fixed/game_bootstrap/view/enemies.lin)加载 `PackedScene`、生成敌人、逐帧移动，并把离场节点归还给对象池。[场景测试](tests/runtime/bindings.lin)涵盖节点与信号、资源管理、数学类型和频繁调用。
+[起步模板](framework/templates/starter/fixed/game_bootstrap/main.lin)通过 `TextureButton` 的 `Pressed().Connect(...)` 接收点击。[Tower](examples/tower/fixed/game_bootstrap/view/actors.lin)从场景池租借敌人和投射物，用 `SetPosition` 同步坐标，离场时归还节点。[场景测试](tests/runtime/bindings.lin)涵盖节点与信号、资源管理、数学类型和频繁调用。
 
 ```text
 just binding                 # 检查绑定包，编译 Windows 和 WASM 验证程序

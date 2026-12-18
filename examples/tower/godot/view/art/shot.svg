@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="144" height="48" viewBox="0 0 144 48">
+<g transform="translate(24,24)">
+  <circle r="22" fill="#ffbe4a" opacity=".23"/><circle r="15" fill="#ffbe4a" opacity=".52"/>
+  <path fill="#ffbe4a" d="M0-15L4-5L15 0L4 4L0 15L-5 4L-15 0L-5-5Z"/>
+  <circle r="9" fill="#ffbe4a" stroke="#fff2ba" stroke-width="2"/><circle cx="-1" cy="-1" r="5" fill="#fffbe0"/>
+</g>
+<g transform="translate(72,24)">
+  <circle r="22" fill="#4edbff" opacity=".23"/><circle r="15" fill="#4edbff" opacity=".52"/>
+  <path fill="#4edbff" d="M0-15L4-5L15 0L4 4L0 15L-5 4L-15 0L-5-5Z"/>
+  <circle r="9" fill="#4edbff" stroke="#fff2ba" stroke-width="2"/><circle cx="-1" cy="-1" r="5" fill="#fffbe0"/>
+</g>
+<g transform="translate(120,24)">
+  <circle r="22" fill="#ff743c" opacity=".23"/><circle r="15" fill="#ff743c" opacity=".52"/>
+  <path fill="#ff743c" d="M0-15L4-5L15 0L4 4L0 15L-5 4L-15 0L-5-5Z"/>
+  <circle r="9" fill="#ff743c" stroke="#fff2ba" stroke-width="2"/><circle cx="-1" cy="-1" r="5" fill="#fffbe0"/>
+</g>
+</svg>

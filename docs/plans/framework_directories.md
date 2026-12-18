@@ -104,7 +104,7 @@ framework/fixed/
 
 **页面栈与场景切换分开。** 弹窗挂在 UI 层，不能用 `ShowScene` 替换当前关卡。游戏在打开时记录原暂停状态，捕获输入，待 `ui_open` 确认后交互。关闭时撤销页面订阅和请求，恢复焦点与原暂停状态。来迟的回调通过页面代次校验。失败时恢复原界面，禁止把本来就暂停的对局强制恢复。
 
-**屏幕和输入共享同一个结果。** 默认横屏 1920 × 1080，固定设计宽度。可选竖屏 1080 × 1920，固定设计高度。`ui/layout/` 产生布局快照，页面、场景显示、触控和调试层都读取它。平台差异在后端消化，游戏只解释已经变换好的坐标。详细计算见[自适应规范](adaptive_ui.md)。
+**屏幕和输入共享同一个结果。** 默认横屏 1920 × 1080，可选竖屏 1080 × 1920。Godot 以 `canvas_items` 和 `expand` 保留设计区，扩展可见画布。`ui/layout/` 产生布局快照，页面、场景显示、触控和调试层都读取它。平台差异在后端消化，游戏只解释已经变换好的坐标。详细计算见[自适应规范](adaptive_ui.md)。
 
 ## 3. Tower 升级后采用标准游戏结构
 
@@ -118,22 +118,22 @@ examples/tower/
 │   │   ├── main.lin                   组装游戏、接收命令、导出快照
 │   │   ├── screen.lin                 对接宿主生命周期和输入
 │   │   ├── smoke.lin                  对局回归入口
-│   │   ├── ui/                        battle_hud.lin、battle_report.lin、settings_entry.lin
-│   │   ├── input/                     plot_hit.lin、battle_input.lin
-│   │   ├── view/                      meadow.lin、actors.lin、enemies.lin
+│   │   ├── ui/                        battle_hud.lin、battle_report.lin、arrange.lin、settings_entry.lin
+│   │   ├── input/                     plot_hit.lin，仅处理战场地块
+│   │   ├── view/                      battlefield.lin、actors.lin、effects.lin
 │   │   ├── events/                    battle_events.lin
 │   │   └── flow/                      scene_flow.lin，进场与离场
 │   ├── gameplay/
 │   │   ├── battle/                    round.lin、action.lin，波次、攻击和胜负
 │   │   ├── building/                  build.lin、upgrade.lin，建造、升级与出售
-│   │   └── field/                     meadow.lin，路径与八个建造位
+│   │   └── field/                     meadow.lin，保存从场景载入的路径和地块数据
 │   ├── game_state/                    state.lin、progress.lin
 │   └── game_rules_base/               game_logic.lin、game_battle.lin、game_ui.lin
 ├── godot/
 │   ├── main.tscn                      挂载 Runtime、战场和 UI 层
 │   ├── project.godot                  与 game.json 的横屏配置保持一致
 │   ├── ui/                            Tower 专有场景及 themes/ 主题
-│   ├── view/                          enemy.tscn、disc.tres
+│   ├── view/                          battlefield.tscn、plot.tscn、enemy.tscn、projectile.tscn、effect.tscn
 │   └── fonts/                         游戏字体及其许可
 ├── hot/                               保留已有演示版本和约定的六个模块目录
 ├── resources/                         config/、textures/、audio/、localization/
@@ -151,13 +151,13 @@ examples/tower/
 |---|---|---|
 | `main.lin` 的 `OnCommand`、`ReadView` | 保留命令分派与快照，局内推进和结算交给 `../gameplay/battle/` | 业务命令编号、快照字段和八波结果一致。玩法计算不访问 Godot 节点、文件和网络 |
 | [game/round.lin](../../examples/tower/fixed/gameplay/battle/round.lin) 和 [game/action.lin](../../examples/tower/fixed/gameplay/battle/action.lin) | 战斗迁至 `../gameplay/battle/`。建造、升级、出售迁至 `../gameplay/building/`，只接收操作所需的塔位与经济数据 | 战斗调用建造，建造不反向依赖整局战斗。金币不足不扣费，满级升级失败，出售只返还一次 |
-| `screen.lin` 的 `Popup`、`OnInput`、`Pointer` | 入口转给共享导航与输入，再由 `input/` 判定卡牌、塔位和操作 | 删除手工弹窗栈和重复点击坐标。弹窗内点击不造塔，旋转或后台切换取消拖动 |
-| `hud.lin` 的 `Header`、`Footer`、`Dialog` | HUD 和战报归 `ui/`，通用设置与确认交给框架 | 清除重复绘制的通用对话框。HUD 与命中共用布局，战报只显示本局数据 |
-| `field/meadow.lin`、`meadow.lin`、`actors.lin`、`enemies.lin` | 场地几何迁至 `../gameplay/field/`，表现归 `view/`。节点通过共享池租借 | `../gameplay/field/meadow.lin` 只提供几何数据，`view/meadow.lin` 只负责绘制。移除根目录旧绘制文件，重开后无重复敌人或失效句柄 |
+| `screen.lin` 的 `Popup`、`OnInput`、`Pointer` | 卡牌和操作由 Godot 按钮信号处理，`input/` 判定战场塔位 | 删除手工弹窗栈和重复点击坐标。弹窗内点击不造塔，旋转或后台切换取消拖动 |
+| `hud.lin` 的 `Header`、`Footer`、`Dialog` | HUD 和战报归 `ui/`，通用设置与确认交给框架 | 清除重复绘制的通用对话框。HUD 的排版和点击取自同一批控件，战报只显示本局数据 |
+| 关卡几何与角色绘制 | `godot/view/battlefield.tscn` 维护道路、地块和可见框。`../gameplay/field/` 保存数值快照，`view/` 同步状态和场景池 | Godot 绘制与播放动画，重开后无重复敌人或失效句柄 |
 | `../game_state/progress.lin` | 继续维护 `results` 槽、胜场和最高击杀，存储与迁移执行交给共享服务 | v1 的 `best` 可迁移至 v2 的 `best_kills`。同一场胜利只结算一次，设备测试数据单独存放 |
 | `smoke.lin` 和 `tests/` | 保存 Tower 的业务断言。公共 UI、事件、存档及网络断言归 `tests/runtime/` | 删除重复的公共服务测试，保留平台真实触控、音频、存档与后台恢复验收 |
 
-**依赖方向。** `main.lin`、`screen.lin` 是宿主和游戏的连接处。`ui/` 和 `view/` 接收绘制所需的数据，`input/` 产生命令，`gameplay/` 处理游戏逻辑。共享服务不得导入玩法模块、读取塔位或持有 `^Game`。
+**依赖方向。** `main.lin`、`screen.lin` 是宿主和游戏的连接处。`ui/` 和 `view/` 接收状态，更新原生控件和战场实例，`input/` 产生命令，`gameplay/` 处理游戏逻辑。共享服务不得导入玩法模块、读取塔位或持有 `^Game`。
 
 ## 4. 迁移现有服务和构建工具
 

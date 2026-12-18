@@ -21,6 +21,7 @@ pub struct Mob {
 }
 
 pub struct Shot {
+	pub id: I64
 	pub from: field.Point
 	pub target: I64
 	pub aim: field.Point
@@ -86,11 +87,12 @@ pub struct Battle {
 	remaining: I64 = 0
 	delay: I64 = 0
 	serial: I64 = 0
+	shotSerial: I64 = 0
 }
 
 // The VM owns one round and its pre-sampled path. No per-actor boxes.
-pub fun NewBattle() -> ^Battle {
-	let b = box Battle{lane:field.Trail();tuning:ReadTuning()}
+pub fun NewBattle(lane: ^field.Lane) -> ^Battle {
+	let b = box Battle{lane:lane;tuning:ReadTuning()}
 	b.guards[2] = building.Guard{rank:1}
 	b
 }

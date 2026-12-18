@@ -122,7 +122,15 @@ fun TestOptions(t: ^testing.Test) {
 	t.Equal(Orientation(json.JsonValue.Parse("{}")),"")
 	t.Equal(Parse("migrate",["demo"]).orientation,"")
 	t.Equal(Parse("migrate",["demo","--orientation","portrait"]).orientation,"portrait")
-	t.Equal(DisplayDiff(DisplaySettings("landscape"),"landscape"),"")
+	for direction in ["landscape","portrait"] {
+		let config = DisplaySettings(direction)
+		let stretch = "window/stretch/mode=\"canvas_items\"\nwindow/stretch/aspect=\"expand\""
+		t.Assert(config.Contains(stretch),"Godot expands the canvas")
+		let old = config.Replace(stretch,"window/stretch/mode=\"disabled\"")
+		let diff = DisplayDiff(old,direction)
+		t.Assert(diff.Contains("+ window/stretch/mode=\"canvas_items\"") && diff.Contains("+ window/stretch/aspect=\"expand\""),"migration reports both stretch settings")
+		t.Equal(DisplayDiff(config,direction),"")
+	}
 	t.Assert(DisplayDiff(DisplaySettings("landscape"),"portrait").Contains("- window/handheld/orientation=0\n+ window/handheld/orientation=1"),"orientation change")
 	t.Assert(DisplayDiff("","landscape").Contains("+ window/size/viewport_width=1920"),"missing display")
 

@@ -1,7 +1,23 @@
-//! Shared dialogs are authored scenes. The same card transform drives drawing and hit testing.
+//! 公共弹窗使用原生 Control。控件负责点击、键盘激活和焦点，Lin 只处理页面动作。
 @file:NoGC
 @file:Unsafe
 import godot
+
+// 仅用于公共页面的两个内部信号，不经游戏命令分发。
+const PAGE_PRIMARY = 2147483646
+const PAGE_BACK = 2147483647
+
+fun DialogLayer() -> godot.Node {
+    let nav = &Current().navigation
+    if nav.layer != 0 { return godot.Node{id:nav.layer} }
+    let layer = godot.NewObject("CanvasLayer")
+    _ = layer.Call("set_layer",godot.Int(100))
+    _ = layer.Call("set_name",godot.Str("Dialogs"))
+    let node = godot.Node{id:layer.Id()}
+    if !Host().AddChild(node) { _ = node.FreeDetached(); return godot.Node{} }
+    nav.layer = node.id
+    node
+}
 
 fun RegisterPage(name: String,path: String) -> Bool {
     let mark = godot.Mark()
@@ -11,13 +27,21 @@ fun RegisterPage(name: String,path: String) -> Bool {
     let panel = scene.Call("instantiate")
     let root = godot.Node{id:panel.Id()}
     if !root.IsValid() { return false }
-    if !Host().AddChild(root) { _ = root.FreeDetached(); return false }
+    if !root.GetButton("Card/Primary").Pressed().Connect(godot.Callable.New(Host(),PAGE_PRIMARY)) ||
+        !root.GetButton("Card/Back").Pressed().Connect(godot.Callable.New(Host(),PAGE_BACK)) ||
+        !DialogLayer().AddChild(root) { _ = root.FreeDetached(); return false }
     if !RegisterUI(name,root) || !Set(Store("shared_pages"),name,godot.Flag(true)) {
         _ = root.QueueFree()
         return false
     }
     if name == "settings" { LoadEffects() }
     true
+}
+
+pub fun PageRoot(name: String) -> godot.Node {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    godot.Node{id:View(godot.Str(name)).Id()}
 }
 
 fun Part(page: godot.V,path: String) -> godot.V {
@@ -53,19 +77,20 @@ fun LayoutPages() {
     let a = Screen()
     let page = View(key)
     let d = a.dialog
-    let s = a.scale
-    let tr = CanvasTransform{x:d.x*s;y:d.y*s;scale:d.h*s/388.0}
-    nav.dialog = tr
     _ = page.Call("set_visible",godot.Flag(a.ready))
     if !a.ready { return }
-    _ = Part(page,"Shade").Call("set_size",godot.XY(a.width*s,a.height*s))
-    let card = Part(page,"Card")
-    _ = card.Call("set_size",godot.XY(d.w*388.0/d.h,388.0))
+    _ = Part(page,"Shade").Call("set_size",godot.XY(a.width,a.height))
+    // 卡片按真实画布尺寸排版。按需放大字号，避免低分辨率下字形先栅格化再放大。
+    _ = PlaceControl(godot.Node{id:Part(page,"Card").Id()},d)
+    let ratio = d.h/388.0
+    let keySize = godot.Str("font_size")
     let font = a.fontScale
-    _ = Part(page,"Card/Title").Call("add_theme_font_size_override",godot.Str("font_size"),godot.Int(Smaller(44.0,36.0*font) as I64))
-    _ = Part(page,"Card/Body").Call("add_theme_font_size_override",godot.Str("normal_font_size"),godot.Int((22.0*font) as I64))
-    _ = card.Call("set_position",godot.XY(tr.x,tr.y))
-    _ = card.Call("set_scale",godot.XY(tr.scale,tr.scale))
+    let buttonSize = page.Call("get_theme_font_size",keySize,godot.Str("Button")).Integer() as F64
+    let label = godot.Int((ratio*Smaller(36.0,buttonSize*font)) as I64)
+    _ = Part(page,"Card/Title").Call("add_theme_font_size_override",keySize,godot.Int((ratio*Smaller(44.0,36.0*font)) as I64))
+    _ = Part(page,"Card/Body").Call("add_theme_font_size_override",godot.Str("normal_font_size"),godot.Int((ratio*22.0*font) as I64))
+    _ = Part(page,"Card/Primary").Call("add_theme_font_size_override",keySize,label)
+    _ = Part(page,"Card/Back").Call("add_theme_font_size_override",keySize,label)
     if key.Is("settings") { RefreshEffects(page) }
 }
 
@@ -77,27 +102,18 @@ fun PageAction(key: godot.V) {
     _ = BackUI()
 }
 
+pub fun PageCommand(op: I64) -> Bool {
+    if op != PAGE_PRIMARY && op != PAGE_BACK { return false }
+    let nav = &Current().navigation
+    if nav.modal && nav.pending == 0 && Screen().ready {
+        if op == PAGE_BACK { _ = BackUI() } else { PageAction(TopUI()) }
+    }
+    true
+}
+
+// 开窗请求入队即阻断战场。Enter / Space 交给获得焦点的 Button。
 pub fun PageInput(event: Input) -> Bool {
     if !PageActive() { return false }
-    if !Current().navigation.modal || !event.pressed || !Screen().ready { return true }
-    let mark = godot.Mark()
-    defer { godot.ReleaseTo(mark) }
-    let key = TopUI()
-    let tr = Current().navigation.dialog
-    if event.kind == 2 {
-        if event.key == 4194305 { _ = BackUI() }
-        if event.key == 4194309 || event.key == 32 {
-            if Part(View(key),"Card/Back").Call("has_focus").Boolean() { _ = BackUI() } else { PageAction(key) }
-        }
-    } else if event.kind == 1 && event.key == 1 && tr.scale > 0.0 {
-        let x = tr.LocalX(event.px)
-        let y = tr.LocalY(event.py)
-        // The scene owns the button rectangles. Changes by a designer apply to input as well.
-        let page = View(key)
-        let primary = Part(page,"Card/Primary").Call("get_rect")
-        let back = Part(page,"Card/Back").Call("get_rect")
-        let point = godot.XY(x,y)
-        if primary.Call("has_point",point).Boolean() { PageAction(key) } else if back.Call("has_point",point).Boolean() { _ = BackUI() }
-    }
+    if Current().navigation.modal && event.kind == 2 && event.pressed && event.key == 4194305 { _ = BackUI() }
     true
 }

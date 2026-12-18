@@ -1,5 +1,4 @@
-//! A curved trail through eight sites. Travel uses fixed point indices, so snapshots
-//! and hits stay deterministic on both native and Web builds.
+//! 场景适配层在开局时交入地块和路点。模拟只读取整数坐标，与 Godot 无关。
 pub const PLOTS = 8
 
 pub struct Point {
@@ -8,15 +7,10 @@ pub struct Point {
 }
 
 pub struct Lane {
+	pub plots: Array[Point,8] = Array.Zero()
+	pub finish: Point = Point{x:0;y:0}
 	pub points: Array[Point,540] = Array.Zero()
 	pub length: I64
-}
-
-@NoGC
-pub fun Plot(i: I64) -> Point {
-	let x: Array[I64,8] = [195, 370, 493, 566, 843, 846, 1112, 1090]
-	let y: Array[I64,8] = [320, 555, 343, 531, 281, 496, 422, 620]
-	Point{ x: x[i]; y: y[i] }
 }
 
 @NoGC
@@ -27,31 +21,9 @@ pub fun Mix(a: Point, b: Point, progress: F64) -> Point {
 	}
 }
 
-// Uniform cubic interpolation. Each span contributes 60 samples.
-fun Curve(a: I64, b: I64, c: I64, d: I64, t: I64) -> I64 {
-	let linear = (c - a) * 3600
-	let quadratic = (2 * a - 5 * b + 4 * c - d) * 60
-	b + t * (linear + t * (quadratic + t * (3 * (b - c) + d - a))) / 432000
-}
-
-pub fun Trail() -> ^Lane {
-	let x: Array[I64,12] = [72, 72, 317, 439, 681, 704, 969, 987, 1230, 1247, 1360, 1360]
-	let y: Array[I64,12] = [438, 438, 438, 201, 204, 602, 597, 306, 296, 529, 537, 537]
-	let lane = box Lane{ length:5400 }
-	for span in 0..9 {
-		for t in 0..60 {
-			lane.points[span*60+t] = Point{
-				x: Curve(x[span], x[span + 1], x[span + 2], x[span + 3], t)
-				y: Curve(y[span], y[span + 1], y[span + 2], y[span + 3], t)
-			}
-		}
-	}
-	lane
-}
-
 @NoGC
 pub fun At(lane: ^Lane, distance: I64) -> Point {
-	if distance >= lane.length { return Point{ x: 1360; y: 537 } }
+	if distance >= lane.length { return lane.finish }
 	lane.points[distance / 10]
 }
 

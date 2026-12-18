@@ -79,7 +79,7 @@ fun Fire(b: ^Battle) {
 			b.guards[slot] = guard
 			continue
 		}
-		let origin = field.Plot(slot)
+		let origin = b.lane.plots[slot]
 		var best = -1
 		var farthest = -1
 		for index in 0..b.mobCount {
@@ -97,7 +97,9 @@ fun Fire(b: ^Battle) {
 		guard.pop = 10
 		// Capture damage when firing. A rule switch cannot alter a shot mid-flight.
 		b.guards[slot] = guard
+		b.shotSerial += 1
 		b.shots[b.shotCount] = Shot{
+			id: b.shotSerial
 			kind: guard.kind
 			from: origin
 			target: target.id
@@ -108,6 +110,11 @@ fun Fire(b: ^Battle) {
 		b.shotCount += 1
 		if b.shotCount > b.peakShots { b.peakShots = b.shotCount }
 	}
+}
+
+// 同一条弹道供场景同步和调试快照使用。飞行时追踪目标，命中仍按固定步长结算。
+pub fun ShotPosition(shot: Shot) -> field.Point {
+	field.Mix(shot.from,shot.aim,shot.age as F64 / shot.duration as F64)
 }
 
 pub fun TargetIndex(b: ^Battle,id: I64) -> I64 {

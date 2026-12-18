@@ -1,0 +1,33 @@
+//! 自动化从场景读取真实控件边界，并使用 Godot 的 GUI 事件链。
+import godot
+import services
+
+fun ButtonCenter(button: godot.Button) -> godot.Vector2 {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    godot.Obj(button.id).Call("get_global_rect").Call("get_center").Position()
+}
+
+fun TestTouch(x: F64,y: F64,down: Bool,cancel: Bool) {
+    if !services.IsTesting() { return }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let ev = godot.NewObject("InputEventScreenTouch")
+    _ = ev.Call("set_index",godot.Int(7))
+    _ = ev.Call("set_position",godot.XY(x,y))
+    _ = ev.Call("set_pressed",godot.Flag(down))
+    _ = ev.Call("set_canceled",godot.Flag(cancel))
+    _ = godot.Obj(services.Host().id).Call("get_viewport").Call("push_input",ev,godot.Flag(true))
+}
+
+fun TestTap(x: F64,y: F64) {
+    TestTouch(x,y,true,false)
+    TestTouch(x,y,false,false)
+}
+
+fun TestButton(button: godot.Button) -> Bool {
+    if !button.IsValid() || !services.IsTesting() { return false }
+    let p = ButtonCenter(button)
+    TestTap(p.x as F64,p.y as F64)
+    true
+}

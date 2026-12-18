@@ -29,6 +29,7 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	let hostTemplate = GAME_HOST + "/"
 	Copy(hostTemplate + backend + ".lin", work + "/src/_host.lin")
 	Copy(hostTemplate + "session.lin",work + "/src/_session.lin")
+	Copy(hostTemplate + "controls.lin",work + "/src/_controls.lin")
 	let policy = if Preset(g) { "preset" } else { "bytecode" }
 	Copy(hostTemplate + policy + ".lin", work + "/src/_policy.lin")
 	let mode = if Preset(g) { "preset" } else { "lbc" }

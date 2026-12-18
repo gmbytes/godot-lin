@@ -98,7 +98,10 @@ async function play() {
         else {
             const [x,y] = resolveTap(step,logs(),width,height,w,h)
             foreground()
-            device('input','tap',String(x),String(y))
+            if (step.drop) {
+                const [u,v] = resolveTap({target:step.drop},logs(),width,height,w,h)
+                device('input','swipe',String(x),String(y),String(u),String(v),'360')
+            } else device('input','tap',String(x),String(y))
             await delay(240)
         }
     }

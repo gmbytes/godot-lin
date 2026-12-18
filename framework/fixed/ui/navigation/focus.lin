@@ -5,7 +5,7 @@ import godot
 struct Navigation {
     pending: I32 = 0
     modal: Bool = false
-    dialog: CanvasTransform = CanvasTransform{}
+    layer: I64 = 0
     prompt: I64 = 0
 }
 

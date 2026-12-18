@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="336" height="112" viewBox="0 0 336 112">
+<g transform="translate(56,97)">
+
+  <ellipse cy="-23" rx="28" ry="25" fill="#ae6331" stroke="#773820" stroke-width="3"/>
+  <ellipse cy="-21" rx="18" ry="17" fill="#ffeab5"/>
+  <path d="M-7-15L-3-12L0-15L4-12L8-15" fill="none" stroke="#ae6331" stroke-width="3"/>
+  <g fill="#773820"><ellipse cx="-28" cy="-24" rx="9" ry="16"/><ellipse cx="28" cy="-24" rx="9" ry="16"/></g>
+  <g fill="#ffb64d"><ellipse cx="-11" cy="-2" rx="9" ry="5"/><ellipse cx="11" cy="-2" rx="9" ry="5"/></g>
+  <path d="M-29-58L-33-84L-8-72Q0-76 8-72L33-84L29-58Q42-25 0-24Q-42-25-29-58Z" fill="#ae6331" stroke="#773820" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M-28-64L-30-78L-16-70ZM29-64L30-78L16-70Z" fill="#ffda7c"/>
+  <ellipse cy="-54" rx="34" ry="28" fill="#ae6331"/>
+  <path d="M0-61Q-21-79-29-59Q-35-40-9-35L0-31L9-35Q35-40 29-59Q21-79 0-61Z" fill="#ffeab5"/>
+  <g fill="#1a3440"><ellipse cx="-14" cy="-53" rx="8" ry="10"/><ellipse cx="14" cy="-53" rx="8" ry="10"/></g>
+  <g fill="#fff"><circle cx="-11" cy="-57" r="3.5"/><circle cx="17" cy="-57" r="3.5"/></g>
+  <path fill="#fca439" d="M-6-47L0-51L6-47L0-39Z"/>
+  <path d="M-28-42L-20-40M20-40L28-42" stroke="#f69d67" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M-7-74L0-70L7-74" stroke="#ffd078" stroke-width="3" fill="none"/>
+</g>
+<g transform="translate(168,97)">
+
+  <ellipse cy="-23" rx="28" ry="25" fill="#399fbe" stroke="#255878" stroke-width="3"/>
+  <ellipse cy="-21" rx="18" ry="17" fill="#d3f7ff"/>
+  <path d="M-7-15L-3-12L0-15L4-12L8-15" fill="none" stroke="#399fbe" stroke-width="3"/>
+  <g fill="#255878"><ellipse cx="-28" cy="-24" rx="9" ry="16"/><ellipse cx="28" cy="-24" rx="9" ry="16"/></g>
+  <g fill="#ffb64d"><ellipse cx="-11" cy="-2" rx="9" ry="5"/><ellipse cx="11" cy="-2" rx="9" ry="5"/></g>
+  <path d="M-29-58L-33-84L-8-72Q0-76 8-72L33-84L29-58Q42-25 0-24Q-42-25-29-58Z" fill="#399fbe" stroke="#255878" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M-28-64L-30-78L-16-70ZM29-64L30-78L16-70Z" fill="#8ee7fd"/>
+  <ellipse cy="-54" rx="34" ry="28" fill="#399fbe"/>
+  <path d="M0-61Q-21-79-29-59Q-35-40-9-35L0-31L9-35Q35-40 29-59Q21-79 0-61Z" fill="#d3f7ff"/>
+  <g fill="#1a3440"><ellipse cx="-14" cy="-53" rx="8" ry="10"/><ellipse cx="14" cy="-53" rx="8" ry="10"/></g>
+  <g fill="#fff"><circle cx="-11" cy="-57" r="3.5"/><circle cx="17" cy="-57" r="3.5"/></g>
+  <path fill="#fca439" d="M-6-47L0-51L6-47L0-39Z"/>
+  <path d="M-28-42L-20-40M20-40L28-42" stroke="#f69d67" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M0-94L8-81L0-71L-8-81Z" fill="#cbf9ff" stroke="#61c2ec" stroke-width="2"/>
+</g>
+<g transform="translate(280,97)">
+  <path d="M15-15Q39-18 45-55Q59-20 28-8Z" fill="#d1572c" stroke="#913823" stroke-width="3"/><path d="M37-34L46-55L49-33L42-29Z" fill="#ffdc98"/>
+  <ellipse cy="-23" rx="28" ry="25" fill="#d1572c" stroke="#913823" stroke-width="3"/>
+  <ellipse cy="-21" rx="18" ry="17" fill="#ffdc98"/>
+  <path d="M-7-15L-3-12L0-15L4-12L8-15" fill="none" stroke="#d1572c" stroke-width="3"/>
+  <g fill="#913823"><ellipse cx="-28" cy="-24" rx="9" ry="16"/><ellipse cx="28" cy="-24" rx="9" ry="16"/></g>
+  <g fill="#ffb64d"><ellipse cx="-11" cy="-2" rx="9" ry="5"/><ellipse cx="11" cy="-2" rx="9" ry="5"/></g>
+  <path d="M-29-58L-33-84L-8-72Q0-76 8-72L33-84L29-58Q42-25 0-24Q-42-25-29-58Z" fill="#d1572c" stroke="#913823" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M-28-64L-30-78L-16-70ZM29-64L30-78L16-70Z" fill="#ffb871"/>
+  <ellipse cy="-54" rx="34" ry="28" fill="#d1572c"/>
+  <path d="M0-61Q-21-79-29-59Q-35-40-9-35L0-31L9-35Q35-40 29-59Q21-79 0-61Z" fill="#ffdc98"/>
+  <g fill="#1a3440"><ellipse cx="-14" cy="-53" rx="8" ry="10"/><ellipse cx="14" cy="-53" rx="8" ry="10"/></g>
+  <g fill="#fff"><circle cx="-11" cy="-57" r="3.5"/><circle cx="17" cy="-57" r="3.5"/></g>
+  <path fill="#fca439" d="M-6-47L0-51L6-47L0-39Z"/>
+  <path d="M-28-42L-20-40M20-40L28-42" stroke="#f69d67" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M0-80L6-76L0-66L-6-76Z" fill="#ffe289"/>
+</g>
+</svg>

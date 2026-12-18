@@ -4,6 +4,7 @@ import godot
 
 pub struct Input {
     pub kind: I32 = 0
+    // Godot 已将窗口像素转换到画布，px、py 保留输入位置的小数部分。
     pub px: F64 = 0.0
     pub py: F64 = 0.0
     pub pointer: I64 = -1
@@ -59,9 +60,25 @@ pub fun ReadInput(id: I64) -> Input {
     if result.pressed {
         Current().lastPress = result
         Current().pressLayout = Current().layout.version
+        Current().pressPixelX = result.px*Current().layout.scale
+        Current().pressPixelY = result.py*Current().layout.scaleY
     }
     result
 }
 
 pub fun LastPress() -> Input { Current().lastPress }
 pub fun PressLayout() -> I64 { Current().pressLayout }
+
+// 在 GUI 之前仅记录触控状态。被按钮捕获的释放事件仍可在 button_up 中读取。
+pub fun ObserveInput(id: I64) {
+    Current().inputEvent = id
+    Current().inputSnapshot = ReadInput(id)
+}
+
+pub fun LastInput() -> Input { Current().inputSnapshot }
+
+// 同一事件只归一化一次，避免触控计数翻倍或把主指误判为第二指。
+pub fun UnhandledInput(id: I64) -> Input {
+    if Current().inputEvent == id { return LastInput() }
+    ReadInput(id)
+}

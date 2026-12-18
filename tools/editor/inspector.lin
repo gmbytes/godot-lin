@@ -161,14 +161,14 @@ fun EditorOverlay() {
     if !debuggerLayer.Valid() { return }
     let p = debuggerLayer.Open()
     if !a.ready { return }
-    let s = a.scale
+    let s = 1.0
     let m = services.Metrics()
     Outline(p,a.safe,s,0x48ffad)
     Outline(p,a.header,s,0xfbd476)
     Outline(p,a.field,s,0x8ccfff)
     Outline(p,a.dock,s,0xfbd476)
-    Outline(p,m.hinge,1.0,0xff607c)
-    Outline(p,m.capsule,1.0,0xff607c)
+    Outline(p,m.hinge,1.0/a.scale,0xff607c)
+    Outline(p,m.capsule,1.0/a.scale,0xff607c)
     if services.PressLayout() == a.version {
         let last = services.LastPress()
         p.Rect(last.x-10,last.y-1,20,3,0xff607c)

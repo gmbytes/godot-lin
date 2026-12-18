@@ -1,6 +1,6 @@
 import godot
-import src.view
 import src.ui
+import src.view
 import src.input
 import services
 import std.strings
@@ -16,18 +16,14 @@ fun ApplyLayout(g: ^Game) {
     g.layout = a
     g.dirty = true
     g.dragging = -1
-    if a.scale <= 0.0 { return }
-    g.hud.Place(0.0,0.0,a.scale)
-    g.report.Place(0.0,0.0,a.scale)
+    _ = g.roster.fieldNode.AsCanvasItem().SetVisible(a.ready)
+    _ = g.report.AsCanvasItem().SetVisible(a.ready && g.modal != 0)
+    ui.Arrange(g.hud,g.report,a)
     if !a.ready { return }
-    g.world = services.FitWorld(a.field,services.BoxAt(0.0,100.0,1440.0,640.0))
-    let w = g.world
-    g.landscape.Place(w.x*a.scale,w.y*a.scale,w.scale*a.scale)
-    g.players.Place(w.x*a.scale,w.y*a.scale,w.scale*a.scale)
-    let units = godot.Obj(services.Host().GetNode("../Units").id)
-    _ = units.Call("set_position",godot.XY(w.x*a.scale,w.y*a.scale))
-    _ = units.Call("set_scale",godot.XY(w.scale*a.scale,w.scale*a.scale))
-    TraceTargets(g)
+    g.world = services.FitWorld(a.field,g.roster.bounds)
+    _ = services.PlaceWorld(g.roster.fieldNode,g.world)
+    // 容器在帧末重新排版，下一帧才读取实际控件中心供设备测试使用。
+    g.traces = 1
 }
 
 fun ValidateConfig(data: godot.V) -> Bool {
@@ -43,29 +39,22 @@ fun OnProfile(g: ^Game,id: I64,data: godot.V) {
     Trace("TOWER_PROFILE id="+I64ToString(id)+" damage="+I64ToString(battle.Power(0,1))+" reward="+I64ToString(battle.Payout(0))+" tick="+I64ToString(g.play.b.tick))
 }
 fun OnReady(g: ^Game) -> Bool {
-    let font = godot.Load("res://fonts/meadow.ttf")
-    let disc = godot.Load("res://view/disc.tres")
-    if !font.Valid() || !disc.Valid() { Trace("MISSING_RESOURCES"); return false }
-    let host = services.Host()
-    g.landscape = godot.Layer.New(host,0,font,disc)
-    g.players = godot.Layer.New(host,1,font,disc)
-    g.hud = godot.Layer.New(host,2,font,disc)
-    let report = host.GetNode("../Report")
-    g.report = godot.Layer.New(report,0,font,disc)
-    if !services.RegisterUI("report",report) || !g.report.Valid() || !services.Language("zh_cn") || !ui.ConfigureSettings() { return false }
+    if !services.RegisterUI("report",g.report) || !services.Language("zh_cn") || !ui.ConfigureSettings() { return false }
     ApplyLayout(g)
     Restore(g)
-    view.Meadow(g.play.b.lane,g.landscape)
     g.capture = services.HasArg("--preview")
     g.battlePreview = services.HasArg("--battle")
     if g.battlePreview { _ = Command(g,42); _ = Command(g,464); _ = Choose(g,1) }
-    g.landscape.Valid() && g.players.Valid() && g.hud.Valid()
+    RefreshUI(g)
+    g.bound && g.play.b.lane.length > 0
 }
 fun OnTick(g: ^Game) {
     ApplyLayout(g)
     if services.PageActive() && !g.settingsOpen {
         g.settingsOpen = true
         g.hadSound = services.EffectsEnabled()
+        g.dragging = -1
+        TraceSettings(g)
         Trace("TOWER_SETTINGS open")
     } else if g.settingsOpen && !services.PageActive() {
         g.settingsOpen = false
@@ -75,8 +64,18 @@ fun OnTick(g: ^Game) {
         g.hadSound = services.EffectsEnabled()
         Trace("TOWER_SETTINGS changed")
     }
+    if g.traces == 2 && g.layout.ready {
+        TraceTargets(g)
+        if g.settingsOpen { TraceSettings(g) }
+        g.traces = 0
+    }
     g.frameNo += 1
-    if g.capture && g.frameNo == 8 && services.HasArg("--settings") { _ = ui.Settings() }
+    if g.capture && g.frameNo == 8 {
+        if services.HasArg("--settings") { _ = ui.Settings() }
+        if services.HasArg("--instructions") { Popup(g,1) }
+        if services.HasArg("--report") { Popup(g,2) }
+        if services.HasArg("--plots") { Popup(g,4) }
+    }
     if g.capture && g.frameNo >= 15 {
         let image = godot.Obj(services.Host().id).Call("get_viewport").Call("get_texture").Call("get_image")
         let file = if g.battlePreview { "tower_battle.png" } else { "tower.png" }
@@ -85,7 +84,7 @@ fun OnTick(g: ^Game) {
         services.Quit(saved ?? 1)
         return
     }
-    if g.capture || g.modal != 0 || !g.layout.ready || services.PageActive() { return }
+    if g.capture || g.modal != 0 || !g.layout.ready || services.PageActive() { RefreshUI(g); return }
     if g.flash > 0 { g.flash -= 1; if g.flash == 0 { g.dirty = true } }
     if !g.play.paused && !battle.Finished(g.play.b) {
         if g.play.autoPlay {
@@ -96,11 +95,15 @@ fun OnTick(g: ^Game) {
         }
         if g.play.autoPlay || g.play.b.state == battle.RUNNING { _ = Command(g,11) }
     }
-    if g.dirty { _ = services.Host().AsNode2D().QueueRedraw() }
+    RefreshUI(g)
 }
 
 fun OnDraw(g: ^Game) {
-    view.Actors(g.players,g.play.b,g.play.slot,g.play.card,g.profile,g.radius,g.accent)
+    // 重排和重绘都由 Godot 延迟执行，下一次物理回调才能读取稳定的容器布局。
+    if g.traces == 1 { g.traces = 2 }
+}
+
+fun RefreshUI(g: ^Game) {
     if !g.dirty { return }
     let device = if DeviceTest() {
         "QA    触控 "+N(services.Touches())+"    音频 "+(if g.audioOk { "✓" } else { "–" })+"    写入 "+(if g.writeOk { "✓" } else { "–" })+"    读档 "+N(g.lastSave)+"    恢复 "+N(services.Resumes())
@@ -110,8 +113,8 @@ fun OnDraw(g: ^Game) {
         paused:g.play.paused; autoPlay:g.play.autoPlay; wins:g.play.wins; bestKills:g.play.bestKills; modal:g.modal
         message:if g.flash > 0 { g.tip } else { "" }; device:device
     }
-    ui.Hud(g.hud.Open(),model)
-    ui.Report(g.report.Open(),model)
+    ui.Refresh(g.hud,model)
+    ui.Report(g.report,model)
     g.dirty = false
 }
 
@@ -119,7 +122,6 @@ fun Tip(g: ^Game,text: String) {
     g.tip = text
     g.flash = 120
     g.dirty = true
-    _ = services.Host().AsNode2D().QueueRedraw()
 }
 
 fun Command(g: ^Game,op: I64) -> I64 {
@@ -137,7 +139,6 @@ fun Command(g: ^Game,op: I64) -> I64 {
     }
     if state != b.state || (b.skill+59)/60 != cooldown || before != b.wave*100000000+b.life*1000000+b.coins*1000+b.kills { g.dirty = true }
     if battle.Finished(b) && OnCommand(g,61,0,0) == 1 { _ = SaveResults(g); Popup(g,3) }
-    _ = services.Host().AsNode2D().QueueRedraw()
     rc
 }
 
@@ -148,7 +149,7 @@ fun Choose(g: ^Game,id: I64) -> Bool {
 }
 
 fun Restart(g: ^Game) {
-    g.play.b = battle.NewBattle()
+    g.play.b = battle.NewBattle(g.play.b.lane)
     g.play.paused = false
     g.play.autoPlay = false
     g.play.recorded = false
@@ -173,7 +174,8 @@ fun Popup(g: ^Game,id: I64) {
     g.dragging = -1
     g.modal = id
     g.dirty = true
-    _ = services.Host().AsNode2D().QueueRedraw()
+    RefreshUI(g)
+    if id == 4 { g.traces = 1; _ = services.Host().AsNode2D().QueueRedraw() }
 }
 
 fun PressKey(g: ^Game,k: I64) {
@@ -193,60 +195,80 @@ fun PressKey(g: ^Game,k: I64) {
 }
 
 fun SelectPlot(g: ^Game,x: F64,y: F64,drag: Bool) {
-    let index = input.PlotHit(g.layout,g.world,x,y,g.radius)
+    let index = input.PlotHit(g.layout,g.world,g.play.b.lane.plots,x,y,g.radius)
     if index == -2 { Popup(g,4); return }
     if index >= 0 { _ = Command(g,30+index) } else if !drag && g.layout.field.HasPoint(x,y) { _ = Command(g,43) }
 }
 
-fun Pointer(g: ^Game,x: F64,y: F64) {
-    if !g.layout.ready || services.PageActive() { return }
-    let op = input.Hit(g.layout,x,y,g.play.slot >= 0)
-    if op < 0 { SelectPlot(g,x,y,false); return }
-    if op == ui.SETTINGS { g.dragging = -1; _ = ui.Settings(); return }
-    if op == ui.HELP { Popup(g,1); return }
-    if op == ui.REPORT { Popup(g,2); return }
-    if op == ui.GO { Go(g); return }
-    if op >= ui.RULE && op < ui.RULE+3 { _ = Choose(g,op-ui.RULE); return }
-    if op >= 20 && op < 23 { g.dragging = op-20 }
-    _ = Command(g,op)
+fun Dismiss(g: ^Game) {
+    if g.modal == 3 { Restart(g) } else { Popup(g,0) }
+}
+
+fun HudAction(g: ^Game,op: I64) -> I64 {
+    ApplyLayout(g)
+    if !g.layout.ready || services.PageActive() || services.IsPaused() { return -1 }
+    if g.modal > 0 {
+        if op == ui.BACK { Dismiss(g) } else if g.modal == 4 && op >= ui.ASSIST && op < ui.ASSIST+field.PLOTS {
+            Popup(g,0)
+            _ = Command(g,30+op-ui.ASSIST)
+        }
+        return 0
+    }
+    if DeviceTest() && !g.writeOk { DeviceCue(g) }
+    if op >= ui.DROP && op < ui.DROP+3 {
+        // Godot 保留按钮的拖动捕获。松开时只检查战场地块，不检查任何 UI 矩形。
+        if g.dragging != op-ui.DROP { return 0 }
+        g.dragging = -1
+        let e = services.LastInput()
+        if e.kind == 1 && e.key == 1 && !e.pressed && !e.cancelled && e.pointer == g.dragPointer && services.PressLayout() == g.layout.version {
+            SelectPlot(g,e.px,e.py,true)
+        }
+        return 0
+    }
+    g.dragging = -1
+    if op == ui.SETTINGS { _ = ui.Settings() }
+    if op == ui.HELP { Popup(g,1) }
+    if op == ui.REPORT { Popup(g,2) }
+    if op == ui.GO { Go(g) }
+    if op == ui.AUTO { _ = Command(g,42) }
+    if op == ui.SPEED { _ = Command(g,45) }
+    if op == ui.PAUSE { _ = Command(g,46) }
+    if op >= ui.RULE && op < ui.RULE+3 { _ = Choose(g,op-ui.RULE) }
+    if op >= ui.CARD && op < ui.CARD+3 {
+        let i = op-ui.CARD
+        if g.play.slot >= 0 {
+            _ = Command(g,if i == 2 { 43 } else { 40+i })
+        } else {
+            let e = services.LastInput()
+            if e.kind == 1 && e.pressed && e.key == 1 {
+                g.dragging = i
+                g.dragPointer = e.pointer
+            }
+            _ = Command(g,20+i)
+        }
+    }
+    RefreshUI(g)
+    0
 }
 
 fun OnInput(g: ^Game,event: services.Input) {
     ApplyLayout(g)
-    let a = g.layout
-    if !a.ready || services.PageActive() { return }
     if event.cancelled { g.dragging = -1; return }
-    if event.kind == 3 { return }
-    let x = event.px/a.scale
-    let y = event.py/a.scale
+    if !g.layout.ready || services.PageActive() || !event.pressed { return }
     if g.modal > 0 {
-        if !event.pressed { return }
-        if event.kind == 2 || ui.ReportBack(a).HasPoint(x,y) {
-            if g.modal == 3 { Restart(g) } else { Popup(g,0) }
-        } else if g.modal == 4 {
-            for i in 0..field.PLOTS {
-                if ui.Candidate(a,i).HasPoint(x,y) { Popup(g,0); _ = Command(g,30+i); return }
-            }
-        }
+        if event.kind == 2 && event.key == 4194305 { Dismiss(g) }
         return
     }
-    if event.kind == 2 {
-        if event.pressed { PressKey(g,event.key) }
-        return
-    }
-    if event.key == 2 && event.pressed { _ = Command(g,43); return }
+    if event.kind == 2 { PressKey(g,event.key); return }
+    if event.kind != 1 { return }
+    if event.key == 2 { _ = Command(g,43); return }
     if event.key != 1 { return }
-    if event.pressed {
-        g.dragging = -1
-        if DeviceTest() && !g.writeOk { DeviceCue(g) }
-        Pointer(g,x,y)
-    } else if g.dragging >= 0 {
-        SelectPlot(g,x,y,true)
-        g.dragging = -1
-    }
+    g.dragging = -1
+    if DeviceTest() && !g.writeOk { DeviceCue(g) }
+    SelectPlot(g,event.px,event.py,false)
 }
 
-fun OnStop(g: ^Game) { g.report.Close(); g.hud.Close(); g.players.Close(); g.landscape.Close() }
+fun OnStop(g: ^Game) { view.Retire(g.roster) }
 fun OnPause(g: ^Game, hidden: Bool) {
     g.dragging = -1
     Trace("DEVICE_LIFECYCLE hidden="+hidden.ToString()+" resumes="+N(services.Resumes())+" tick="+N(g.play.b.tick)+" coins="+N(g.play.b.coins))

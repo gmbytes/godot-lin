@@ -1,9 +1,11 @@
-//! All host measurements use the same origin and unit as incoming viewport events.
+//! 原始安全区、胶囊、键盘均使用窗口像素，canvasWidth/Height 来自 Godot 的可见画布。
 @file:NoGC
 
 pub struct ScreenMetrics {
     pub width: F64 = 0.0
     pub height: F64 = 0.0
+    pub canvasWidth: F64 = 0.0
+    pub canvasHeight: F64 = 0.0
     pub density: F64 = 1.0
     pub left: F64 = 0.0
     pub top: F64 = 0.0
@@ -18,12 +20,12 @@ pub struct ScreenMetrics {
 fun SameBounds(a: Bounds,b: Bounds) -> Bool { a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h }
 
 pub fun SameMetrics(a: ScreenMetrics,b: ScreenMetrics) -> Bool {
-    a.width == b.width && a.height == b.height && a.density == b.density &&
+    a.width == b.width && a.height == b.height && a.canvasWidth == b.canvasWidth && a.canvasHeight == b.canvasHeight && a.density == b.density &&
     a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom &&
     a.keyboard == b.keyboard && a.fontScale == b.fontScale && SameBounds(a.capsule,b.capsule) && SameBounds(a.hinge,b.hinge)
 }
 
-fun SafeBounds(m: ScreenMetrics,s: F64) -> Bounds {
+fun SafeBounds(m: ScreenMetrics,s: F64,sy: F64) -> Bounds {
     var left = Larger(0.0,m.left)
     var top = Larger(0.0,m.top)
     var right = m.width-Larger(0.0,m.right)
@@ -37,5 +39,5 @@ fun SafeBounds(m: ScreenMetrics,s: F64) -> Bounds {
             if r.y-top >= bottom-r.y-r.h { bottom = r.y } else { top = r.y+r.h }
         }
     }
-    BoxAt(left/s,top/s,Larger(0.0,right-left)/s,Larger(0.0,bottom-top)/s)
+    BoxAt(left/s,top/sy,Larger(0.0,right-left)/s,Larger(0.0,bottom-top)/sy)
 }

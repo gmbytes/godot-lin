@@ -4,14 +4,11 @@ import src.gameplay.aim
 
 struct Game {
     best: I64 = 0
-    title: String = ""
     hint: String = ""
     record: String = ""
     version: I64 = 0
-    color: I64 = 0
     dirty: Bool = true
-    background: godot.Layer = godot.Layer{}
-    aim: godot.Layer = godot.Layer{}
+    hud: godot.Node
     round: ^aim.Round
     layout: services.LayoutSnapshot = services.LayoutSnapshot{}
     world: services.CanvasTransform = services.CanvasTransform{}

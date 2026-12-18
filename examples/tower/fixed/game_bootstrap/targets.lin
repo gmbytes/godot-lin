@@ -1,29 +1,37 @@
-//! QA uses the same action names on native, browser and mini-game backends.
+//! 自动化坐标由真实控件提供，仅在输出给外部设备时换算成窗口像素。
+import godot
 import services
 import src.ui
 import src.gameplay.field
 
 fun TracePoint(a: services.LayoutSnapshot,name: String,x: F64,y: F64) {
-    Trace("UI_TARGET "+name+" "+N((x*a.scale+0.5) as I64)+" "+N((y*a.scale+0.5) as I64)+" "+N((a.width*a.scale+0.5) as I64)+" "+N((a.height*a.scale+0.5) as I64))
+    Trace("UI_TARGET "+name+" "+N((x*a.scale+0.5) as I64)+" "+N((y*a.scaleY+0.5) as I64)+" "+N((a.width*a.scale+0.5) as I64)+" "+N((a.height*a.scaleY+0.5) as I64))
 }
-fun TraceButton(a: services.LayoutSnapshot,name: String,r: services.Bounds) {
-    TracePoint(a,name,r.x+r.w*0.5,r.y+r.h*0.5)
+
+fun TraceButton(a: services.LayoutSnapshot,name: String,button: godot.Button) {
+    let center = ButtonCenter(button)
+    TracePoint(a,name,center.x as F64,center.y as F64)
 }
+
+fun TraceSettings(g: ^Game) {
+    let settings = services.PageRoot("settings")
+    TraceButton(g.layout,"settings_toggle",settings.GetButton("Card/Primary"))
+    TraceButton(g.layout,"settings_back",settings.GetButton("Card/Back"))
+}
+
 fun TraceTargets(g: ^Game) {
     let a = g.layout
     Trace("UI_LAYOUT version="+N(a.version)+" width="+N(a.width as I64)+" height="+N(a.height as I64)+" mode="+N(a.mode))
-    TraceButton(a,"card",ui.Action(a,0))
-    TraceButton(a,"upgrade",ui.Action(a,0))
-    TraceButton(a,"sell",ui.Action(a,1))
-    TraceButton(a,"go",ui.Action(a,ui.GO))
-    TraceButton(a,"pause",ui.HeaderItem(a,46))
-    TraceButton(a,"settings",ui.HeaderItem(a,ui.SETTINGS))
-    TraceButton(a,"settings_toggle",services.BoxAt(a.dialog.x,a.dialog.y+a.dialog.h*0.54,a.dialog.w,0.0))
-    TraceButton(a,"settings_back",services.BoxAt(a.dialog.x,a.dialog.y+a.dialog.h*0.80,a.dialog.w,0.0))
-    for i in 0..3 { TraceButton(a,"rule"+N(i),ui.Action(a,ui.RULE+i)) }
+    TraceButton(a,"card",ui.Card(g.hud,0))
+    TraceButton(a,"upgrade",ui.Card(g.hud,0))
+    TraceButton(a,"sell",ui.Card(g.hud,1))
+    TraceButton(a,"go",g.hud.GetButton("%Go"))
+    TraceButton(a,"pause",g.hud.GetButton("%Pause"))
+    TraceButton(a,"settings",g.hud.GetButton("%Settings"))
+    for i in 0..3 { TraceButton(a,"rule"+N(i),ui.Rule(g.hud,i)) }
     for i in 0..field.PLOTS {
-        let p = field.Plot(i)
+        let p = g.play.b.lane.plots[i]
         TracePoint(a,"plot"+N(i),g.world.X(p.x as F64),g.world.Y(p.y as F64))
-        TraceButton(a,"candidate"+N(i),ui.Candidate(a,i))
+        if g.modal == 4 { TraceButton(a,"candidate"+N(i),g.report.GetButton("%Plot"+N(i))) }
     }
 }

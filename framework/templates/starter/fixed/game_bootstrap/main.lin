@@ -1,37 +1,38 @@
 //! Minimal independent game. Replace these commands and the matching Godot view to port your game.
 import godot
+import src.ui
 import services
 import rules
 import src.gameplay.aim
 
 fun NewGame(root: godot.Node) -> ^Game {
     _ = services.Log("Round","Ready")
-    let pressed = root.GetButton("../Field/Target/Hit").Pressed()
+    let hud = root.GetNode("../Interface/HUD")
+    let pressed = root.GetNode("../Field/Target/Hit").AsBaseButton().Pressed()
     let action = godot.Callable.New(root,3)
     let connected = pressed.IsConnected(action) || pressed.Connect(action)
-    box Game{ round:box aim.Round{}; target: root.GetNode2D("../Field/Target"); display: root.GetLabel("../Score"); connected: connected }
+    box Game{ round:box aim.Round{}; target: root.GetNode2D("../Field/Target"); hud:hud; display:hud.GetLabel("%Score"); connected: connected }
 }
 
 fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64 {
     if DebugBuild() { EditorCommand(op) }
     if !g.connected { return -2 }
-    if op == 3 {
-        // 命中区域随节点一起移动。读取场景中的实际坐标，复用原有的命中规则。
-        if let .Some(p) = g.target.GetPosition() {
-            return OnCommand(g,1,p.x as I64,p.y as I64)
-        }
-        return -2
+    if op == ui.SETTINGS || op == 3 {
+        if !g.layout.ready || services.IsPaused() || services.PageActive() { return -1 }
+        if op == ui.SETTINGS { return if services.ShowPage("settings") { g.round.score } else { -1 } }
+        return Tap(g,true)
     }
     if op == 1 {
         if a < 0 || a > 960 || b < 0 || b > 540 { return -4 }
-        if aim.Tap(g.round,a,b) {
-            OnPoint(g)
-            _ = services.Emit("point",I64ToString(g.round.score))
-            _ = services.PlaySound("point","effects")
-        }
-    } else if op == 2 { aim.Step(g.round) } else if op != 0 { return -1 }
+        return Tap(g,aim.Contains(g.round,a,b))
+    }
+    if op == 2 { aim.Step(g.round) } else if op != 0 { return -1 }
+    SyncRound(g,op != 2)
+}
+
+fun SyncRound(g: ^Game,scoreChanged: Bool) -> I64 {
     if !g.target.SetPosition(g.round.x as I32,g.round.y as I32) { return -2 }
-    if op != 2 && !g.display.SetText(I64ToString(g.round.score)) { return -2 }
+    if scoreChanged && !g.display.SetText(I64ToString(g.round.score)) { return -2 }
     g.round.score
 }
 

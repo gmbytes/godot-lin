@@ -187,11 +187,8 @@ fun TestPages(t: ^Suite) {
         services.Screen().version > layout.version && services.PageOwner("settings") == token,"larger text preserves layout scale and owner")
     let enlarged = services.Screen().version
     Probe(t,!services.SetTextScale(99) && services.SetTextScale(150) && services.Screen().version == enlarged && services.SetTextScale(100),"font limits and idempotent change")
-    let dialog = layout.dialog
-    let middle = (dialog.x+dialog.w*0.5)*layout.scale
-    let toggle = services.Input{kind:1;pressed:true;key:1;px:middle;py:(dialog.y+dialog.h*0.54)*layout.scale}
-    let back = services.Input{kind:1;pressed:true;key:1;px:middle;py:(dialog.y+dialog.h*0.80)*layout.scale}
-    Probe(t,services.PageInput(toggle) && services.EffectsEnabled() != original,"press settings in screen pixels")
+    let settings = services.PageRoot("settings")
+    Probe(t,TestButton(settings.GetButton("Card/Primary")) && services.EffectsEnabled() != original,"press settings in screen pixels")
     Probe(t,services.SetEffects(!original) && services.SetEffects(!original) && services.Pending() == 1,"identical setting writes notify once")
     let changed = services.Receive()
     Probe(t,changed.action == 407 && changed.payload.Read().Boolean() == !original && services.Preference("effects_enabled").Boolean() == !original,"persist before notify")
@@ -202,7 +199,7 @@ fun TestPages(t: ^Suite) {
     Probe(t,clock > 0 && held.Ready(),"page-scoped timer and resource")
     let request = services.FetchPage("settings",godot.Str("http://127.0.0.1:"+t.url+"/fixture"),408)
     Probe(t,request > 0 && services.TransferCount() == 1,"bind request to page")
-    Probe(t,services.PageInput(back) && !services.PageActive() && services.Pending() == 0 && services.TransferCount() == 0,"close cancels queued work")
+    Probe(t,TestButton(settings.GetButton("Card/Back")) && !services.PageActive() && services.Pending() == 0 && services.TransferCount() == 0,"close cancels queued work")
     Probe(t,!held.Ready() && !services.CancelTimer(clock) && services.SchedulePage("settings",5,0,412) == 0,"page closure retires resource and timer")
     Probe(t,!services.CancelTransfer(request) && !services.Unlisten("effects_changed",407) && !services.ListenPage("settings","late",407,false),"closed scope rejects callbacks")
     let children = services.Host().GetChildCount() ?? -1
@@ -231,14 +228,13 @@ fun TestDialog(t: ^Suite,name: String,event: String) {
     defer { godot.ReleaseTo(mark) }
     _ = services.RefreshScreen(Portrait(),true)
     let screen = services.Screen()
-    let d = screen.dialog
-    let primary = services.Input{kind:1;key:1;pressed:true;px:(d.x+d.w*0.5)*screen.scale;py:(d.y+d.h*0.54)*screen.scale}
+    let primary = services.Input{kind:1;key:1;pressed:true}
     let escape = services.Input{kind:2;key:4194305;pressed:true}
     Probe(t,screen.ready && services.ShowPage(name) && services.PageInput(primary),"pending modal blocks click through "+name)
     services.Pump()
     let owner = services.PageOwner(name)
     Probe(t,owner > 0 && services.TopUI().Is(name) && services.Listen(event,676,true) && services.ListenPage(name,event,677,false),"active result listeners "+name)
-    Probe(t,services.PageInput(primary) && !services.PageActive() && services.Pending() == 1,"primary closes exactly one modal "+name)
+    Probe(t,TestButton(services.PageRoot(name).GetButton("Card/Primary")) && !services.PageActive() && services.Pending() == 1,"primary closes exactly one modal "+name)
     let result = services.Receive()
     Probe(t,result.action == 676 && result.payload.Read().Integer() == owner as I64 && services.Pending() == 0,"only parent receives result "+name)
     _ = result.payload.Release()

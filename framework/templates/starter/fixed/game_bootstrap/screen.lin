@@ -1,4 +1,4 @@
-//! Minimal game-specific callbacks. All platform lifetime and data access live in the framework.
+//! 示例的场景适配层。屏幕坐标由 Godot 统一转换到画布空间。
 import godot
 import src.gameplay.aim
 import src.ui
@@ -12,104 +12,96 @@ fun ValidateConfig(data: godot.V) -> Bool {
 
 fun OnProfile(g: ^Game,id: I64,data: godot.V) {
     g.version = id
-    g.color = data.Get("accent").Call("trim_prefix",godot.Str("#")).Call("hex_to_int").Integer()
+    let color = data.Get("accent").Call("trim_prefix",godot.Str("#")).Call("hex_to_int").Integer()
+    ui.Theme(g.hud,g.target.AsNode(),godot.PaintColor(color))
     g.dirty = true
-    _ = godot.Obj(g.display.id).Call("add_theme_color_override",godot.Key("font_color"),godot.PaintColor(g.color))
-    _ = services.Host().AsNode2D().QueueRedraw()
 }
 
 fun OnReady(g: ^Game) -> Bool {
-    let root = services.Host()
-    if !services.Language("en") { return false }
-    g.title = VmString(services.Text("title",""))
+    if !services.Language("en") || !ui.Bind(g.hud) { return false }
+    let title = VmString(services.Text("title",""))
     g.hint = VmString(services.Text("hint",""))
     g.record = VmString(services.Text("record",""))
+    if title == "" || !g.hud.GetLabel("%Title").SetText(title) || !g.hud.GetLabel("%Hint").SetText(g.hint) { return false }
     let image = godot.ImageApi.New()
     let err = godot.ImageApi.LoadPngFromBuffer(image,services.Asset(godot.Str("textures/star")))
     if (err ?? -1) != 0 { return false }
     let texture = godot.ImageTextureApi.CreateFromImage(image)
-    let star = godot.Obj(root.GetNode("../Field/Target/Core").id)
+    let star = godot.Obj(g.target.AsNode().GetNode("Core").id)
     if !texture.Valid() || !godot.Sprite2DApi.SetTexture(star,texture) { return false }
-    if !godot.Node2DApi.SetScale(star,godot.Vector2.New(0.62,0.62)) { return false }
-    let font = godot.ThemeDBApi.GetFallbackFont()
-    g.background = godot.Layer.New(root,-2,font,godot.V{})
-    g.aim = godot.Layer.New(g.target.AsNode(),-1,font,godot.V{})
-    ApplyLayout(g)
     let record = services.LoadState("record",1)
     if record.Type() == 27 { g.best = record.Get("best").Number() as I64 }
-    g.background.Valid() && g.aim.Valid() && g.title != "" && font.Valid()
+    ApplyLayout(g)
+    Refresh(g)
+    !g.layout.ready || g.world.scale > 0.0
 }
 
 fun ApplyLayout(g: ^Game) {
     let a = services.Screen()
     if a.version == g.layout.version { return }
-    g.dirty = true
     g.layout = a
-    if a.scale <= 0.0 { return }
-    g.background.Place(0.0,0.0,a.scale)
-    let parent = godot.Obj(services.Host().GetNode("../Field").id)
-    let label = godot.Obj(g.display.id)
-    _ = parent.Call("set_visible",godot.Flag(a.ready))
-    _ = label.Call("set_visible",godot.Flag(a.ready))
+    let field = services.Host().GetNode("../Field")
+    _ = field.AsCanvasItem().SetVisible(a.ready)
+    let area = ui.Arrange(g.hud,a)
     if !a.ready { return }
-    let field = a.field
-    g.world = services.FitWorld(services.BoxAt(field.x,field.y+66.0,field.w,field.h-66.0),services.BoxAt(0.0,80.0,960.0,370.0))
-    let tr = g.world
-    let s = a.scale
-    _ = parent.Call("set_position",godot.XY(tr.x*s,tr.y*s))
-    _ = parent.Call("set_scale",godot.XY(tr.scale*s,tr.scale*s))
-    _ = label.Call("set_position",godot.XY((a.header.x+a.header.w-230.0)*s,a.header.y*s))
-    _ = label.Call("set_scale",godot.XY(1.2*s,1.2*s))
-    Trace("UI_TARGET field "+I64ToString((tr.X(30.0)*s) as I64)+" "+I64ToString((tr.Y(200.0)*s) as I64)+" "+I64ToString((a.width*s) as I64)+" "+I64ToString((a.height*s) as I64))
+    g.world = services.FitWorld(area,services.WorldBounds(field))
+    _ = services.PlaceWorld(field,g.world)
+    let x = g.world.X(30.0)*a.scale
+    let y = g.world.Y(200.0)*a.scaleY
+    Trace("UI_TARGET field "+I64ToString(x as I64)+" "+I64ToString(y as I64)+" "+I64ToString((a.width*a.scale+0.5) as I64)+" "+I64ToString((a.height*a.scaleY+0.5) as I64))
 }
 
-fun OnDraw(g: ^Game) {
+fun Refresh(g: ^Game) {
     if !g.dirty { return }
     g.dirty = false
-    let c = g.background.Open()
-    ui.Home(c,g.layout,g.title,g.hint,g.record+"   "+I64ToString(g.best),g.color)
-    let radius = rules.Radius(g.round.streak)
-    let target = g.aim.Open()
-    target.Dot(0,0,radius+9,g.color+0x27000000)
-    target.Dot(0,0,radius,g.color)
-    target.Dot(0,0,radius-7,0x152b3f)
-    let hit = godot.Obj(services.Host().GetNode("../Field/Target/Hit").id)
-    _ = hit.Call("set_position",godot.XY(-radius as F64,-radius as F64))
-    _ = hit.Call("set_size",godot.XY((radius*2) as F64,(radius*2) as F64))
+    _ = g.hud.GetLabel("%Record").SetText(g.record+"   "+I64ToString(g.best))
+    // 缩放整个目标，纹理和圆形点击遮罩由同一场景维护。
+    let size = godot.Obj(g.target.AsNode().GetNode("Hit").id).Call("get_size").Position()
+    if size.x > 0.0 as F32 {
+        let scale = (2.0*rules.Radius(g.round.streak) as F64/size.x as F64) as F32
+        _ = g.target.SetScale(godot.Vector2{x:scale;y:scale})
+    }
 }
+
+fun OnDraw(g: ^Game) {}
 
 fun OnTick(g: ^Game) {
     ApplyLayout(g)
     if services.PageActive() || !g.layout.ready { return }
     _ = OnCommand(g,2,0,0)
-    if g.dirty { _ = services.Host().AsNode2D().QueueRedraw() }
+    Refresh(g)
+}
+
+fun Tap(g: ^Game,hit: Bool) -> I64 {
+    aim.Resolve(g.round,hit)
+    if hit {
+        OnPoint(g)
+        _ = services.Emit("point",I64ToString(g.round.score))
+        _ = services.PlaySound("point","effects")
+    }
+    let score = SyncRound(g,true)
+    Trace("STAR_TAP profile="+I64ToString(g.version)+" radius="+I64ToString(rules.Radius(g.round.streak))+" tick="+I64ToString(g.round.tick))
+    g.dirty = true
+    Refresh(g)
+    score
 }
 
 fun OnInput(g: ^Game,event: services.Input) {
     if !event.pressed || event.kind != 1 || event.key != 1 { return }
     ApplyLayout(g)
-    let a = g.layout
-    if !a.ready || services.PageActive() { return }
-    let u = event.px/a.scale
-    let v = event.py/a.scale
-    if ui.Settings(a).HasPoint(u,v) { _ = services.ShowPage("settings"); return }
-    if !a.field.HasPoint(u,v) || g.world.scale <= 0.0 { return }
-    let x = g.world.LocalX(u) as I64
-    let y = g.world.LocalY(v) as I64
-    if aim.Contains(g.round,x,y) {
-        _ = godot.Obj(services.Host().GetNode("../Field/Target/Hit").id).Call("emit_signal",godot.Key("pressed"))
-    } else { _ = OnCommand(g,1,x,y) }
-    Trace("STAR_TAP profile="+I64ToString(g.version)+" radius="+I64ToString(rules.Radius(g.round.streak))+" tick="+I64ToString(g.round.tick))
-    g.dirty = true
+    if !g.layout.ready || services.PageActive() || !g.layout.field.HasPoint(event.px,event.py) || g.world.scale <= 0.0 { return }
+    // 点击场地空白处走原有的失误扣分规则。
+    _ = Tap(g,false)
 }
 
 fun Restart(g: ^Game) {
     g.round = box aim.Round{}
     _ = OnCommand(g,0,0,0)
     g.dirty = true
+    Refresh(g)
 }
 
-fun OnStop(g: ^Game) { g.aim.Close(); g.background.Close() }
+fun OnStop(g: ^Game) {}
 fun OnPause(g: ^Game,hidden: Bool) {}
 
 fun OnPoint(g: ^Game) {

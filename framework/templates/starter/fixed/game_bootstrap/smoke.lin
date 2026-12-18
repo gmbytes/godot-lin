@@ -1,6 +1,4 @@
 import godot
-import src.gameplay.aim
-import src.ui
 import services
 import std.strings
 
@@ -18,13 +16,15 @@ fun RunSmoke(g: ^Game) {
     let t = box Probes{}
     let a = [2,1,42,0,3,9999]
     let layout = g.layout
-    let axis = if layout.portrait { layout.height } else { layout.width }
-    Expect(t,layout.ready && layout.portrait == Portrait() && axis > 1919.99 && axis < 1920.01,"orientation and design axis")
-    let settings = ui.Settings(layout)
+    Expect(t,layout.ready && layout.portrait == Portrait() && layout.width >= (if Portrait() { 1079.0 } else { 1919.0 }) &&
+        layout.height >= (if Portrait() { 1919.0 } else { 1079.0 }),"expanded canvas contains design resolution")
     if services.HasPage("settings") {
-        OnInput(g,services.Input{kind:1;key:1;pressed:true;px:(settings.x+settings.w*0.5)*layout.scale;py:(settings.y+settings.h*0.5)*layout.scale})
+        let settings = g.hud.GetButton("%Settings")
+        let r = godot.Obj(settings.id).Call("get_global_rect").AsRect2() ?? godot.Rect2{}
+        _ = TestButton(settings)
         services.Pump()
-        Expect(t,services.TopUI().Is("settings") && services.BackUI(),"shared settings entry")
+        Expect(t,r.size.x as F64 >= layout.touch-1.0 && r.size.y as F64 >= layout.touch-1.0 &&
+            services.TopUI().Is("settings") && services.BackUI(),"shared settings entry and touch size")
     }
     Expect(t,ProfileValues(g,a),"baseline rules")
     let levels = services.Config(godot.Str("config/levels"))
@@ -67,20 +67,22 @@ fun RunSmoke(g: ^Game) {
     let profiles = services.Manifest().Get("profiles")
     Expect(t,profiles.Get("0").Get("patch").Integer() == 0,"v0 has no patch")
     Expect(t,!ApplyProfile(g,2147483648) && ProfileValues(g,a),"undeclared profile rejected")
-    let hit = root.GetButton("../Field/Target/Hit")
+    let hit = root.GetNode("../Field/Target/Hit").AsBaseButton()
     let action = godot.Callable.New(root,3)
     Expect(t,g.connected && hit.Pressed().IsConnected(action) && !hit.Pressed().Connect(action),"one listener")
-    Expect(t,aim.Contains(g.round,g.round.x,g.round.y) && !aim.Contains(g.round,g.round.x+40,g.round.y+40),"circular hit test")
     let pos = g.target.GetPosition() ?? godot.Vector2{}
     Expect(t,pos.x as I64 == g.round.x && pos.y as I64 == g.round.y,"position")
-    _ = godot.Obj(hit.id).Call("emit_signal",godot.Key("pressed"))
+    TestTap(g.world.X(g.round.x as F64),g.world.Y(g.round.y as F64))
     Expect(t,g.round.score == 2,"signal delivery")
     Expect(t,OnCommand(g,1,g.round.x,g.round.y) == 4,"second hit")
     Expect(t,ApplyProfile(g,0) && g.round.score == 4,"reapply keeps score")
     Restart(g)
     Expect(t,g.round.score == 0 && hit.Pressed().IsConnected(action),"restart")
-    _ = godot.Obj(hit.id).Call("emit_signal",godot.Key("pressed"))
+    TestTap(g.world.X(g.round.x as F64),g.world.Y(g.round.y as F64))
     Expect(t,g.round.score == 2,"one callback after reset")
+    // 触摸按钮外接矩形的角落。圆形遮罩应将它交给空地逻辑，恰好扣一次分。
+    TestTap(g.world.X(g.round.x as F64+40.0),g.world.Y(g.round.y as F64+40.0))
+    Expect(t,g.round.score == 1 && g.round.streak == 0,"circular TextureButton mask")
     Trace("STARTER_RESULT "+(if t.failed == 0 { "PASS" } else { "FAIL" })+" checks="+I64ToString(t.count)+" code="+(RuleMode()=="lbc").ToString())
     if TargetId() != "wasm32-none" { services.EndTest(t.failed) }
 }

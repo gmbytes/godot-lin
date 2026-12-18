@@ -22,7 +22,7 @@ test('source package excludes credentials, generated files and SDKs',{skip:proce
     for (const name of ['justfile','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/workspace/src/bundle.lin','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)
     for (const name of entries.keys()) assert(!/^(keys|bin|games)\/|\/\.git\/|\.pem$|\.keystore$/i.test(name),name)
     for (const name of entries.keys()) assert(!/\.(?:gd|gdc|gde)(?:\.uid)?$/i.test(name),name)
-    for (const name of ['native','web','session','bytecode','preset']) assert(entries.has('framework/templates/game_host/'+name+'.lin'))
+    for (const name of ['native','web','session','controls','bytecode','preset']) assert(entries.has('framework/templates/game_host/'+name+'.lin'))
     assert([...entries.keys()].every(name=>!name.startsWith('runtime/')))
     const version=spec.lin.version.replaceAll('.','_')
     assert(entries.has('framework/platforms/native/lin_'+version+'_elf.patch'))
@@ -63,13 +63,30 @@ test('ZIP round trip with UTF-8 names and empty markers, invalid names and CRC',
         assert.throws(()=>writeZip(file,[...entries,[name,Buffer.alloc(1)]]))
 })
 
-test('Tower fixed and hot Lin labels have glyphs without a system font',{skip:!exists('examples/tower')},async()=>{
+test('starter and Tower route UI through editable Godot scenes',()=>{
+    for (const game of ['framework/templates/starter','examples/tower']) {
+        if (!exists(game)) continue
+        const project=read(game+'/godot/project.godot')
+        assert.match(project,/^window\/stretch\/mode="canvas_items"$/m)
+        assert.match(project,/^window\/stretch\/aspect="expand"$/m)
+        assert.match(read(game+'/godot/main.tscn'),/type="CanvasLayer"/)
+        assert.match(read(game+'/godot/ui/hud.tscn'),/name="Settings" type="Button"/)
+        for (const [name,file] of files(game+'/fixed',p=>p.split('/').includes('.lin'))) {
+            if (!name.endsWith('.lin')) continue
+            const code=read(file)
+            assert.doesNotMatch(code,/\bgodot\.(?:Painter|Layer)\b|\b(?:draw_rect|draw_texture|draw_string|draw_circle)\b/,file)
+            if (name.startsWith('gameplay/')) assert.doesNotMatch(code,/^import (?:godot|services)\b/m,file)
+        }
+    }
+})
+
+test('Tower Lin and Godot scene labels have glyphs without a system font',{skip:!exists('examples/tower')},async()=>{
     function towerText() {
         let text = '−×＋。！？【】「」·，…　'
         for (let i=32;i<127;i++) text+=String.fromCharCode(i)
-        for (const dir of ['fixed','hot']) {
+        for (const dir of ['fixed','hot','godot/ui']) {
             for (const [name,file] of files('examples/tower/'+dir,p=>p.split('/').includes('.lin'))) {
-                if (!name.endsWith('.lin')) continue
+                if (!name.endsWith('.lin') && !name.endsWith('.tscn')) continue
                 for (const match of read(file).matchAll(/"((?:[^"\\\n]|\\.)*)"/gu)) text+=match[1]
             }
         }

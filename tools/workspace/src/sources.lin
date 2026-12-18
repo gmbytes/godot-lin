@@ -24,7 +24,7 @@ fun GameplayImport(pkg: String) -> Bool {
 fun GameSources(folder: String) -> List[SourceFile] {
 	let out: List[SourceFile] = []
 	let seen: Map[String,String] = Map.New()
-	for name in ["host","profiles","policy","inspector","build","session","case","qa","probe_common","probe_scenes"] {
+	for name in ["host","profiles","policy","inspector","build","session","controls","case","qa","probe_common","probe_scenes"] {
 		seen.Set("_" + name + ".lin","generated host")
 	}
 	for part in ["game_bootstrap","game_state","gameplay"] {

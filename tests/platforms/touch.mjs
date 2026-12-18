@@ -1,4 +1,4 @@
-// A target is logged in physical viewport pixels by the same layout that painted it.
+// 控件完成布局后从实际场景读取中心，输出到外部设备的坐标使用窗口像素。
 // Older projects may still supply design points and use centered "keep" stretching.
 export function resolveTap(step,log,width,height,w=width,h=height) {
     let x,y

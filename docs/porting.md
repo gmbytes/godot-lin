@@ -9,7 +9,7 @@ just test my_game
 just run my_game
 ```
 
-默认横屏按宽度适配。竖屏项目使用 `just new my_game --orientation portrait`，按高度适配。两种方式任选其一。已有项目用 `just migrate my_game` 只读比较配置和页面注册点，可传 `--orientation` 查看改方向的差异。保留 ID、包名和存档，修改前检查自己的 UI、场景和输入。使用 `just validate my_game` 复查引用。
+默认横屏 1920 × 1080。竖屏项目使用 `just new my_game --orientation portrait`，设计尺寸 1080 × 1920。Godot 使用 `canvas_items` 和 `expand` 等比缩放。已有项目用 `just migrate my_game` 只读比较配置和页面注册点，可传 `--orientation` 查看改方向的差异。保留 ID、包名和存档，修改前检查自己的 UI、场景和输入。使用 `just validate my_game` 复查引用。
 
 新项目只复制 [starter](../framework/templates/starter)，起始玩法是点击移动的星星。构建时自动接入 UI 管理、事件、存档和网络等服务。新游戏与 Tower 共用框架与平台目录，各自拥有源码、场景、包名、签名密钥、导出物和存档。可用 `just paths <id>` 核对路径。新建后先确认能得分，再逐步换掉下列文件。
 
@@ -29,6 +29,14 @@ just run my_game
 
 `godot/framework`、`godot/packages` 与 `godot/addons/godot_lin` 是构建工具同步的目录。修改源文件应在 `framework/fixed/`、游戏源码目录和 `framework/platforms/` 进行。工具只替换带 `.lin_generated` 标记的同步目录，避免覆盖手工内容。先关闭使用该游戏 DLL 的 Godot 编辑器，再重建固定包。
 
+## 已有游戏的画布和输入迁移
+
+1. 运行 `just migrate my_game` 查看差异，在 `project.godot` 的 `[display]` 中设置 `window/stretch/mode="canvas_items"`、`window/stretch/aspect="expand"`。已声明 `display.orientation` 的游戏构建时会核对配置。缺少整个 `display` 字段的旧工程保留自身的项目设置。
+2. 把 HUD 放入单独的 `CanvasLayer`，让根 `Control` 铺满画布。用容器、锚点和按钮信号管理子控件。参考[起步模板 HUD](../framework/templates/starter/godot/ui/hud.tscn)。旧的 `LayoutSnapshot.Action` 和手写按钮矩形可改成 `GetButton("%Name")`。
+3. 移除 UI 根节点的手动缩放，以及对 `Input.px/py` 再除以 `Screen().scale` 的代码。Godot 会先把事件交给控件，游戏的 `OnInput` 收到剩余事件。需要战场局部坐标时，用同一份 `FitWorld` 结果反算。参考[适配说明](plans/adaptive_ui.md)。
+4. 旧 Web 与微信自编译模板需要更新 LinHost 的输入回调。按使用的引擎配置执行 `just web-engine full` 或 `just web-engine compact_2d`，再重新导出。Windows 和 Android 重新构建游戏库即可。
+5. 运行 `just validate my_game`、`just test my_game`。自有测试应从实际控件读取坐标，覆盖窗口变化、弹窗拦截和拖动取消。
+
 ## 最小调用约定
 
 [Lin 示例](../framework/templates/starter/fixed/game_bootstrap/main.lin)定义三个入口，宿主在 Godot 主线程调用。操作码和快照由游戏自己定义，保持双端一致。
@@ -39,11 +47,11 @@ fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64
 fun ReadView(g: ^Game, kind: I64) -> List[I32]
 ```
 
-- `NewGame` 接收挂在场景根节点下的 `LinHost`。例如 `root.GetLabel("../Score")` 获取同级 Label。`root.GetNode2D("../Field/Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已经释放的对象需要重新绑定。实际接口见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
-- `OnCommand` 接受操作码以及两个整数参数。启动时用 `op=0` 刷新画面，要求返回非负数。模板用 `1` 表示点击，`2` 表示推进一帧。
+- `NewGame` 接收挂在场景根节点下的 `LinHost`。例如 `root.GetNode("../Interface/HUD").GetLabel("%Score")` 获取 HUD 中设置了场景唯一名称的 Label。`root.GetNode2D("../Field/Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已经释放的对象需要重新绑定。实际接口见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
+- `OnCommand` 接受操作码以及两个整数参数。启动时用 `op=0` 刷新画面，要求返回非负数。模板用 `1` 表示点击，`2` 表示推进一帧。共享弹窗保留 `2147483646` 和 `2147483647` 两个命令。
 - `ReadView` 返回按 `kind` 区分的快照。默认数组依次为横坐标、纵坐标、命中半径、得分、连击、逻辑帧号。
-- 模板在 [NewGame](../framework/templates/starter/fixed/game_bootstrap/main.lin) 中将 `../Field/Target/Hit` 的 `Pressed()` 连接到 `godot.Callable.New(root, 3)`。`op=3` 用 `GetPosition()` 读取实际坐标并复用计分逻辑。宿主重开会清理旧连接。用 `Disconnect` 可提前解除。信号有节点参数时，首个参数是本次会话的节点句柄。
-- [Tower 敌人管理](../examples/tower/fixed/game_bootstrap/view/enemies.lin)展示了 `ResourceLoader.LoadPackedScene`、`Instantiate`、`Release` 和 `AddChild`。一次成功加载对应一次引用释放。树上的节点可调用 `QueueFree()`，立即回收时先 `RemoveChild` 再 `FreeDetached`。
+- 模板在 [NewGame](../framework/templates/starter/fixed/game_bootstrap/main.lin) 中将 `../Field/Target/Hit` 这个 `TextureButton` 的 `AsBaseButton().Pressed()` 连接到 `godot.Callable.New(root, 3)`。`op=3` 直接使用原生圆形遮罩的命中结果。空地触摸经 `OnInput` 处理，旧坐标命令 `op=1` 供独立回放使用。宿主重开会清理旧连接。用 `Disconnect` 可提前解除。信号有节点参数时，首个参数是本次会话的节点句柄。
+- [Tower 场景同步](../examples/tower/fixed/game_bootstrap/view/actors.lin)用 `services.RentScene` 租借敌人和投射物，通过 `lease.Node()` 获取节点，离场时调用 `lease.Return()`。自行加载的资源需要配对释放引用。树上的节点可调用 `QueueFree()`，立即回收时先 `RemoveChild` 再 `FreeDetached`。
 - 原生端使用 GDExtension C API，Web 和微信通过 Godot 模块调用 Lin WASM。强类型方法与动态调用共享节点 ID。`godot.V` 只在本次回调内借用。需要跨帧保存时调用 `Keep()`，用完后对返回的 `godot.Retained` 调用一次 `Release()`。
 
 **旧项目迁移**　保留节点操作的 `import godot`，在使用服务的 Lin 文件中添加 `import services`。把 `godot.Log`、`godot.Emit`、`godot.PlaySound`、`godot.ReplyBytes` 等[服务方法](../framework/fixed/lin_services/services.lin)的前缀改为 `services.`。绑定层独立使用无 GC 包，服务和热更新继续由宿主管理。运行 `just build <id>` 重建固定包，再生成匹配的新补丁。

@@ -6,15 +6,24 @@
 
 | 需要改什么 | 共享能力 | 游戏自己的文件 |
 |---|---|---|
-| 页面、弹窗、返回与焦点 | [页面](../framework/fixed/ui/pages/)和[导航](../framework/fixed/ui/navigation/) | `fixed/game_bootstrap/ui/` 中选择入口、主题、文案和暂停策略 |
-| 屏幕适配、触控、拖动 | [布局](../framework/fixed/ui/layout/)和[输入](../framework/fixed/game_services/input/) | `game.json` 选择方向，`fixed/game_bootstrap/input/` 把触点转换为命令 |
+| 页面、弹窗、返回与焦点 | [页面](../framework/fixed/ui/pages/)和[导航](../framework/fixed/ui/navigation/) | `godot/ui/` 中编辑原生控件和主题，`fixed/game_bootstrap/ui/` 中连接信号和同步状态 |
+| 屏幕适配、触控、拖动 | [布局](../framework/fixed/ui/layout/)和[输入](../framework/fixed/game_services/input/) | `game.json` 选择方向，`fixed/game_bootstrap/input/` 解释未被控件处理的战场触点 |
 | 游戏规则、地图、战斗和背包 | 框架只提供运行和更新机制 | `fixed/gameplay/` 按玩法划分纯 Lin 模块，背包使用 `bag/`。首版可替换规则放在 `fixed/game_rules_base/` |
-| 节点、角色和特效 | [绘图与绑定](../framework/bindings/)和[节点池](../framework/fixed/game_services/pool/) | `fixed/game_bootstrap/view/` 根据状态更新场景。`godot/` 保存游戏拥有的场景、字体和主题 |
+| 节点、角色和特效 | [引擎绑定](../framework/bindings/)和[节点池](../framework/fixed/game_services/pool/) | `fixed/game_bootstrap/view/` 根据状态更新场景。`godot/` 保存游戏拥有的场景、字体和主题 |
 | 状态和存档 | [存储、校验、备份及设置](../framework/fixed/game_state/) | `fixed/game_state/` 保存业务结构、存档版本、迁移函数和写入时机 |
 | 事件、计时、网络、音频、数据 | [会话和队列](../framework/fixed/lin_services/)及[各项服务](../framework/fixed/game_services/) | `fixed/game_bootstrap/` 负责组装和生命周期，业务消息、服务器地址和重试策略归游戏 |
 | 资源与版本 | [资源清单、依赖、缓存和更新事务](../framework/fixed/game_resources/) | `resources/` 放配置、图片、音频和语言。`hot/` 放确实需要发布的规则增量 |
 
-**界面和表现的边界**　用 Tower 举例，点击哪个建造位由 `input/` 判定，资源够不够和建造扣费由 `gameplay/building/` 决定，金币和按钮由 `ui/` 更新，炮塔与弹道由 `view/` 绘制。游戏逻辑无需知道视口宽度、Godot 节点或 HTTP 客户端。
+**游戏逻辑只处理状态。** Tower 从 [战场场景](../examples/tower/godot/view/battlefield.tscn) 加载道路和地块。Lin 计算命中、费用、移动和弹道。[场景同步](../examples/tower/fixed/game_bootstrap/view/actors.lin)根据实体编号租借和归还节点，写回位置、精灵帧和血量。Godot 场景管理纹理、动画和绘制。修改外观不需要调整战斗规则。
+
+## 添加 HUD 按钮
+
+以 Tower 的背包入口为例。下面是扩展步骤，示例游戏当前未内置背包玩法。
+
+1. 打开 [hud.tscn](../examples/tower/godot/ui/hud.tscn)，在 `Header/Row` 中添加 `Button`，命名为 `Bag`，启用场景唯一名称。在编辑器里设置文字、图标、主题和焦点，容器负责排版。用[窄屏和宽屏](plans/adaptive_ui.md)检查顶栏空间。
+2. 在 [battle_hud.lin](../examples/tower/fixed/game_bootstrap/ui/battle_hud.lin) 定义 `pub const BAG = 2007`，在 `Bind` 中调用 `if !Press(hud.GetButton("%Bag"),BAG) { return false }`。这里的 `Press` 连接原生 `pressed` 信号。不要再添加按钮的绘制代码、坐标表或按位置判断的分支。
+3. 将自己的背包 `Control` 场景挂在 `Interface` 下，在 [screen.lin](../examples/tower/fixed/game_bootstrap/screen.lin) 的 `OnReady` 中用 `services.RegisterUI("bag",node)` 注册。在 `HudAction` 中处理 `ui.BAG`，调用 `services.OpenUI("bag")`，返回按钮调用 `services.CloseUI("bag")`。如需暂停战斗，在游戏的更新入口根据页面状态决定是否推进。
+4. 物品数量、消耗规则放在 `fixed/gameplay/`。在页面打开和物品变化时刷新控件。用 `TestButton` 点击真实按钮并检查页面状态，同时验证背包覆盖的地块不会被点击。
 
 ## 接入页面
 
@@ -46,12 +55,12 @@ pub fun OpenSettings() -> Bool {
 
 ## 一套坐标用于显示和输入
 
-默认横屏以宽为准，比例为物理宽度除以 1920。竖屏以高为准，比例为物理高度除以 1920。3200 × 1440 的横屏逻辑区域为 1920 × 864。多出的高度或宽度用于排版，交互区再扣除安全边距、胶囊、键盘等遮挡。游戏世界的逻辑尺寸可独立于 UI。
+Godot 使用 `canvas_items` 和 `expand`。默认横屏至少显示 1920 × 1080 的设计区域，竖屏基准为 1080 × 1920。3200 × 1440 的横屏对应 2400 × 1080 的画布。窗口像素只用于平台数据转换和外部测试，`Input.px/py` 已是画布坐标。
 
 1. 在 `services.Screen()` 读取布局快照。`ready` 为假时停止分发玩法输入，窗口尺寸或方向恢复后重新布局。
 2. 状态栏使用 `header`，操作区使用 `dock`，弹窗使用 `dialog`。宽屏可以改用侧栏，紧凑屏或竖屏可使用双排。`SetTextScale(130)` 表示 130% 的弹窗文字比例，支持 100 至 160。
-3. 用 `FitWorld` 将自有参考矩形映射到 `field`。命中测试沿用同一变换的反算。布局版本变化时撤销未完成的手势。密集建造位的消歧选择属于 Tower。
-4. 用 `just test-layout` 比对原生与 WASM，`just test-layout tower` 额外检查示例的建造位和操作区。用 `just debug tower` 配合 VS Code 的 F3 查看布局和触点。实机还要检查刘海、胶囊、软键盘及文字。测试注入的铰链区域不能证明设备已上报折叠信息。
+3. 在场景中用 `ReferenceRect` 标出 `WorldBounds`，用 `FitWorld` 将它映射到 `field`，`PlaceWorld` 设置战场根节点。只有战场需要把画布触点反算到关卡坐标。布局版本变化时撤销未完成的手势。密集建造位的消歧选择属于 Tower。
+4. 用 `just test-layout` 比对原生与 WASM，`just test-layout tower` 额外检查示例的建造位。`just test tower` 验证 Godot 容器中的实际控件边界、模态遮挡和拖动。用 `just debug tower` 配合 VS Code 的 F3 查看布局和触点。实机还要检查刘海、胶囊、软键盘及文字。测试注入的铰链区域不能证明设备已上报折叠信息。
 
 ## 服务寿命与容量
 

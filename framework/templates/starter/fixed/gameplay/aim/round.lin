@@ -10,6 +10,7 @@ pub struct Round {
     pub y: I64 = 156
 }
 
+// 为历史坐标命令和离线回放保留纯数值规则。实时触控由 Godot 的 TextureButton 判断。
 pub fun Contains(r: ^Round,x: I64,y: I64) -> Bool {
     let dx = x-r.x
     let dy = y-r.y
@@ -30,8 +31,7 @@ pub fun Step(r: ^Round) {
     Move(r)
 }
 
-pub fun Tap(r: ^Round,x: I64,y: I64) -> Bool {
-    let hit = Contains(r,x,y)
+pub fun Resolve(r: ^Round,hit: Bool) {
     if hit {
         r.streak += 1
         r.score = rules.ClampScore(r.score+rules.Reward(r.streak)+rules.Combo(r.streak))
@@ -41,5 +41,4 @@ pub fun Tap(r: ^Round,x: I64,y: I64) -> Bool {
         r.score = rules.ClampScore(r.score-rules.Penalty(r.score))
     }
     Move(r)
-    hit
 }

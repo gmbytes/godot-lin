@@ -1,0 +1,410 @@
+[gd_scene format=3]
+
+[ext_resource type="Theme" path="res://ui/themes/meadow.tres" id="theme"]
+
+[node name="HUD" type="Control"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme = ExtResource("theme")
+
+[node name="Header" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_left = 12.0
+offset_top = 12.0
+offset_right = 1908.0
+offset_bottom = 100.0
+
+[node name="Row" type="HBoxContainer" parent="Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 6
+
+[node name="Report" type="Button" parent="Header/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = ""
+theme_type_variation = &"StatusBar"
+
+[node name="Stats" type="HBoxContainer" parent="Header/Row/Report"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="Title" type="Label" parent="Header/Row/Report/Stats"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+clip_text = true
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(0.843, 0.969, 0.706, 1)
+theme_override_font_sizes/font_size = 36
+text = "苔光防线"
+
+[node name="WaveStat" type="HBoxContainer" parent="Header/Row/Report/Stats"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+alignment = 1
+theme_override_constants/separation = 12
+
+[node name="WaveTitle" type="Label" parent="Header/Row/Report/Stats/WaveStat"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_filter = 2
+clip_text = false
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
+theme_override_font_sizes/font_size = 28
+text = "波次"
+
+[node name="Wave" type="Label" parent="Header/Row/Report/Stats/WaveStat"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_filter = 2
+clip_text = false
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
+theme_override_font_sizes/font_size = 28
+text = "0 / 8"
+
+[node name="LifeStat" type="HBoxContainer" parent="Header/Row/Report/Stats"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+alignment = 1
+theme_override_constants/separation = 12
+
+[node name="LifeTitle" type="Label" parent="Header/Row/Report/Stats/LifeStat"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_filter = 2
+clip_text = false
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(1.000, 0.686, 0.604, 1)
+theme_override_font_sizes/font_size = 28
+text = "生命"
+
+[node name="Life" type="Label" parent="Header/Row/Report/Stats/LifeStat"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_filter = 2
+clip_text = false
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(1.000, 0.686, 0.604, 1)
+theme_override_font_sizes/font_size = 28
+text = "12"
+
+[node name="CoinsStat" type="HBoxContainer" parent="Header/Row/Report/Stats"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+alignment = 1
+theme_override_constants/separation = 12
+
+[node name="CoinsTitle" type="Label" parent="Header/Row/Report/Stats/CoinsStat"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_filter = 2
+clip_text = false
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(1.000, 0.855, 0.443, 1)
+theme_override_font_sizes/font_size = 28
+text = "金币"
+
+[node name="Coins" type="Label" parent="Header/Row/Report/Stats/CoinsStat"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_filter = 2
+clip_text = false
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(1.000, 0.855, 0.443, 1)
+theme_override_font_sizes/font_size = 28
+text = "180"
+
+[node name="KillsStat" type="HBoxContainer" parent="Header/Row/Report/Stats"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+alignment = 1
+theme_override_constants/separation = 12
+
+[node name="KillsTitle" type="Label" parent="Header/Row/Report/Stats/KillsStat"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_filter = 2
+clip_text = false
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
+theme_override_font_sizes/font_size = 28
+text = "击败"
+
+[node name="Kills" type="Label" parent="Header/Row/Report/Stats/KillsStat"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_filter = 2
+clip_text = false
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
+theme_override_font_sizes/font_size = 28
+text = "0"
+
+[node name="Summary" type="Label" parent="Header/Row/Report"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+visible = false
+mouse_filter = 2
+clip_text = true
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(1.000, 0.855, 0.443, 1)
+text = "波 0   生命 12   金 180"
+
+[node name="Help" type="Button" parent="Header/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "?"
+custom_minimum_size = Vector2(138, 0)
+
+[node name="Auto" type="Button" parent="Header/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "演示"
+custom_minimum_size = Vector2(138, 0)
+
+[node name="Speed" type="Button" parent="Header/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "1×"
+custom_minimum_size = Vector2(138, 0)
+
+[node name="Pause" type="Button" parent="Header/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "暂停"
+custom_minimum_size = Vector2(138, 0)
+
+[node name="Settings" type="Button" parent="Header/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 1
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "设置"
+custom_minimum_size = Vector2(138, 0)
+
+[node name="Dock" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_left = 12.0
+offset_top = 968.0
+offset_right = 1908.0
+offset_bottom = 1068.0
+
+[node name="Rows" type="BoxContainer" parent="Dock"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 6
+
+[node name="Cards" type="BoxContainer" parent="Dock/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 6
+
+[node name="Wind" type="Button" parent="Dock/Rows/Cards"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "风羽枭   60 金\n迅捷连射"
+theme_type_variation = &"Wind"
+
+[node name="Frost" type="Button" parent="Dock/Rows/Cards"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "霜花灵   75 金\n冰霜减速"
+theme_type_variation = &"Ice"
+
+[node name="Flame" type="Button" parent="Dock/Rows/Cards"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "焰尾狸   90 金\n范围灼击"
+theme_type_variation = &"Fire"
+
+[node name="Utility" type="BoxContainer" parent="Dock/Rows"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 6
+
+[node name="Rules" type="HBoxContainer" parent="Dock/Rows/Utility"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 6
+
+[node name="Initial" type="Button" parent="Dock/Rows/Utility/Rules"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "初始"
+toggle_mode = true
+
+[node name="Bloom" type="Button" parent="Dock/Rows/Utility/Rules"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "花期"
+toggle_mode = true
+
+[node name="Solar" type="Button" parent="Dock/Rows/Utility/Rules"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "盛放"
+toggle_mode = true
+
+[node name="Go" type="Button" parent="Dock/Rows/Utility"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+clip_text = true
+text = "开始第 1 波"
+theme_type_variation = &"Primary"
+theme_override_font_sizes/font_size = 31
+
+[node name="Notice" type="PanelContainer" parent="."]
+visible = false
+layout_mode = 0
+offset_left = 580.0
+offset_top = 116.0
+offset_right = 1340.0
+offset_bottom = 176.0
+mouse_filter = 2
+
+[node name="Message" type="Label" parent="Notice"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+clip_text = true
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
+theme_override_font_sizes/font_size = 26
+text = ""
+
+[node name="Blocked" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+visible = false
+color = Color(0.063, 0.239, 0.208, 1)
+
+[node name="Reason" type="Label" parent="Blocked"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_override_font_sizes/font_size = 52
+text = "请横屏"

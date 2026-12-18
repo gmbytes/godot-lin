@@ -102,6 +102,11 @@ fun CheckScenes() {
 	for file in ["game.json","godot/project.godot"] {
 		Write(folder + "/" + file, Read(STARTER + "/" + file).Replace("@ID@", id))
 	}
+	// 容量用例要占满宿主的 256 个连接槽，独立场景无需模板的公共弹窗信号。
+	let config = Json(folder + "/game.json")
+	Items(config.Get("features")).Clear()
+	Write(folder + "/game.json",config.Stringify())
+	Require(Features(folder).order.Len() == 0,"Binding fixture must start with no UI connections")
 	Write(editor + "/main.tscn", Read("tests/runtime/bindings.tscn"))
 	for file in ["enemy.tscn","stage_3d.tscn","paint.tres","cube.tres","tone.tres"] {
 		Copy(BINDING + "/tests/project/" + file,editor + "/" + file)
@@ -217,7 +222,7 @@ fun CheckGameLayout(folder: String) {
 			continue
 		}
 		for item in Read(file).Split("\"") {
-			if !item.StartsWith("res://") || !Has([".tscn", ".tres", ".ttf"], path.Path.New(item).Ext()) {
+			if !item.StartsWith("res://") || !Has([".tscn", ".tres", ".ttf", ".svg"], path.Path.New(item).Ext()) {
 				continue
 			}
 			let ref = item.Slice(6, item.Len())

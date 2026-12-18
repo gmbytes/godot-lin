@@ -37,7 +37,11 @@ struct Context {
     touches: I64 = 0
     pointer: I64 = -1
     lastPress: Input = Input{}
+    inputEvent: I64 = 0
+    inputSnapshot: Input = Input{}
     pressLayout: I64 = 0
+    pressPixelX: F64 = 0.0
+    pressPixelY: F64 = 0.0
 }
 
 unsafe var slots: Array[Context,9] = Array.Zero()

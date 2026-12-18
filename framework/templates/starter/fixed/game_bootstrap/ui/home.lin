@@ -1,30 +1,48 @@
+//! 编辑 res://ui/hud.tscn 调整容器、控件和主题。Lin 只负责信号和状态同步。
 import godot
 import services
 
-pub fun Settings(a: services.LayoutSnapshot) -> services.Bounds {
-    let r = a.dock
-    let width = if a.mode == services.DOCK_SIDE { r.w } else { services.Smaller(r.w*0.48,services.Larger(290.0,a.touch*3.0)) }
-    return services.BoxAt(r.x+r.w-width,r.y+r.h*0.5-services.Larger(90.0,a.touch)*0.5,width,services.Larger(90.0,a.touch))
+pub const SETTINGS = 4
+
+pub fun Bind(hud: godot.Node) -> Bool {
+    let button = hud.GetButton("%Settings")
+    let enabled = services.HasPage("settings")
+    button.SetVisible(enabled) && (!enabled || button.Pressed().Connect(godot.Callable.New(services.Host(),SETTINGS)))
 }
 
-pub fun Home(c: godot.Painter,a: services.LayoutSnapshot,title: String,hint: String,record: String,accent: I64) {
-    c.Rect(0,0,a.width as I64,a.height as I64,0x091521)
+pub fun Arrange(hud: godot.Node,a: services.LayoutSnapshot) -> services.Bounds {
+    _ = hud.GetNode("Blocked").AsCanvasItem().SetVisible(!a.ready)
+    _ = hud.GetNode("Header").AsCanvasItem().SetVisible(a.ready)
+    _ = hud.GetNode("Dock").AsCanvasItem().SetVisible(a.ready)
+    _ = hud.GetLabel("%Hint").SetVisible(a.ready)
     if !a.ready {
-        let text = if !a.rotated { "Enlarge the window" } else if a.portrait { "Rotate to portrait" } else { "Rotate to landscape" }
-        c.Text(text,0,(a.height*0.5) as I64,a.width as I64,50,accent)
-        return
+        let reason = if !a.rotated { "Enlarge the window" } else if a.portrait { "Rotate to portrait" } else { "Rotate to landscape" }
+        _ = hud.GetLabel("Blocked/Reason").SetText(reason)
+        return services.Bounds{}
     }
-    let r = a.header
-    let line = (r.y+r.h*0.72) as I64
-    c.Text(title,r.x as I64,line,(r.w*0.45) as I64,50,accent)
-    c.Text(hint,a.field.x as I64,(a.field.y+56.0) as I64,a.field.w as I64,38,0xc5d9ef)
-    let d = a.dock
-    let button = Settings(a)
-    let label = if a.mode == services.DOCK_SIDE { button.y-38.0 } else { button.y+button.h*0.65 }
-    let width = if a.mode == services.DOCK_SIDE { d.w } else { d.w-button.w }
-    c.Text(record,d.x as I64,label as I64,width as I64,34,0xc5d9ef)
-    if services.HasPage("settings") {
-        c.Panel(button.x as I64,button.y as I64,button.w as I64,button.h as I64,20,0x1b394c)
-        c.Text("Settings",button.x as I64,(button.y+button.h*0.5+12.0) as I64,button.w as I64,services.Smaller(36.0,button.w/5.0) as I64,accent)
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let dp = a.touch/44.0
+    let key = godot.Str("font_size")
+    for name in ["%Title","%Score","%Hint","%Record","%Settings"] {
+        let header = name == "%Title" || name == "%Score"
+        let size = if header { services.Larger(46.0,18.0*dp) } else { services.Larger(34.0,14.0*dp) }
+        _ = godot.Obj(hud.GetNode(name).id).Call("add_theme_font_size_override",key,godot.Int(size as I64))
+    }
+    _ = godot.Obj(hud.GetButton("%Settings").id).Call("set_custom_minimum_size",godot.XY(a.touch,a.touch))
+    _ = services.PlaceControl(hud.GetNode("Header"),a.header)
+    let hint = hud.GetNode("%Hint")
+    let h = godot.Obj(hint.id).Call("get_combined_minimum_size").Position().y as F64
+    _ = services.PlaceControl(hint,services.BoxAt(a.field.x,a.field.y,a.field.w,h))
+    let dock = hud.GetNode("Dock")
+    _ = godot.Obj(dock.id).Call("set_vertical",godot.Flag(a.mode == services.DOCK_SIDE))
+    _ = services.PlaceControl(dock,a.dock)
+    services.BoxAt(a.field.x,a.field.y+h,a.field.w,a.field.h-h)
+}
+
+pub fun Theme(hud: godot.Node,target: godot.Node,accent: godot.V) {
+    _ = godot.Obj(target.GetNode("Hit").id).Call("set_self_modulate",accent)
+    for path in ["%Score","%Title","%Settings"] {
+        _ = godot.Obj(hud.GetNode(path).id).Call("add_theme_color_override",godot.Key("font_color"),accent)
     }
 }

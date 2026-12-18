@@ -1,25 +1,25 @@
 [gd_scene format=3]
 
-[node name="Game" type="Node2D"]
+[ext_resource type="PackedScene" path="res://view/target.tscn" id="target"]
+[ext_resource type="PackedScene" path="res://ui/hud.tscn" id="hud"]
 
-[node name="Score" type="Label" parent="."]
-offset_left = 722.0
-offset_top = 15.0
-offset_right = 909.0
-offset_bottom = 72.0
-theme_override_font_sizes/font_size = 36
-horizontal_alignment = 2
+[node name="Game" type="Node2D"]
 
 [node name="Field" type="Node2D" parent="."]
 
-[node name="Target" type="Node2D" parent="Field"]
-
-[node name="Core" type="Sprite2D" parent="Field/Target"]
-
-[node name="Hit" type="Button" parent="Field/Target"]
-focus_mode = 0
+[node name="WorldBounds" type="ReferenceRect" parent="Field"]
+offset_top = 80.0
+offset_right = 960.0
+offset_bottom = 450.0
 mouse_filter = 2
-flat = true
-self_modulate = Color(1, 1, 1, 0)
+editor_only = true
+
+[node name="Target" parent="Field" instance=ExtResource("target")]
+position = Vector2(120, 156)
+
+[node name="Interface" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="HUD" parent="Interface" instance=ExtResource("hud")]
 
 [node name="Runtime" type="LinHost" parent="."]

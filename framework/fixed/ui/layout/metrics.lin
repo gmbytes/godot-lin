@@ -20,18 +20,26 @@ pub fun RefreshScreen(portrait: Bool,force: Bool) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let ctx = Current()
-    let rect = godot.Obj(Host().id).Call("get_viewport_rect").AsRect2() ?? godot.Rect2{}
-    var w = rect.size.x as F64
-    var h = rect.size.y as F64
+    let host = godot.Obj(Host().id)
+    let rect = host.Call("get_viewport_rect").AsRect2() ?? godot.Rect2{}
+    let window = host.Call("get_window").Call("get_size").AsVector2i() ?? godot.Vector2i{}
+    var w = window.x as F64
+    var h = window.y as F64
+    var cw = rect.size.x as F64
+    var ch = rect.size.y as F64
     // The headless display driver has no usable game window. Use the configured
     // preview only in test sessions. A real minimized window must suspend input.
     if ctx.testing && (w < 228.0 || h < 204.0) && godot.Singleton("DisplayServer").Call("get_name").Is("headless") {
+        cw = 0.0
+        ch = 0.0
         let config = godot.Singleton("ProjectSettings")
         w = config.Call("get_setting",godot.Str("display/window/size/window_width_override")).Integer() as F64
         h = config.Call("get_setting",godot.Str("display/window/size/window_height_override")).Integer() as F64
     }
-    if !force && w == ctx.metrics.width && h == ctx.metrics.height && ctx.ticks%12 != 0 { return false }
+    if !force && w == ctx.metrics.width && h == ctx.metrics.height && cw == ctx.metrics.canvasWidth && ch == ctx.metrics.canvasHeight && ctx.ticks%12 != 0 { return false }
     var m = MeasureWindow(w,h)
+    m.canvasWidth = cw
+    m.canvasHeight = ch
     m.fontScale = Larger(m.fontScale,ctx.fontPercent as F64/100.0)
     if !force && SameMetrics(m,ctx.metrics) && ctx.layout.portrait == portrait { return false }
     ctx.metrics = m

@@ -18,10 +18,10 @@ fun DisplaySettings(orientation: String) -> String {
 	let previewW = if portrait { "540" } else { "960" }
 	let previewH = if portrait { "960" } else { "540" }
 	let mode = if portrait { "1" } else { "0" }
-	// One physical viewport. The Lin layout applies its own uniform transform.
+	// 缩放和事件坐标转换由 Godot 统一负责，长边扩展可见画布。
 	"window/size/viewport_width=" + width + "\nwindow/size/viewport_height=" + height +
 	"\nwindow/size/window_width_override=" + previewW + "\nwindow/size/window_height_override=" + previewH +
-	"\nwindow/stretch/mode=\"disabled\"\nwindow/handheld/orientation=" + mode
+	"\nwindow/stretch/mode=\"canvas_items\"\nwindow/stretch/aspect=\"expand\"\nwindow/handheld/orientation=" + mode
 }
 
 fun CheckDisplay(editor: String, orientation: String) {

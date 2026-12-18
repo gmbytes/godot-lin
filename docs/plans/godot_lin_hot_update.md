@@ -124,7 +124,7 @@ _ = button.SetDisabled(false)
 | 运行目标 | 固定包与后端 | 当前验证范围 |
 |---|---|---|
 | Windows x86_64 | 4.8 Standard + Lin DLL | 编辑器、导出包、真实字节码、服务、进程内发布和本地 HTTP 更新 |
-| Linux x86_64 | 4.8 Linux + Lin SO | Lin 0.13.1 已在 QEMU Linux x86_64 运行导出包，通过 Tower 108 项检查 |
+| Linux x86_64 | 4.8 Linux + Lin SO | Lin 0.13.1 已在 QEMU Linux x86_64 运行导出包，通过 Tower 123 项检查 |
 | Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | 雷电双 ABI 运行、触控和累计补丁通过。手机历史结果见[真机记录](../validation.md)，新版布局待复测 |
 | 标准 Web | Godot Web 单线程模板 + Lin WASM | 本机 Chrome WebGL 2，预置规则 |
 | 2D Web | 预制的 4.8 单线程精简模板 | Chrome WebGL 2 验证预置规则、签名资源更新和离线恢复 |

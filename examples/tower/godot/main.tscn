@@ -1,25 +1,21 @@
 [gd_scene format=3]
 
+[ext_resource type="PackedScene" path="res://view/battlefield.tscn" id="field"]
+[ext_resource type="PackedScene" path="res://ui/hud.tscn" id="hud"]
+[ext_resource type="PackedScene" path="res://ui/report.tscn" id="report"]
+
 [node name="Tower" type="Node2D"]
 
-[node name="Units" type="Node2D" parent="."]
+[node name="Battlefield" parent="." instance=ExtResource("field")]
+position = Vector2(12, -13)
+scale = Vector2(1.316667, 1.316667)
 
-[node name="Enemies" type="Node2D" parent="Units"]
+[node name="Interface" type="CanvasLayer" parent="."]
+layer = 10
 
-[node name="Wave" type="Label" parent="."]
+[node name="HUD" parent="Interface" instance=ExtResource("hud")]
+
+[node name="Report" parent="Interface" instance=ExtResource("report")]
 visible = false
-
-[node name="Life" type="Label" parent="."]
-visible = false
-
-[node name="Coins" type="Label" parent="."]
-visible = false
-
-[node name="Kills" type="Label" parent="."]
-visible = false
-
-[node name="Report" type="Node2D" parent="."]
-visible = false
-z_index = 8
 
 [node name="Runtime" type="LinHost" parent="."]

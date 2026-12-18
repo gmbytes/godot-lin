@@ -58,6 +58,7 @@ fun ScreenReport() -> godot.V {
     _ = Set(data,"mode",godot.Int(a.mode))
     _ = Set(data,"font_scale",godot.Real(a.fontScale))
     _ = Set(data,"scale",godot.Real(a.scale))
+    _ = Set(data,"scale_y",godot.Real(a.scaleY))
     _ = Set(data,"width",godot.Real(a.width))
     _ = Set(data,"height",godot.Real(a.height))
     _ = Set(data,"safe",DescribeArea(a.safe))
@@ -67,8 +68,10 @@ fun ScreenReport() -> godot.V {
     _ = Set(data,"hinge_px",DescribeArea(m.hinge))
     _ = Set(data,"keyboard_px",godot.Real(m.keyboard))
     _ = Set(data,"press_layout",godot.Int(PressLayout()))
-    _ = Set(data,"press_x_px",godot.Real(LastPress().px))
-    _ = Set(data,"press_y_px",godot.Real(LastPress().py))
+    _ = Set(data,"press_x",godot.Real(LastPress().px))
+    _ = Set(data,"press_y",godot.Real(LastPress().py))
+    _ = Set(data,"press_x_px",godot.Real(Current().pressPixelX))
+    _ = Set(data,"press_y_px",godot.Real(Current().pressPixelY))
     data
 }
 

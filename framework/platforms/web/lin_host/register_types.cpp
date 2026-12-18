@@ -310,6 +310,9 @@ protected:
         }
     }
     void input(const Ref<InputEvent> &event) override {
+        if (get_instance_id() == lin_owner && event.is_valid()) emit_lin(-3,remember(event.ptr()),0);
+    }
+    void unhandled_input(const Ref<InputEvent> &event) override {
         if (get_instance_id() == lin_owner && event.is_valid()) emit_lin(-1,remember(event.ptr()),0);
     }
 };

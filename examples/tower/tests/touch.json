@@ -3,7 +3,7 @@
     {"target":"settings"}, {"wait":"TOWER_SETTINGS open"},
     {"target":"settings_toggle"}, {"wait":"TOWER_SETTINGS changed"},
     {"target":"settings_toggle"}, {"target":"settings_back"}, {"wait":"TOWER_SETTINGS closed"},
-    {"target":"card"}, {"target":"plot0"}, {"target":"upgrade"},
+    {"target":"card","drop":"plot0"}, {"wait":"TOWER_INPUT op=30 result=120"}, {"target":"upgrade"},
     {"target":"rule1"}, "upgrade",
     {"target":"go"}, 2000,
     {"target":"rule2"}, "battle",

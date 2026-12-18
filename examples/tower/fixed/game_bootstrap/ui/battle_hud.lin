@@ -1,9 +1,21 @@
-//! The HUD receives a read-only presentation snapshot and issues no gameplay mutations.
+//! HUD 的按钮、容器、配色和焦点在 Godot 场景中编辑。这里只连接动作和刷新数据。
 import godot
 import services
 import src.gameplay.battle
 import src.gameplay.building
-import src.view
+
+pub const REPORT = 2000
+pub const HELP = 2001
+pub const SETTINGS = 2002
+pub const GO = 2003
+pub const AUTO = 2004
+pub const SPEED = 2005
+pub const PAUSE = 2006
+pub const RULE = 2010
+pub const CARD = 2020
+pub const DROP = 2030
+pub const BACK = 2040
+pub const ASSIST = 2050
 
 pub struct Status {
     pub b: ^battle.Battle
@@ -21,58 +33,37 @@ pub struct Status {
     pub device: String
 }
 
-const INK = 0x103d35
-const BASE = 0x143e36
-const WHITE = 0xfff9db
-const GOLD = 0xffd66b
-const PALE = 0xd7f7b4
-const TRAY = 0x275448
-const HINT = 0xb3d2b3
-
+fun N(i: I64) -> String { I64ToString(i) }
 fun Title(i: I64) -> String { if i == 0 { "风羽枭" } else if i == 1 { "霜花灵" } else { "焰尾狸" } }
 fun TraitName(i: I64) -> String { if i == 0 { "迅捷连射" } else if i == 1 { "冰霜减速" } else { "范围灼击" } }
 pub fun RuleName(i: I64) -> String { if i == 0 { "初始" } else if i == 1 { "花期" } else { "盛放" } }
-fun N(i: I64) -> String { I64ToString(i) }
-
-fun Panel(c: godot.Painter,r: services.Bounds,bg: I64) {
-    if r.w <= 0.0 || r.h <= 0.0 { return }
-    c.Panel(r.x as I64,r.y as I64,r.w as I64,r.h as I64,16,bg)
+pub fun Card(hud: godot.Node,i: I64) -> godot.Button {
+    hud.GetButton(if i == 0 { "%Wind" } else if i == 1 { "%Frost" } else { "%Flame" })
+}
+pub fun Rule(hud: godot.Node,i: I64) -> godot.Button {
+    hud.GetButton(if i == 0 { "%Initial" } else if i == 1 { "%Bloom" } else { "%Solar" })
 }
 
-fun Caption(c: godot.Painter,r: services.Bounds,label: String,fg: I64,pts: F64) {
-    let size = services.Smaller(pts,r.h*0.65)
-    c.Text(label,r.x as I64,(r.y+r.h*0.5+size*0.36) as I64,r.w as I64,size as I64,fg)
+fun Press(button: godot.Button,action: I64) -> Bool {
+    button.Pressed().Connect(godot.Callable.New(services.Host(),action as I32))
 }
 
-fun Chip(c: godot.Painter,r: services.Bounds,label: String,bg: I64,fg: I64,pts: F64) {
-    if r.w <= 0.0 || r.h <= 0.0 { return }
-    Panel(c,r,bg)
-    Caption(c,r,label,fg,services.Smaller(pts,r.w*0.41))
-}
-
-fun Header(c: godot.Painter,g: Status) {
-    let b = g.b
-    let a = g.layout
-    let r = HeaderItem(a,REPORT)
-    let size = services.Larger(28.0,a.touch*0.32)*a.fontScale
-    let pts = services.Smaller(size,r.w/27.0)
-    Panel(c,a.header.Inset(-a.gap*0.65),BASE)
-    if r.w > size*30.0 {
-        let head = r.Cell(0,5,0.0)
-        Caption(c,head,"苔光防线",PALE,pts*1.3)
-        Caption(c,r.Cell(1,5,0.0),"波次  "+N(b.wave)+" / 8",WHITE,pts)
-        Caption(c,r.Cell(2,5,0.0),"生命  "+N(b.life),0xffad97,pts)
-        Caption(c,r.Cell(3,5,0.0),"金币  "+N(b.coins),GOLD,pts)
-        Caption(c,r.Cell(4,5,0.0),"击败  "+N(b.kills),WHITE,pts)
-    } else {
-        let text = "波 "+N(b.wave)+"   生命 "+N(b.life)+"   金 "+N(b.coins)
-        Caption(c,r,text,GOLD,services.Smaller(size,r.w/14.0))
+pub fun Bind(hud: godot.Node,report: godot.Node) -> Bool {
+    // HUD 的密度变化只作用于本实例，弹窗和其他窗口继续使用各自的 Theme。
+    let root = godot.Obj(hud.id)
+    _ = root.Call("set_theme",root.Call("get_theme").Call("duplicate"))
+    if !Press(hud.GetButton("%Report"),REPORT) || !Press(hud.GetButton("%Help"),HELP) ||
+        !Press(hud.GetButton("%Settings"),SETTINGS) || !Press(hud.GetButton("%Go"),GO) ||
+        !Press(hud.GetButton("%Auto"),AUTO) || !Press(hud.GetButton("%Speed"),SPEED) ||
+        !Press(hud.GetButton("%Pause"),PAUSE) || !Press(report.GetButton("%Back"),BACK) { return false }
+    for i in 0..3 {
+        let button = Card(hud,i)
+        if !button.ButtonDown().Connect(godot.Callable.New(services.Host(),(CARD+i) as I32)) ||
+            !button.ButtonUp().Connect(godot.Callable.New(services.Host(),(DROP+i) as I32)) ||
+            !Press(Rule(hud,i),RULE+i) { return false }
     }
-    Chip(c,HeaderItem(a,HELP),"?",TRAY,WHITE,size)
-    Chip(c,HeaderItem(a,42),if g.autoPlay { "接管" } else { "演示" },TRAY,WHITE,size)
-    Chip(c,HeaderItem(a,45),N(g.speed)+"×",TRAY,WHITE,size)
-    Chip(c,HeaderItem(a,46),if g.paused { "继续" } else { "暂停" },TRAY,WHITE,size)
-    Chip(c,HeaderItem(a,SETTINGS),"设置",TRAY,PALE,size)
+    for i in 0..8 { if !Press(report.GetButton("%Plot"+N(i)),ASSIST+i) { return false } }
+    true
 }
 
 fun Primary(g: Status) -> String {
@@ -84,50 +75,35 @@ fun Primary(g: Status) -> String {
     "释放星落"
 }
 
-
-fun Footer(c: godot.Painter,g: Status) {
-    let a = g.layout
-    let pts = services.Larger(26.0,a.touch*0.29)*a.fontScale
-    Panel(c,a.dock.Inset(-a.gap*0.75),BASE)
-    for i in 0..3 {
-        let r = Action(a,i)
-        if g.slot >= 0 {
-            let unit = g.b.guards[g.slot]
-            let upgrade = if unit.rank >= 3 { "已满级" } else { "升级 "+N(building.UpgradeCost(unit))+" 金" }
-            let text = if i == 0 { upgrade } else if i == 1 { "出售 "+N(building.Refund(unit))+" 金" } else { "取消" }
-            Chip(c,r,text,if i == 0 { PALE } else { TRAY },if i == 0 { INK } else { WHITE },services.Smaller(pts,r.w/7.0))
-        } else {
-            if g.card == i { Panel(c,r.Inset(-4.0),WHITE) }
-            let title = Title(i)+"   "+N(building.Cost(i))+" 金"
-            let size = services.Smaller(pts,r.w/8.0)
-            Panel(c,r,view.GuardColor(i))
-            if r.h > size*2.9 {
-                Caption(c,services.BoxAt(r.x,r.y+r.h*0.07,r.w,r.h*0.49),title,INK,size)
-                Caption(c,services.BoxAt(r.x,r.y+r.h*0.52,r.w,r.h*0.38),TraitName(i),TRAY,size*0.78)
-            } else { Caption(c,r,title,INK,size) }
-        }
-        let selected = g.profile == i
-        Chip(c,Action(a,RULE+i),RuleName(i),if selected { PALE } else { TRAY },if selected { INK } else { WHITE },pts)
+fun CardText(g: Status,i: I64) -> String {
+    if g.slot >= 0 {
+        let unit = g.b.guards[g.slot]
+        if i == 0 { return if unit.rank >= 3 { "已满级" } else { "升级 "+N(building.UpgradeCost(unit))+" 金" } }
+        return if i == 1 { "出售 "+N(building.Refund(unit))+" 金" } else { "取消" }
     }
-    let go = Action(a,GO)
-    Chip(c,go,Primary(g),GOLD,INK,services.Smaller(pts*1.25,go.w/8.0))
+    let tight = g.layout.dock.w < 6.5*g.layout.touch && g.layout.mode == services.DOCK_DOUBLE
+    let price = N(building.Cost(i))
+    Title(i)+(if tight { " "+price+"金" } else { "   "+price+" 金" })+"\n"+TraitName(i)
 }
 
-pub fun Hud(c: godot.Painter,g: Status) {
-    let a = g.layout
-    if !a.ready {
-        let full = services.BoxAt(0.0,0.0,a.width,a.height)
-        Panel(c,full,BASE)
-        Caption(c,full,if a.rotated { "请横屏" } else { "请放大窗口" },WHITE,54.0)
-        return
+pub fun Refresh(hud: godot.Node,g: Status) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let b = g.b
+    _ = hud.GetLabel("%Summary").SetText("波 "+N(b.wave)+"   生命 "+N(b.life)+"   金 "+N(b.coins))
+    _ = hud.GetButton("%Auto").SetText(if g.autoPlay { "接管" } else { "演示" })
+    _ = hud.GetButton("%Speed").SetText(N(g.speed)+"×")
+    _ = hud.GetButton("%Pause").SetText(if g.paused { "继续" } else { "暂停" })
+    _ = hud.GetButton("%Go").SetText(Primary(g))
+    for i in 0..3 {
+        let button = Card(hud,i)
+        _ = button.SetText(CardText(g,i))
+        let normal = if i == 0 { "Wind" } else if i == 1 { "Ice" } else { "Fire" }
+        let style = if g.slot >= 0 { if i == 0 { "Primary" } else { "Button" } } else if g.card == i { "Selected" } else { normal }
+        _ = godot.Obj(button.id).Call("set_theme_type_variation",godot.Key(style))
+        _ = Rule(hud,i).SetPressedNoSignal(g.profile == i)
     }
-    Header(c,g)
-    Footer(c,g)
-    if g.message != "" || g.device != "" {
-        let text = if g.device != "" { g.device } else { g.message }
-        let space = a.field
-        let w = services.Smaller(space.w,if g.device != "" { 1160.0 } else { 760.0 })
-        let r = services.BoxAt(space.x+(space.w-w)*0.5,space.y+9.0,w,60.0)
-        Chip(c,r,text,0xf0143e36,WHITE,services.Smaller(28.0,w/34.0))
-    }
+    let text = if g.device != "" { g.device } else { g.message }
+    _ = hud.GetNode("Notice").AsCanvasItem().SetVisible(g.layout.ready && text != "")
+    _ = hud.GetLabel("%Message").SetText(text)
 }

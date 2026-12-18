@@ -52,6 +52,12 @@ fun HostNotification(raw: USize, what: I32, reversed: U8) {
 
 fun HostInput(raw: USize, args: *USize, result: USize) {
     if let .Some(vm) = ffi.GcHandle.FromRaw(raw as U64).Get[GameVM]() {
+        NotifyVM(vm,-3,godot.InputID(args[0]),false)
+    }
+}
+
+fun HostUnhandled(raw: USize, args: *USize, result: USize) {
+    if let .Some(vm) = ffi.GcHandle.FromRaw(raw as U64).Get[GameVM]() {
         NotifyVM(vm,-1,godot.InputID(args[0]),false)
     }
 }
@@ -92,7 +98,7 @@ fun OnExit(data: USize, level: I32) {
 @Export("lin_godot_init")
 pub fun InitExtension(proc: USize, lib: USize, init: *godot.InitInfo) -> U8 {
     if !godot.Start(proc, lib) { return 0 }
-    if !godot.SetCallbacks(proc,ffi.CFunc.Of(HostNotification).Addr() as USize,ffi.CFunc.Of(HostInput).Addr() as USize) { return 0 }
+    if !godot.SetCallbacks(proc,ffi.CFunc.Of(HostNotification).Addr() as USize,ffi.CFunc.Of(HostInput).Addr() as USize,ffi.CFunc.Of(HostUnhandled).Addr() as USize) { return 0 }
     Println("LIN_ABI 4.8")
     init.minimum_initialization_level = 2
     init.userdata = 0

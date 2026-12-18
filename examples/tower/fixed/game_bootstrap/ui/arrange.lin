@@ -1,0 +1,63 @@
+//! 只在安全区或窗口改变时切换容器方向。按钮的位置和命中区域由 Godot 维护。
+import godot
+import services
+
+pub fun Arrange(hud: godot.Node,report: godot.Node,a: services.LayoutSnapshot) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    _ = hud.GetNode("Blocked").AsCanvasItem().SetVisible(!a.ready)
+    _ = hud.GetNode("Header").AsCanvasItem().SetVisible(a.ready)
+    _ = hud.GetNode("Dock").AsCanvasItem().SetVisible(a.ready)
+    _ = hud.GetNode("Notice").AsCanvasItem().SetVisible(false)
+    if !a.ready {
+        _ = hud.GetLabel("Blocked/Reason").SetText(if a.rotated { "请横屏" } else { "请放大窗口" })
+        return
+    }
+    let side = a.mode == services.DOCK_SIDE
+    let vertical = a.mode != services.DOCK_BOTTOM
+    _ = godot.Obj(hud.GetNode("%Rows").id).Call("set_vertical",godot.Flag(vertical))
+    _ = godot.Obj(hud.GetNode("%Cards").id).Call("set_vertical",godot.Flag(side))
+    _ = godot.Obj(hud.GetNode("%Cards").id).Call("set_stretch_ratio",godot.Real(if side { 1.5 } else { 1.0 }))
+    _ = godot.Obj(hud.GetNode("%Utility").id).Call("set_vertical",godot.Flag(side))
+    let unit = services.Larger(a.touch,services.Smaller(138.0,a.header.w*0.075))
+    // 字号随屏幕密度放大。小窗口优先显示波次、生命和金币，详细战报仍可点击查看。
+    let dp = a.touch/44.0
+    let font = services.Larger(28.0,12.0*dp)
+    let compact = a.header.w < 32.0*font+5.0*(unit+6.0)
+    let theme = godot.Obj(hud.id).Call("get_theme")
+    _ = theme.Call("set_default_font_size",godot.Int(font as I64))
+    let size = godot.Str("font_size")
+    _ = godot.Obj(hud.GetButton("%Go").id).Call("add_theme_font_size_override",size,godot.Int(services.Larger(31.0,font) as I64))
+    _ = godot.Obj(hud.GetLabel("%Message").id).Call("add_theme_font_size_override",size,godot.Int(font as I64))
+    _ = hud.GetNode("%Stats").AsCanvasItem().SetVisible(!compact)
+    _ = hud.GetLabel("%Summary").SetVisible(compact)
+    // 为波次、生命和金币预留文字空间，先收起可选操作，避免裁掉数值。
+    let summary = 11.0*font
+    let wide = a.header.w >= summary+5.0*(unit+6.0)
+    let normal = a.header.w >= summary+3.0*(unit+6.0)
+    for i in 0..3 {
+        _ = godot.Obj(Rule(hud,i).id).Call("set_custom_minimum_size",godot.XY(a.touch,0.0))
+    }
+    for path in ["%Help","%Auto","%Speed","%Pause","%Settings"] {
+        let b = hud.GetButton(path)
+        _ = b.SetVisible(if path == "%Help" || path == "%Auto" { wide } else if path == "%Speed" { normal } else { true })
+        _ = godot.Obj(b.id).Call("set_custom_minimum_size",godot.XY(unit,0.0))
+    }
+    _ = services.PlaceControl(hud.GetNode("Header"),a.header)
+    _ = services.PlaceControl(hud.GetNode("Dock"),a.dock)
+    let notice = services.Smaller(services.Larger(700.0,34.0*font),a.field.w)
+    _ = services.PlaceControl(hud.GetNode("Notice"),services.BoxAt(a.field.x+(a.field.w-notice)*0.5,a.field.y+10.0,notice,services.Larger(60.0,1.8*font)))
+    let d = a.dialog
+    let width = services.Smaller(a.safe.w-2.0*a.gap,d.w*1.3)
+    _ = services.PlaceControl(report.GetNode("Card"),services.BoxAt(d.x+(d.w-width)*0.5,d.y,width,d.h))
+    let text = services.Larger(24.0,12.0*dp)
+    _ = godot.Obj(report.GetNode("%Title").id).Call("add_theme_font_size_override",size,godot.Int(services.Larger(38.0,17.0*dp) as I64))
+    _ = godot.Obj(report.GetButton("%Back").id).Call("set_custom_minimum_size",godot.XY(0.0,services.Larger(92.0,a.touch)))
+    _ = godot.Obj(report.GetButton("%Back").id).Call("add_theme_font_size_override",size,godot.Int(font as I64))
+    for i in 0..3 {
+        _ = godot.Obj(report.GetNode("%Line"+N(i)).id).Call("add_theme_font_size_override",size,godot.Int(text as I64))
+    }
+    for i in 0..8 {
+        _ = godot.Obj(report.GetButton("%Plot"+N(i)).id).Call("add_theme_font_size_override",size,godot.Int(font as I64))
+    }
+}

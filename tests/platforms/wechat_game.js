@@ -64,6 +64,15 @@ async function tap(step) {
     const point = {identifier:1,clientX,clientY,pageX:clientX,pageY:clientY,screenX:clientX,screenY:clientY}
     await delay(300)
     handlers.start({changedTouches:[point],touches:[point],timeStamp:performance.now()})
+    if (step.drop) {
+        const [u,v] = resolveTap({target:step.drop},messages.join('\n'),windowWidth,windowHeight)
+        for (let i=1;i<=6;i++) {
+            await delay(60)
+            const x=clientX+(u-clientX)*i/6, y=clientY+(v-clientY)*i/6
+            Object.assign(point,{clientX:x,pageX:x,screenX:x,clientY:y,pageY:y,screenY:y})
+            handlers.move({changedTouches:[point],touches:[point],timeStamp:performance.now()})
+        }
+    }
     await delay(80)
     handlers.end({changedTouches:[point],touches:[],timeStamp:performance.now()})
 }
@@ -123,6 +132,12 @@ async function play() {
         const rect=GameGlobal.__adapter.canvas.getBoundingClientRect()
         if (rect.width!==windowWidth || rect.height!==windowHeight || stage.width!==w || stage.height!==h ||
             !messages.slice(start).some(line=>line.startsWith('UI_TARGET ') && line.endsWith(' '+w+' '+h))) throw Error('Window resize did not reach gameplay')
+        // 控件坐标来自重排后的真实场景。旧布局的按钮即使只越界一帧，也不能交给触控脚本。
+        const targets = messages.slice(start).filter(line=>line.startsWith('UI_TARGET ') && line.endsWith(' '+w+' '+h))
+        for (const entry of targets) {
+            const [,name,x,y] = entry.split(' ')
+            if (!(Number(x)>=0 && Number(x)<w && Number(y)>=0 && Number(y)<h)) throw Error('Target outside resized canvas '+name+' '+entry)
+        }
         report('WX_RESIZED '+w+'x'+h)
     }
     if (!pause) await pauseAndResume()

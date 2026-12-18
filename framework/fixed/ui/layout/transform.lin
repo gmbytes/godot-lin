@@ -1,4 +1,4 @@
-//! Physical viewport -> design coordinates -> optional game world. Keep fractional positions.
+//! 画布坐标与关卡局部坐标相互转换，保留小数直到游戏规则显式取整。
 @file:NoGC
 
 pub struct Bounds {
@@ -30,6 +30,7 @@ def Bounds {
 }
 
 pub struct CanvasTransform {
+    pub reference: Bounds = Bounds{}
     pub x: F64 = 0.0
     pub y: F64 = 0.0
     pub scale: F64 = 0.0
@@ -49,6 +50,7 @@ pub fun FitWorld(area: Bounds,reference: Bounds) -> CanvasTransform {
     if reference.w <= 0.0 || reference.h <= 0.0 || area.w <= 0.0 || area.h <= 0.0 { return CanvasTransform{} }
     let s = Smaller(area.w/reference.w,area.h/reference.h)
     CanvasTransform{
+        reference:reference
         x:area.x+(area.w-reference.w*s)*0.5-reference.x*s
         y:area.y+(area.h-reference.h*s)*0.5-reference.y*s
         scale:s

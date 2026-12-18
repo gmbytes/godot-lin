@@ -5,12 +5,13 @@ import src.view
 
 struct Game {
     play: ^session.Session
-    landscape: godot.Layer = godot.Layer{}
-    players: godot.Layer = godot.Layer{}
     layout: services.LayoutSnapshot = services.LayoutSnapshot{}
     world: services.CanvasTransform = services.CanvasTransform{}
-    report: godot.Layer = godot.Layer{}
-    hud: godot.Layer = godot.Layer{}
+    report: godot.Node
+    hud: godot.Node
+    bound: Bool
+    traces: I64 = 0
+    dragPointer: I64 = -1
     profile: I64 = 0
     radius: I64 = 61
     settingsOpen: Bool = false

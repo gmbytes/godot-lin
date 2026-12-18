@@ -24,13 +24,9 @@ fun Check(a:services.LayoutSnapshot,m:services.ScreenMetrics,portrait:Bool) -> I
     if !Contains(a.safe,a.header) || !Contains(a.safe,a.dock) || !Contains(a.safe,a.field) || !Contains(a.safe,a.dialog) { return -3 }
     if Overlap(a.header,a.dock) || Overlap(a.header,a.field) || Overlap(a.dock,a.field) { return -4 }
     let cap = m.capsule
-    let blocked = services.BoxAt(cap.x/a.scale,cap.y/a.scale,cap.w/a.scale,cap.h/a.scale)
+    let blocked = services.BoxAt(cap.x/a.scale,cap.y/a.scaleY,cap.w/a.scale,cap.h/a.scaleY)
     if Overlap(a.header,blocked) || Overlap(a.dock,blocked) || Overlap(a.field,blocked) || Overlap(a.dialog,blocked) { return -5 }
-    for i in 0..4 {
-        let b = a.Action(i,4)
-        if !ValidAction(a,b) { return -6 }
-        for j in 0..i { if Overlap(b,a.Action(j,4)) { return -7 } }
-    }
+    if !ValidAction(a,a.header) || !ValidAction(a,a.dock) { return -6 }
     if a.dialog.h*0.245 < a.touch-0.001 { return -15 }
     let world = services.FitWorld(a.field,services.BoxAt(0.0,0.0,1920.0,1080.0))
     if world.scale <= 0.0 { return -8 }
@@ -38,9 +34,9 @@ fun Check(a:services.LayoutSnapshot,m:services.ScreenMetrics,portrait:Bool) -> I
         let px = (240+480*(i%4)) as F64
         let py = (270+540*(i/4)) as F64
         let x = ((world.X(px)*a.scale+0.5) as I64) as F64/a.scale
-        let y = ((world.Y(py)*a.scale+0.5) as I64) as F64/a.scale
+        let y = ((world.Y(py)*a.scaleY+0.5) as I64) as F64/a.scaleY
         if !a.field.HasPoint(x,y) || Abs(world.LocalX(x)-px)*a.scale*world.scale > 0.501 ||
-           Abs(world.LocalY(y)-py)*a.scale*world.scale > 0.501 { return -9 }
+           Abs(world.LocalY(y)-py)*a.scaleY*world.scale > 0.501 { return -9 }
     }
     let assisted = GameLayout(a,portrait)
     if assisted < 0 { return assisted }
@@ -108,5 +104,16 @@ pub fun Transitions() -> I64 {
     let upright = services.ComputeLayout(m,true,10,0)
     if !upright.ready || upright.height != 1920.0 || upright.scale != 1.0 { return -11 }
     if services.FitWorld(upright.field,services.Bounds{}).scale != 0.0 { return -12 }
-    12
+    // 真实视口优先，避免整数取整使纵坐标累积误差。
+    m = services.ScreenMetrics{width:1600.0;height:721.0;canvasWidth:2397.0;canvasHeight:1080.0;top:36.0}
+    let rounded = services.ComputeLayout(m,false,11,0)
+    if !rounded.ready || rounded.width != 2397.0 || rounded.height != 1080.0 || rounded.scale == rounded.scaleY ||
+        Abs(rounded.scaleY*rounded.height-721.0) > 0.001 || Abs((rounded.safe.y-12.0)*rounded.scaleY-36.0) > 0.001 { return -13 }
+    m.canvasWidth = 2396.0
+    if services.SameMetrics(m,services.ScreenMetrics{width:1600.0;height:721.0;canvasWidth:2397.0;canvasHeight:1080.0;top:36.0}) { return -14 }
+    let shifted = services.BoxAt(-360.0,125.0,1440.0,640.0)
+    let world = services.FitWorld(rounded.field,shifted)
+    if !Contains(rounded.field,world.Rect(shifted)) || !world.reference.HasPoint(-310.0,160.0) ||
+        Abs(world.LocalX(world.X(-310.0))+310.0) > 0.001 || Abs(world.LocalY(world.Y(160.0))-160.0) > 0.001 { return -15 }
+    15
 }

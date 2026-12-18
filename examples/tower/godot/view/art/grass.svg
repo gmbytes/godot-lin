@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="384" viewBox="0 0 480 384">
+<rect width="480" height="384" fill="#92c869"/>
+<path d="M0 0H480V57Q437 49 399 74Q331 117 279 104T131 74T0 57Z" fill="#a2d16c"/>
+<path d="M0 315C76 335 157 292 230 313S320 359 391 338L480 315V384H0Z" fill="#a2d16c"/>
+<path d="M0 149Q74 175 109 154T205 137Q315 167 342 171T480 149V236Q393 211 330 251T163 232T0 236Z" fill="#86bc65"/>
+<ellipse cx="183" cy="96" rx="81" ry="34" fill="#c5e670" opacity=".24"/>
+<ellipse cx="330" cy="237" rx="111" ry="44" fill="#589f60" opacity=".22"/>
+<ellipse cx="106" cy="257" rx="70" ry="33" fill="#bee06f" opacity=".27"/>
+<ellipse cx="391" cy="60" rx="57" ry="23" fill="#d4eb78" opacity=".24"/>
+<g fill="#589e58" opacity=".75">
+  <path d="M14 41l6 4 2-9 1 13h-4zM236 32l7 7 5-12-4 15h-3zM366 124l6 6 4-10-2 13h-3zM312 287l6 6 3-11v14h-3zM233 255l6 5 3-9-2 12h-3zM114 317l5 5 4-7-2 11h-3zM47 187l6 4 4-8-4 12h-2zM397 349l7 7 3-9-2 13h-3z"/>
+  <ellipse cx="54" cy="25" rx="3" ry="2"/><ellipse cx="102" cy="127" rx="3" ry="2"/><ellipse cx="183" cy="177" rx="4" ry="2"/><ellipse cx="385" cy="218" rx="4" ry="2"/><ellipse cx="425" cy="319" rx="3" ry="2"/>
+</g>
+<g fill="#deed82">
+  <path d="M112 51l4 6 3-9-1 12h-3zM211 101l5 6 4-11-1 14h-4zM231 302l7 6 4-12-3 15h-3zM365 275l5 5 3-6-1 10h-3zM76 346l4 4 4-8-2 10h-3zM435 170l6 5 3-8-2 11h-3zM76 230l5 4 4-10-2 13h-4z"/>
+  <ellipse cx="37" cy="90" rx="4" ry="2"/><ellipse cx="206" cy="215" rx="3" ry="2"/><ellipse cx="223" cy="59" rx="4" ry="2"/><ellipse cx="336" cy="38" rx="3" ry="2"/><ellipse cx="272" cy="256" rx="4" ry="2"/>
+</g>
+</svg>

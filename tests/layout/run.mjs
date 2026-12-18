@@ -44,17 +44,18 @@ try {
     assert.deepEqual(WebAssembly.Module.imports(module),[],'layout must not depend on the host')
     const instance=await WebAssembly.instantiate(module,{})
     if (!id) console.log('PASS --bare x86_64-windows link and wasm32-none (no imports)')
-    assert.equal(Number(instance.exports.transitions()),12,'WASM layout transitions')
+    const transitions=15
+    assert.equal(Number(instance.exports.transitions()),transitions,'WASM layout transitions')
     put('src/main.lin','import std.strings\npub fun Main() -> I64 {\n    Println(I64ToString(Transitions()))\n    for i in 0..'+samples+' {\n        for q in 0..4 { Println(I64ToString(Sample(i as I32,q as I32))) }\n    }\n    0\n}\n')
     run(lin,['build','--no-cache','-o','probe.exe'],{cwd:out})
     const native=run(out+'/probe.exe',[]).trim().split(/\s+/).map(Number)
-    assert.equal(native.shift(),12,'Native layout transitions')
+    assert.equal(native.shift(),transitions,'Native layout transitions')
     assert.equal(native.length,samples*4)
-    const report={game:id||null,bare:!id,samples,transitions:12,landscape:0,portrait:0,rotated:0,points:0,gamePoints:0,assisted:0,mode:{1:0,2:0,3:0}}
+    const report={game:id||null,bare:!id,samples,transitions,landscape:0,portrait:0,rotated:0,points:0,gamePoints:0,assisted:0,mode:{1:0,2:0,3:0}}
     const failures=new Map()
     for(let k=0;k<samples;k++) {
         const [w,h]=sizes[Math.floor(k/24)]
-        const portrait=!!(k%2),scale=(portrait?h:w)/1920
+        const portrait=!!(k%2),scale=portrait?Math.min(w/1080,h/1920):Math.min(w/1920,h/1080)
         const result=native.slice(k*4,k*4+4)
         const wasm=result.map((_,q)=>Number(instance.exports.sample(k,q)))
         assert.deepEqual(wasm,result,'native vs wasm at '+k)

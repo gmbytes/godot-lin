@@ -18,7 +18,9 @@ pub fun Boot(test: Bool) -> Bool {
     ctx.pointer = -1
     ctx.ticks = 0
     ctx.drawn = false
-    Host().SetPhysicsProcess(true) && Host().SetProcessInput(true)
+    let node = godot.Obj(Host().id)
+    _ = node.Call("set_process_unhandled_input",godot.Flag(true))
+    Host().SetPhysicsProcess(true) && Host().SetProcessInput(true) && node.Call("is_processing_unhandled_input").Boolean()
 }
 
 pub fun IsTesting() -> Bool { Current().testing }
