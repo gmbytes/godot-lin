@@ -172,6 +172,10 @@ probe *$LIN_ARGS: _tools
 bench *$LIN_ARGS: _tools
     {{tool}} bench
 
+# 在独立空场景测 GDScript 与 Lin 的引擎调用，--dotnet 加测官方 C#，--quick 快速校验
+bench-api *$LIN_ARGS: _tools
+    {{tool}} bench-api
+
 # 测试同局热更新和回滚
 live *$LIN_ARGS: _tools
     {{tool}} live

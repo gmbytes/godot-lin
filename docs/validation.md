@@ -2,6 +2,25 @@
 
 本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.14.0 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
 
+## Godot API 调用性能
+
+在 Windows x64 的框架源码工作区运行，需 Node.js 24 执行结果回归。基准不需要游戏、密钥或导出模板。
+
+| 命令 | 执行范围 |
+|---|---|
+| `just bench-api` | Godot 4.8 Standard 空场景，比较类型标注的 GDScript 和 Lin |
+| `just bench-api --dotnet` | 官方 Godot 4.8 .NET 同进程比较 GDScript、Lin、C#，另在 Standard 用同一 Lin DLL 做双组复测 |
+| `just bench-api --dotnet --quick` | 两种宿主各预热一轮、测一轮，仅用于检查 46 项能否跑通 |
+| `just bench-api --dotnet --prepare` | 只准备和校验工具链，不采样 |
+
+默认路径不依赖 .NET。显式加 `--dotnet` 才会下载测试专用的官方引擎和 .NET SDK 10.0.201（CoreCLR 10.0.5）。压缩包校验 SHA-512，解压到 `bin/deps/bench_api/`，NuGet 只使用该引擎随附的包。GDScript 和 C# 文件只在 `bin/cache/bench_api/` 的临时场景生效。源码包、独立 SDK 和游戏导出不包含基准夹具。
+
+正式测试每种宿主启动 3 个独立进程。每进程完整预热 3 轮，计入 6 轮，交替语言顺序并轮换起始项目。每批在同一个离树 Node3D 上测量，计时包含循环、批次入口和返回值累加。延迟操作只计入队，下一帧校验执行次数与结果。信号连接一个共享接收器。各轮按总时间除以操作数，逐项取中位数，分组用耗时比的几何平均。整套耗时先按轮求和再取中位数。
+
+Lin 使用现有 GDExtension 和生成接口。A3 的 Translate、Rotation、Visible 走直接绑定，Name、ProcessPriority 走生成的 NodeApi。A4 复用属性、信号或目标方法的 StringName，Lin 的外层 V.Call 仍有转换。D1 用测试专用的名称读写操作近似比较，D2 的 1 MiB 任务测各自分配和全量填充成本。它们不用于推断游戏帧率或 GC 停顿。
+
+结果按批次保存在 `bin/reports/perf/bindings/object_glue/<批次>/`。打开 `report.html` 可切换宿主、展开逐轮数据、导出中位数。原始记录在 `data.json` 和 `samples.csv`，其中 `warmup` 不计入排名。`verify.log` 记录顺序、校验和、样本量及中位数复算结果。比较前请核对引擎提交、Lin 版本、硬件和二进制摘要。
+
 ## Lin 工具链
 
 版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 先核对官方仓库与下载地址。首次解压前校验 SDK 压缩包，每次安装时校验 `lin.exe` 和 VS Code 语言扩展。`just lin version` 应输出 `lin 0.14.0 (x86_64-windows)`。运行 `just setup` 重建工作区工具和[编辑工程](editor.md)。版本变更后重建每个目标的固定包，再按[发布步骤](updates.md)生成新指令。原有存档按游戏自身的 schema 读取与迁移。历史版本补丁随对应提交保存在 Git 中，当前源码仅保留 0.14.0 的适配。

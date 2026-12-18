@@ -1,0 +1,333 @@
+// This comparison fixture only runs in the isolated official .NET editor.
+using Godot;
+using System.Runtime.InteropServices;
+
+public partial class ManagedProbe : RefCounted
+{
+    public string Runtime() => RuntimeInformation.FrameworkDescription +
+        (System.Type.GetType("Mono.Runtime") == null && System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeCompiled
+            ? " / CoreCLR JIT" : " / other");
+    private static int TextScore(string s) => s.Length + s[0];
+
+    public long Batch(int op, int n, Node3D node, string key)
+    {
+        long score = 0;
+        using var cached = op >= 26 && op <= 39 ? new StringName(key) : null;
+        using var first = new StringName("BenchNode");
+        using var second = new StringName("OtherNode");
+        switch (op)
+        {
+            case 0:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    using var value = node.Call(k);
+                    score += TextScore(value.AsString());
+                }
+                break;
+            case 1:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    using var value = node.Call(k);
+                    score += value.AsInt64();
+                }
+                break;
+            case 2:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    using var result = node.Call(k,Vector3.Right);
+                }
+                break;
+            case 3:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    using var value = node.Get(k);
+                    score += (long)value.AsVector3().X;
+                }
+                break;
+            case 4:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    using var value = node.Get(k);
+                    if (value.AsBool()) score++;
+                }
+                break;
+            case 5:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    using var value = node.Get(k);
+                    score += value.AsInt64();
+                }
+                break;
+            case 6:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    using var value = node.Get(k);
+                    score += TextScore(value.AsString());
+                }
+                break;
+            case 7:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    if (!node.HasSignal(k)) score++;
+                }
+                break;
+            case 8:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    if (node.HasSignal(k)) score++;
+                }
+                break;
+            case 9:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    node.Set(k,i%2 == 0 ? Vector3.Right : Vector3.Left);
+                }
+                break;
+            case 10:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    node.Set(k,i%2 == 0);
+                }
+                break;
+            case 11:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    node.Set(k,8+i%2);
+                }
+                break;
+            case 12:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    using Variant value = i%2 == 0 ? "res://a.tscn" : "res://bb.tscn";
+                    node.Set(k,value);
+                }
+                break;
+            case 13:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    node.CallDeferred(k);
+                }
+                break;
+            case 14:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    if (node.EmitSignal(k) != Error.Ok) return -1;
+                }
+                break;
+            case 15:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    if (node.EmitSignal(k,i+1) != Error.Ok) return -1;
+                }
+                break;
+            case 16:
+                for (int i = 0; i < n; i++)
+                {
+                    using var k = new StringName(key);
+                    node.SetDeferred(k,i+1);
+                }
+                break;
+            case 17:
+                for (int i = 0; i < n; i++)
+                {
+                    node.Translate(Vector3.Right);
+                }
+                break;
+            case 18:
+            case 40: // The official C# binding exposes get_name as Name.
+                for (int i = 0; i < n; i++)
+                {
+                    using var name = node.Name;
+                    if (name == first) score++;
+                }
+                break;
+            case 19:
+                for (int i = 0; i < n; i++)
+                {
+                    score += node.ProcessPriority;
+                }
+                break;
+            case 20:
+                for (int i = 0; i < n; i++)
+                {
+                    score += (long)node.Rotation.X;
+                }
+                break;
+            case 21:
+                for (int i = 0; i < n; i++)
+                {
+                    if (node.Visible) score++;
+                }
+                break;
+            case 22:
+                for (int i = 0; i < n; i++)
+                {
+                    using var name = new StringName(i%2 == 0 ? "BenchNode" : "OtherNode");
+                    node.Name = name;
+                }
+                break;
+            case 23:
+                for (int i = 0; i < n; i++)
+                {
+                    node.ProcessPriority = 8+i%2;
+                }
+                break;
+            case 24:
+                for (int i = 0; i < n; i++)
+                {
+                    node.Rotation = i%2 == 0 ? Vector3.Right : Vector3.Left;
+                }
+                break;
+            case 25:
+                for (int i = 0; i < n; i++)
+                {
+                    node.Visible = i%2 == 0;
+                }
+                break;
+            case 26:
+                for (int i = 0; i < n; i++)
+                {
+                    using var value = node.Call(cached);
+                    score += TextScore(value.AsString());
+                }
+                break;
+            case 27:
+                for (int i = 0; i < n; i++)
+                {
+                    using var value = node.Call(cached);
+                    score += value.AsInt64();
+                }
+                break;
+            case 28:
+                for (int i = 0; i < n; i++)
+                {
+                    using var result = node.Call(cached,Vector3.Right);
+                }
+                break;
+            case 29:
+                for (int i = 0; i < n; i++)
+                {
+                    if (node.EmitSignal(cached) != Error.Ok) return -1;
+                }
+                break;
+            case 30:
+                for (int i = 0; i < n; i++)
+                {
+                    if (node.EmitSignal(cached,i+1) != Error.Ok) return -1;
+                }
+                break;
+            case 31:
+                for (int i = 0; i < n; i++)
+                {
+                    using var value = node.Get(cached);
+                    score += (long)value.AsVector3().X;
+                }
+                break;
+            case 32:
+                for (int i = 0; i < n; i++)
+                {
+                    using var value = node.Get(cached);
+                    if (value.AsBool()) score++;
+                }
+                break;
+            case 33:
+                for (int i = 0; i < n; i++)
+                {
+                    using var value = node.Get(cached);
+                    score += value.AsInt64();
+                }
+                break;
+            case 34:
+                for (int i = 0; i < n; i++)
+                {
+                    using var value = node.Get(cached);
+                    score += TextScore(value.AsString());
+                }
+                break;
+            case 35:
+                for (int i = 0; i < n; i++)
+                {
+                    if (node.HasSignal(cached)) score++;
+                }
+                break;
+            case 36:
+                for (int i = 0; i < n; i++)
+                {
+                    node.Set(cached,i%2 == 0 ? Vector3.Right : Vector3.Left);
+                }
+                break;
+            case 37:
+                for (int i = 0; i < n; i++)
+                {
+                    node.Set(cached,i%2 == 0);
+                }
+                break;
+            case 38:
+                for (int i = 0; i < n; i++)
+                {
+                    node.Set(cached,8+i%2);
+                }
+                break;
+            case 39:
+                for (int i = 0; i < n; i++)
+                {
+                    using Variant value = i%2 == 0 ? "res://a.tscn" : "res://bb.tscn";
+                    node.Set(cached,value);
+                }
+                break;
+            case 41:
+                for (int i = 0; i < n; i++)
+                {
+                    node.Name = i%2 == 0 ? first : second;
+                }
+                break;
+            case 42:
+                for (int i = 0; i < n; i++)
+                {
+                    using Variant boxed = (long)i;
+                    score += boxed.AsInt64();
+                }
+                break;
+            case 43:
+                for (int i = 0; i < n; i++)
+                {
+                    using Variant boxed = new Vector2(i%8,1);
+                    score += (long)boxed.AsVector2().X;
+                }
+                break;
+            case 44:
+                for (int i = 0; i < n; i++)
+                {
+                    using Variant boxed = i%2 == 0 ? "Alpha" : "Planet";
+                    score += TextScore(boxed.AsString());
+                }
+                break;
+            case 45:
+                for (int i = 0; i < n; i++)
+                {
+                    var data = new byte[1048576];
+                    System.Array.Fill(data,(byte)(i%251+1));
+                    score += data[0] + data[^1];
+                }
+                break;
+            default: return -1;
+        }
+        return score;
+    }
+}

@@ -58,6 +58,7 @@ fun PublicCopy(name: String, file: String, dest: String) {
 
 fun IgnoreSource(name: String) -> Bool {
 	let path = name.ToLower()
+	if path.StartsWith("tests/bench_api/") { return true }
 	let leaf = Base(path)
 	if HasSuffix(path,[".gd",".gdc",".gde",".gd.uid",".gdc.uid",".gde.uid"]) { return true }
 	if leaf == ".env" || leaf.StartsWith(".env.") || Has(["export_credentials.cfg","project.private.config.json"],leaf) { return true }

@@ -215,6 +215,7 @@ test('source package excludes credentials, generated files and SDKs',{skip:proce
     assert(entries.has('framework/platforms/apple/lin_'+version+'_apple.patch'))
     assert(entries.has('tools/workspace/src/elf.lin'))
     assert(entries.has('tests/platforms/android_window.mjs'))
+    assert(![...entries.keys()].some(name=>name.startsWith('tests/bench_api/')), 'API benchmark fixtures must stay out of SDK and source bundles')
     for(const name of entries.keys()) {
         assert(!/\/(?:godot\/framework|godot\/packages|godot\/addons\/godot_lin)\//.test(name),name)
         assert(!/\.(sh|ps1|cmd|bat|py)$/i.test(name),name)

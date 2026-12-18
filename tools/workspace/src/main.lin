@@ -185,6 +185,10 @@ pub fun Main() -> I64 {
 	let args = os.Args()
 	Require(args.Len() >= 2 && os.Env("LIN_ROOT") != "", "Use just --list")
 	let cmd = args[1]
+	if cmd == "bench-api" {
+		BenchApi(os.Env("LIN_ARGS").Trim())
+		return 0
+	}
 	if Has(["build", "debug", "test", "device", "export", "preview", "probe", "live", "updates", "services", "check", "build-empty", "build-bare", "build-mac", "test-editor"], cmd) {
 		process.Set("APPDATA", Absolute("bin/test_appdata"))
 	}
