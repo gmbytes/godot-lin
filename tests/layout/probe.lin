@@ -61,6 +61,8 @@ pub fun Sample(k:I32,query:I32) -> I64 {
     }
     if index/4%2 == 1 { m.capsule = services.BoxAt(w-102.0*unit,8.0*unit,92.0*unit,32.0*unit) }
     if query == 4 { return CheckMount(m,portrait) }
+    // Each physical window appears twice for the two fixed design modes.
+    if query == 5 { return if portrait { 0 } else { AutoPoses(m) } }
     let a = services.ComputeLayout(m,portrait,index+1,0)
     if query == 1 { return (a.width*10000.0+0.5) as I64 }
     if query == 2 { return (a.height*10000.0+0.5) as I64 }

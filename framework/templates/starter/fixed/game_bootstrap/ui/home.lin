@@ -7,7 +7,7 @@ pub const SETTINGS = 4
 pub fun Bind(hud: godot.Node) -> Bool {
     let button = hud.GetButton("%Settings")
     let enabled = services.HasPage("settings")
-    button.SetVisible(enabled) && (!enabled || button.Pressed().Connect(godot.Callable.New(services.Host(),SETTINGS)))
+    button.SetVisible(enabled) && (!enabled || button.Pressed().Connect(godot.Callable.New(services.Host(),SETTINGS as I32)))
 }
 
 // The shared root owns geometry. The project only fits its own labels and

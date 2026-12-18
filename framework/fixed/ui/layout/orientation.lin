@@ -1,0 +1,108 @@
+//! turn 是相对当前窗口的顺时针四分之一圈数。微信固定竖屏时，1 表示机顶朝左。
+@file:NoGC
+
+pub struct GravityDirection {
+    // Until a sensor actually reports a direction, respect the host window.
+    // A portrait simulator or an unavailable sensor must not show sideways UI.
+    pub turn: I64 = 0
+    candidate: I64 = 0
+    since: F64 = 0.0
+    last: F64 = 0.0
+}
+
+pub fun InitialGravity() -> GravityDirection { GravityDirection{} }
+
+pub fun IsPortraitWindow(m:ScreenMetrics) -> Bool {
+    if m.turn == 0 { m.height > m.width } else { m.width > m.height }
+}
+
+// Native sensor axes follow the current OS window. Never carry an old
+// quarter turn across an OS rotation. Missing samples use the window itself.
+pub fun NativeGravity(previous:GravityDirection,windowChanged:Bool,ms:F64,x:F64,y:F64) -> GravityDirection {
+    if windowChanged { return InitialGravity() }
+    ObserveGravity(previous,ms,x/9.80665,y/9.80665)
+}
+
+// Ignore flat, diagonal and strongly accelerated samples. Require fresh
+// agreement over time rather than counting rendered frames.
+pub fun ObserveGravity(previous:GravityDirection,ms:F64,x:F64,y:F64) -> GravityDirection {
+    var state = previous
+    if ms <= 0.0 { return GravityDirection{turn:previous.turn;candidate:previous.turn} }
+    if ms == state.last { return state }
+    let ax = Larger(x,-x)
+    let ay = Larger(y,-y)
+    let valid = ax*ax+ay*ay <= 1.6
+    var next = state.turn
+    if valid && ax >= 0.55 && ax >= ay+0.2 {
+        next = if x < 0.0 { 1 } else { -1 }
+    } else if valid && -y >= 0.55 && -y >= ax+0.2 {
+        next = 0
+    }
+    if next != state.candidate || ms < state.last || ms-state.last > 650.0 {
+        state.candidate = next
+        state.since = ms
+    } else if ms-state.since >= 240.0 { state.turn = next }
+    state.last = ms
+    state
+}
+
+fun OrientedBounds(b:Bounds,m:ScreenMetrics) -> Bounds {
+    if b.w <= 0.0 || b.h <= 0.0 { return Bounds{} }
+    if m.turn == 1 { return BoxAt(b.y,m.width-b.x-b.w,b.h,b.w) }
+    BoxAt(m.height-b.y-b.h,b.x,b.h,b.w)
+}
+
+// Convert physical insets and client rectangles once, before solving any
+// tracks. The window's bottom keyboard follows the same edge as its inset.
+pub fun OrientedMetrics(m:ScreenMetrics) -> ScreenMetrics {
+    if m.turn == 0 { return m }
+    let left = m.turn == 1
+    let bottom = Larger(m.bottom,m.keyboard)
+    ScreenMetrics{
+        width:m.height;height:m.width;canvasWidth:m.canvasHeight;canvasHeight:m.canvasWidth
+        density:m.density;fontScale:m.fontScale
+        left:if left { m.top } else { bottom }
+        top:if left { m.right } else { m.left }
+        right:if left { bottom } else { m.top }
+        bottom:if left { m.left } else { m.right }
+        capsule:OrientedBounds(m.capsule,m);hinge:OrientedBounds(m.hinge,m)
+    }
+}
+
+// BaseButton tests touch coordinates against get_viewport_rect() before
+// the global canvas transform. Keep *both* roots inside that unturned rect,
+// then magnify the whole canvas on its way to the framebuffer.
+pub fun CanvasZoom(m:ScreenMetrics) -> F64 {
+    if m.turn != 0 && m.canvasHeight > 0.0 && m.canvasWidth > 0.0 {
+        return Larger(m.canvasHeight,m.canvasWidth)/Smaller(m.canvasHeight,m.canvasWidth)
+    }
+    1.0
+}
+
+pub fun WindowLayout(m:ScreenMetrics,portrait:Bool,version:I64) -> LayoutSnapshot {
+    var a = ComputeMountLayout(OrientedMetrics(m),portrait,version)
+    a.turn = m.turn
+    let zoom = CanvasZoom(m)
+    a.rootX /= zoom
+    a.rootY /= zoom
+    a
+}
+
+pub struct WindowPoint {
+    pub x: F64
+    pub y: F64
+    pub width: F64
+    pub height: F64
+}
+
+// Screen coordinates for external input drivers. Godot's own events already
+// arrive in the oriented canvas, so do not transform them twice.
+pub fun ToWindow(a:LayoutSnapshot,x:F64,y:F64) -> WindowPoint {
+    let w = a.width*a.scale
+    let h = a.height*a.scaleY
+    let px = x*a.scale
+    let py = y*a.scaleY
+    if a.turn == 1 { return WindowPoint{x:h-py;y:px;width:h;height:w} }
+    if a.turn == -1 { return WindowPoint{x:py;y:w-px;width:h;height:w} }
+    WindowPoint{x:px;y:py;width:w;height:h}
+}

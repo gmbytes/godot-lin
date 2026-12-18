@@ -6,6 +6,41 @@ import path from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {save,write,read,inside,temporary,exists,spec,files,root,json,digest} from '../tools/shared/host.mjs'
 import {fingerprints,pluginVersion} from './platforms/wechat_check.mjs'
+import {focusedGame,gameBounds,targetReady,rotationTrace} from './platforms/android_window.mjs'
+
+test('Android QA waits for rotation and only uses the focused primary game window',()=>{
+    const pkg='org.example.game.device'
+    const focus='Window{abc u0 '+pkg+'/Game}'
+    const display=(size,owner=focus)=>'  Display: mDisplayId=0 (organized)\n    init=1440x3200 cur='+size+'\n  mCurrentFocus='+owner
+    const external='  Display: mDisplayId=2\n    cur=1080x2400\n  mCurrentFocus='+focus+'\n'
+    const windows='  Window #2 '+focus.replace('abc','old')+':\n    mDisplayId=0 mFrame=[0,0][1200,720]\n'+
+        '  Window #3 '+focus+':\n    mDisplayId=0\n    Frames: frame=[48,0][2400,1080]\n    isVisible=true'
+    const portrait=focusedGame(display('1080x2400'),pkg)
+    const landscape=focusedGame(external+display('2400x1080'),pkg)
+    assert.equal(gameBounds(portrait,windows,true),null)
+    assert.equal(gameBounds(landscape,windows.replace('2400,1080','1080,2400'),true),null)
+    assert.deepEqual(gameBounds(landscape,windows,true),[48,0,2400,1080])
+    assert.deepEqual(gameBounds(portrait,windows.replace('2400,1080','1080,2400'),false),[48,0,1080,2400])
+    assert.equal(gameBounds(landscape,windows.replace('isVisible=true','isVisible=false'),true),null)
+    assert.equal(gameBounds(landscape,windows.replace('abc','stale'),true),null)
+    assert.equal(gameBounds(landscape,windows.replace('2400,1080','2401,1080'),true),null)
+    assert.throws(()=>focusedGame(external+display('2400x1080','Window{def u0 other/Game}'),pkg),/lost focus/)
+    const stale='UI_LAYOUT version=1\nUI_TARGET go 2000 900 2400 1080\nUI_LAYOUT version=2\n'
+    assert(!targetReady(stale,'go',true))
+    assert(!targetReady(stale,'go',false))
+    const fresh=stale+'I godot : UI_TARGET go 900 2000 1080 2400\n'
+    assert(targetReady(fresh,'go',false))
+    assert(!targetReady(fresh,'go',true))
+})
+
+test('VS Code offers all just new screen modes and keeps the landscape default',()=>{
+    const {tasks,inputs}=json('godot_lin.code-workspace').tasks
+    const mode=inputs.find(input=>input.id==='orientation')
+    assert.deepEqual(mode.options,['landscape','portrait','auto'])
+    assert.equal(mode.default,'landscape')
+    const action=tasks.find(task=>task.command==='just' && task.args?.[0]==='new')
+    assert.deepEqual(action.args.slice(-2),['--orientation','${input:orientation}'])
+})
 
 function sandbox(t) {
     const work = temporary('bin/cache','case_')
@@ -44,8 +79,8 @@ test('just new --output creates an isolated, locked game without overwriting a d
     // Use the installed compiler so the test never needs a network download.
     const lin='/bin/deps/toolchains/lin-'+spec.lin.version+'-windows-x86_64'
     fs.cpSync(root+lin,checkout+lin,{recursive:true})
-    const create=(args,error)=>{
-        const child=spawnSync('just',['new','my_game',...args],{cwd:checkout,windowsHide:true,encoding:'utf8',timeout:90000})
+    const execute=(args,error)=>{
+        const child=spawnSync('just',args,{cwd:checkout,windowsHide:true,encoding:'utf8',timeout:90000})
         if(child.error) throw child.error
         const log=child.stdout+child.stderr
         if(!error) assert.equal(child.status,0,log)
@@ -54,6 +89,7 @@ test('just new --output creates an isolated, locked game without overwriting a d
             assert.match(log,error)
         }
     }
+    const create=(args,error)=>execute(['new','my_game',...args],error)
     const args=['--orientation','portrait','--output','../my_game']
     create(args)
     const project=game+'/games/my_game', config=json(project+'/game.json')
@@ -66,6 +102,9 @@ test('just new --output creates an isolated, locked game without overwriting a d
     for(const file of ['bootstrap/workspace/src/main.lin','.gitignore','games/my_game/hot/game_logic/.keep'])
         assert(exists(game+'/'+file),file)
     const lock=json(game+'/framework.lock.json'), sdk=game+'/vendor/framework-'+lock.version
+    assert.equal(lock.lin,spec.lin.version)
+    assert.deepEqual(json(game+'/bootstrap/dependencies.json').lin,spec.lin)
+    assert.equal(read(game+'/bootstrap/lin.just'),read('tools/just/lin.just'))
     assert.equal(digest(sdk+'.zip'),lock.sha256)
     assert.deepEqual(json(sdk+'.json'),lock)
     const kit=readZip(sdk+'.zip')
@@ -93,6 +132,71 @@ test('just new --output creates an isolated, locked game without overwriting a d
     independentStarter(landscape+'/games/my_game')
     assert.equal(json(landscape+'/games/my_game/game.json').display.orientation,'landscape')
     assert.deepEqual(json(landscape+'/framework.lock.json'),lock)
+    const rotating=temp+'/rotating'
+    create(['--orientation','auto','--output',path.resolve(rotating)])
+    const auto=rotating+'/games/my_game'
+    independentStarter(auto)
+    assert.equal(json(auto+'/game.json').display.orientation,'auto')
+    const settings=read(auto+'/godot/project.godot')
+    assert.match(settings,/viewport_width=1920\r?\nwindow\/size\/viewport_height=1080/)
+    assert.match(settings,/window\/handheld\/orientation=6\r?\n\r?\n\[input_devices\]\r?\nsensors\/enable_gravity=true\r?\nsensors\/enable_accelerometer=true/)
+    // A workspace game also builds the editor index. Reuse the real API dump
+    // when available and keep the validation cases runnable with only Lin.
+    const local=checkout+'/games/my_game'
+    const api='bin/godot-api/extension_api.json'
+    if (exists(api)) {
+        write(checkout+'/'+api,fs.readFileSync(api))
+        create(['--orientation','auto'])
+        independentStarter(local)
+        for (const name of ['game.json','godot/project.godot'])
+            assert.equal(read(local+'/'+name),read(auto+'/'+name))
+        assert.match(read(checkout+'/bin/editor/projects.json'),/games\/my_game\//)
+    } else {
+        fs.cpSync(auto,local,{recursive:true})
+    }
+    execute(['validate','my_game'])
+    const cfg=json(local+'/game.json')
+    save(local+'/game.json',{...cfg,features:cfg.features.filter(item=>item!=='ui_mount')})
+    execute(['validate','my_game'],/Automatic rotation requires ui_mount/)
+    delete cfg.features
+    save(local+'/game.json',cfg)
+    execute(['validate','my_game'],/Automatic rotation requires ui_mount/)
+})
+
+test('rotation QA requires completed layouts and discards duplicate size callbacks',()=>{
+    const upright='UI_LAYOUT version=2 turn=0 portrait=true\nUI_TARGET go 500 1700 1080 2400\n'
+    const sideways='UI_LAYOUT version=3 turn=1 portrait=false\nUI_TARGET go 100 1800 1080 2400\n'
+    const last='UI_LAYOUT version=4 turn=0 portrait=true\n'
+    const log=upright+upright+sideways+last
+    assert.deepEqual(rotationTrace(log,2).map(r=>r.portrait),[true,false])
+    assert.deepEqual(rotationTrace(log+'UI_TARGET go 500 1700 1080 2400\n',3).map(r=>r.portrait),[false,true])
+    assert.throws(()=>rotationTrace(sideways.replace('turn=1','turn=0'),0),/Inconsistent/)
+    assert.throws(()=>rotationTrace(upright.replace('500 1700','500 2800'),0),/Inconsistent/)
+})
+
+test('Lin install checks the pinned source and release URL even with a cached SDK',t=>{
+    const dir=sandbox(t), manifest=dir+'/dependencies.json'
+    const name='lin-'+spec.lin.version+'-windows-x86_64'
+    const home='/bin/deps/toolchains/'+name
+    const origin='https://github.com/linlang-dev/lin'
+    assert.equal(spec.lin.repository,origin+'.git')
+    assert.equal(spec.lin.windows_url,origin+'/releases/download/'+spec.lin.version+'/'+name+'.zip')
+    write(dir+'/justfile',"dependencies := 'dependencies.json'\n"+read('tools/just/lin.just'))
+    for(const leaf of ['/bin/lin.exe','/editors/lin-'+spec.lin.version+'-vscode.vsix'])
+        write(dir+home+leaf,fs.readFileSync(root+home+leaf))
+    const install=override=>{
+        save(manifest,{lin:{...spec.lin,...override}})
+        const result=spawnSync('just',['install'],{cwd:dir,windowsHide:true,encoding:'utf8',timeout:15000})
+        if(result.error) throw result.error
+        return result
+    }
+    const good=install({})
+    assert.equal(good.status,0,good.stderr)
+    for(const field of ['repository','windows_url']) {
+        const rejected=install({[field]:spec.lin[field].replace('github.com','githubXcom')})
+        assert.notEqual(rejected.status,0)
+        assert.match(rejected.stderr,/请检查 Lin (仓库|版本与下载)地址/)
+    }
 })
 
 test('source package excludes credentials, generated files and SDKs',{skip:process.env.LIN_TEST_SOURCE==='standalone'},()=>{
@@ -110,6 +214,7 @@ test('source package excludes credentials, generated files and SDKs',{skip:proce
     assert(entries.has('framework/platforms/native/lin_'+version+'_elf.patch'))
     assert(entries.has('framework/platforms/apple/lin_'+version+'_apple.patch'))
     assert(entries.has('tools/workspace/src/elf.lin'))
+    assert(entries.has('tests/platforms/android_window.mjs'))
     for(const name of entries.keys()) {
         assert(!/\/(?:godot\/framework|godot\/packages|godot\/addons\/godot_lin)\//.test(name),name)
         assert(!/\.(sh|ps1|cmd|bat|py)$/i.test(name),name)

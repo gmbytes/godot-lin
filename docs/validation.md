@@ -1,22 +1,22 @@
 # 构建和验证
 
-本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.13.1 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
+本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.14.0 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
 
 ## Lin 工具链
 
-版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 校验官方压缩包、`lin.exe` 和 VS Code 语言扩展。`just lin version` 应输出 `lin 0.13.1 (x86_64-windows)`。运行 `just setup` 重建工作区工具和[编辑工程](editor.md)。版本变更后重建每个目标的固定包，再按[发布步骤](updates.md)生成新指令。原有存档按游戏自身的 schema 读取与迁移。历史版本补丁随对应提交保存在 Git 中，当前源码仅保留 0.13.1 的适配。
+版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 先核对官方仓库与下载地址。首次解压前校验 SDK 压缩包，每次安装时校验 `lin.exe` 和 VS Code 语言扩展。`just lin version` 应输出 `lin 0.14.0 (x86_64-windows)`。运行 `just setup` 重建工作区工具和[编辑工程](editor.md)。版本变更后重建每个目标的固定包，再按[发布步骤](updates.md)生成新指令。原有存档按游戏自身的 schema 读取与迁移。历史版本补丁随对应提交保存在 Git 中，当前源码仅保留 0.14.0 的适配。
 
 | 目标 | 实际编译器 | 为什么需要这一步 |
 |---|---|---|
 | Windows 和 WASM | 官方 `lin.exe` | 直接生成 DLL 或 WASM。微信复用同一份 WASM 和 API 绑定。 |
-| Linux 和 Android | `lin_elf.exe` | 使用上游动态库入口。[ELF 适配](../framework/platforms/native/lin_0_13_1_elf.patch)处理可执行文件专用符号、初始化线程退出、RELRO 保护和 Android 页对齐。 |
-| iOS 和 macOS | `lin_apple.exe` 构建静态库，官方 `lin.exe` 构建 macOS 动态库 | [Apple 适配](../framework/platforms/apple/lin_0_13_1_apple.patch)只补充静态宿主入口与 ARM64 运行时符号。当前仅验证链接。 |
+| Linux 和 Android | `lin_elf.exe` | 使用上游动态库入口。[ELF 适配](../framework/platforms/native/lin_0_14_0_elf.patch)处理可执行文件专用符号、初始化线程退出、RELRO 保护和 Android 页对齐。 |
+| iOS 和 macOS | `lin_apple.exe` 构建静态库，官方 `lin.exe` 构建 macOS 动态库 | [Apple 适配](../framework/platforms/apple/lin_0_14_0_apple.patch)只补充静态宿主入口与 ARM64 运行时符号。当前仅验证链接。 |
 
-[构建工具](../tools/workspace/src/dependencies.lin)从固定提交 `b1087a5b005be34680284bf238f2fb97e774eeea` 导出临时源码，只应用与当前版本和目标匹配的补丁。官方编译器保持原样。工具链补丁只在构建机使用，与运行时下载的游戏规则分开。升级时先检查官方输出，再逐项移除已合入上游的改动。
+[构建工具](../tools/workspace/src/dependencies.lin)从固定提交 `58fd6312be8c6b906f98de0d215dda082cea1d16` 导出临时源码，只应用与当前版本和目标匹配的补丁。官方编译器保持原样。工具链补丁只在构建机使用，与运行时下载的游戏规则分开。升级时先检查官方输出，再逐项移除已合入上游的改动。
 
 ### 动态库初始化与 Android 页对齐
 
-Lin 0.13.1 已生成 `DT_INIT_ARRAY` 和 `DT_FINI_ARRAY`。项目沿用官方入口，加载线程在初始化完成后释放运行时线程状态。签名前的 [ELF 检查](../tools/workspace/src/elf.lin)验证架构、重定位、入口地址指向的可执行段与 RELRO，并拒绝共享库引入 `__libc_start_main`。无托管运行时的 `--bare` 探针单独验证。
+Lin 0.14.0 已生成 `DT_INIT_ARRAY` 和 `DT_FINI_ARRAY`。项目沿用官方入口，加载线程在初始化完成后释放运行时线程状态。签名前的 [ELF 检查](../tools/workspace/src/elf.lin)验证架构、重定位、入口地址指向的可执行段与 RELRO，并拒绝共享库引入 `__libc_start_main`。无托管运行时的 `--bare` 探针单独验证。
 
 Android 15 开始支持 16 KiB 内存页。[Android 官方指南](https://developer.android.com/guide/practices/page-sizes?hl=zh-cn)要求同时检查 `arm64-v8a` 和 `x86_64`。Google Play 要求以 Android 15（API 35）及以上为目标的应用在 64 位设备上支持 16 KiB。根据 2026-12-18 查阅的指南，从 2027-02-01 起，不符合要求的应用更新将无法发布。
 
@@ -83,7 +83,50 @@ just verify-tower
 
 `just test-layout` 用 `--bare` 链接 Windows 动态库，执行没有宿主导入的 WASM，再把每个样本与 Windows 命令行程序的结果比对。`just test-layout tower` 追加地块坐标往返与消歧检查。两套测试还覆盖 15 项布局变化，包含实测视口取整和关卡参考框偏移。`just test tower` 通过 `Viewport.push_input` 注入触控，临时把设置按钮移到地块上验证不会扣费或造塔。`just replay tower` 和 `just test-layout tower` 先用无窗口 Godot 在独立副本中导出同一份[地图输入](tower_maps.md)，然后脱离引擎执行原生与 WASM 检查。两次 `scene fixture` 摘要可直接比对，玩家存档不参与。没有定义 `tests/fixture.lin` 的游戏和不带游戏名的 `just test-layout` 跳过场景准备。`just verify-tower` 则读取各平台的运行日志，需先完成对应平台的测试。已有手机记录只对当时的包有效。
 
-### Lin 0.13.1 双根 UI 和挂载层
+### Lin 0.14.0 回归记录
+
+2026-12-19 在 Windows x64 上以 Godot 4.8 Standard 和 [Lin 0.14.0](https://github.com/linlang-dev/lin/releases/tag/0.14.0) 验证。工作区、绑定、Tower 和起步模板共用同一版工具链。先用官方 SDK 验证原始输出，再从锁定提交生成平台编译器。
+
+- 官方 x86_64 Android 产物的 `LOAD` 对齐为 4096，ARM64 为 16384。Linux 和两种 Android 动态库均引用了 `__libc_start_main`，缺少 `GNU_RELRO`。应用 ELF 适配后，两种 APK 内的库和归档都通过 16 KiB 对齐检查。雷电验证运行和触控，未验证 16 KiB 内核。
+- 官方 `aarch64-ios` 裸静态绑定缺少 `__arm64_memcpy` 和 `__arm64_memset`。应用 Apple 适配后，`just binding-all`、`just probe tower -p ios` 和 `just probe tower -p macos` 通过。Apple 只完成交叉编译和链接。
+
+| 检查 | 实际结果 |
+|---|---|
+| `just verify-tower` | Windows 原生与导出包、Linux 导出包、雷电 x86_64 和 ARM64 各 146 项。Web、Web 2D 和微信模拟各 144 项。8 份日志的 8 波记录一致 |
+| `just replay tower`、`just test-layout tower` | 原生和 WASM 各 3 次回放符合原有 8 个检查点，布局矩阵 744 组。场景输入摘要与 0.13.1 相同 |
+| `just check --api`、`just binding-scenes` | NoGC 检查 107 份文件，4 个分配反例被拒绝。绑定场景在 Windows、Web 和微信模拟中分别通过 63、62 和 61 项 |
+| `just services tower`、`just live tower`、`just updates tower` | 服务 224 项、对局内热更新 33 项、Windows 下载与故障注入 125 项。Web 两个目标和微信模拟另测资源更新、重试和离线恢复 |
+| `just test-editor tower`、`just dev tower --check`、`just native-debug tower --check` | Lin LSP 0.14.0、原始源码零诊断、补全、跳转、帧断点、保存预览和错误恢复通过。LLDB 命中原生 `OnCommand` 并核对调用栈 |
+| `just check --starter`、`just new <id> --output <目录>` | 横竖屏分别覆盖 Windows、Web、Web 2D、微信模拟，8 组各 36 项。独立建项通过 36 项游戏检查和 224 项服务检查 |
+| `just unit`、`just test-sdk tower --wechat` | 校验下载地址、锁定版本与源码归档。隔离工程用 Lin 0.14.0 恢复 SDK，验证共享 UI 更新、游戏源码保护和微信模拟冷启动读档 |
+
+#### Lin 0.14.0 真机验收
+
+2026-12-19 先使用固定横屏的 Tower 独立 QA 包验证。下表中的读写数字是 QA 存档计数，战斗进度只检查切后台与返回的边界。摘要为各次构建的 SHA-256 前 12 位。
+
+| 环境 | 验证结果 |
+|---|---|
+| 小米 14 Pro，Android 16，ARM64，APK `b283110a3d9b` | 覆盖安装后首次读到 3，手动触控写入 4。自动复测两次冷启动，分别读到 4 和 5，开波后分别写入 5 和 6。用户确认双音。切后台与同进程恢复时均为 `tick=99`、180 金币，恢复后点击暂停生效。游戏窗口为 2400 × 1080，系统内存页为 4 KiB。 |
+| 微信小游戏，普通预览，`lin.wasm` 为 `ad18b53f2a69` | 导入目录与本轮 QA 包一致，开发者工具显示战场。用户扫码确认开波、双音、后台恢复和重启后读档加 1。详见[微信验收记录](wechat.md#lin-0140-验收)。 |
+
+Android 自动复测由 `just test-device` 执行。两次进程启动的 `LIN_GAME_DRAWN` 分别为 573 ms 和 294 ms。这是游戏日志记录的时间，不含安装过程。16 KiB 内核、Apple 设备和远端更新服务仍需独立验证。
+
+#### 自动横竖屏验收
+
+2026-12-19，Tower 使用 `display.orientation = "auto"`。本轮独立 QA 包重新构建，和上表的固定横屏包分开记录。
+
+| 环境 | 证据与范围 |
+|---|---|
+| 无引擎布局测试 | `just test-layout` 在原生和 WASM 各跑 744 组固定方向，以及 372 组物理条件 × 3 个方向的 1,116 组自动布局。逐个检查九槽在原始窗口中的边界、44 dp 最小触控尺寸与胶囊避让。 |
+| 小米 14 Pro，Android ARM64，APK `014870b27ca5` | 重装后读档 0，手动触控写入 1。USB 记录同一进程在 1080 × 2400 窗口内完成竖屏 → 横屏 → 竖屏，布局版本 1 → 2 → 3，设计范围在 864 × 1920 和 1920 × 864 间切换。用户另确认左右横握均可继续玩。 |
+| 微信普通预览，`lin.wasm` 为 `13c0feffe0e4` | 开发者工具无重力读数时正向竖排。手机扫码确认竖屏正常，机顶向左、向右横握都能切换，操作正常。 |
+| Windows、雷电 x86_64 和 ARM64 | 各 146 项游戏检查通过。雷电两种架构另测实际触控。 |
+| 微信 Chrome 回放 | 144 项游戏检查、18 个 WASM 场景、10 项触控。注入加速度，验证无读数启动、两侧横握和竖屏重排。同样验证 `just check --starter --orientation auto -p wechat` 生成的独立模板及其触控。 |
+| iOS ARM64 | `just probe tower -p ios` 通过 Mach-O 入口和静态链接检查。未进行 Xcode 签名、安装或 iPhone 转屏验收。 |
+
+模板通过 Windows、Web、Web 2D 和微信模拟的 `just check --starter --orientation auto`，每端各 36 项。微信模拟另测固定横屏和固定竖屏。`just test-sdk tower --wechat` 在独立目录验证共享挂载场景与设置页的升级、重建、回滚和游戏源码保护，微信模拟包含 4 次启动、2 轮触控和备份恢复。
+
+### Lin 0.13.1 双根 UI 和挂载层历史记录
 
 Tower 和起步项目都使用 `SceneRoot`、`UIRoot`。横屏按 1920 的宽度、竖屏按 1920 的高度适配。以[本轮验收](plans/ui_mount_validation.md)为准，其中列出 Windows、Web、Web 2D、微信模拟、雷电、独立建项和 SDK 升降级结果。用 [UI 挂载说明](plans/ui_map_mount.md)核对共享场景、六层和九个槽位。Web 与微信模拟覆盖预置规则，不计入 LBC 动态替换。
 
@@ -129,7 +172,7 @@ Windows 实际窗口另在 240 × 220、300 × 240、360 × 260、960 × 540、1
 | 起步模板 | 横竖屏在 Windows、Web 和微信模拟入口均通过 34 项。默认 Windows 测试另跑服务、活动更新、首次补丁及故障恢复 |
 | 独立仓库与开发工具 | 验证本地 SDK、升级冲突和回退。四种操作各 50 次的结果见[编辑器测量](editor.md#本机实测) |
 
-`just verify-tower` 汇总九次运行的 72 个逐波检查点。纯 Lin 回放在原生和 WASM 另各执行三次，最终均为 `7726 / 11 / 247 / 119 / 1`。新版的 Android 和微信真机验收仍待补充。
+`just verify-tower` 汇总九次运行的 72 个逐波检查点。纯 Lin 回放在原生和 WASM 另各执行三次，最终均为 `7726 / 11 / 247 / 119 / 1`。当前版本见 [Lin 0.14.0 真机验收](#lin-0140-真机验收)。
 
 ## 示例字体
 
@@ -184,6 +227,8 @@ just probe tower -p macos
 - 微信见[权限与验收步骤](wechat.md)。开发者工具的模拟器、本地 Chrome 的微信 API 回放和手机扫码分别记录。
 - Android 普通包按设备使用兼容渲染，雷电验收包使用模拟器专用渲染配置。真实手机和雷电 ARM64 QA 分开构建，包名末尾为 `.device`。测试会安装对应 QA 包，开始第一波，检查音频通道和存档，切到桌面再返回，冷启动复查读档。运行前让目标设备保持解锁并留在测试状态，按屏幕提示确认安装权限。播放状态需要配合实际听音。
 - `just device tower -p android-arm64` 后执行 `just test-device tower <USB设备序列号>`。雷电使用 `just device tower -p android-arm64 --emulator` 和 `just test-device tower emulator-5554 --emulator`，按实例调整序列号。结果存放在对应设备构建目录下的 `qa/result.json`。
+- 自动方向另跑 `just test-device tower <USB设备序列号> --rotation`。它安装并启动独立 QA 包，只监听游戏日志，最长等待 150 秒。保持手机解锁，竖握后横握、再竖握，每次停约两秒。脚本检查同一进程和同一次游戏初始化、布局方向及触点范围，不注入点击、不修改系统设置。报告在 `bin/games/tower/device/android_aarch64/qa/rotation/result.json`。另一侧横握、文字朝向和操作手感由人确认。
+- 如果 Android 首帧与系统旋转不同步，测试最多等待 5 秒，直到主屏和当前游戏窗口方向与设计一致。只重读窗口信息，不重复发送触控。失去焦点、点击前窗口切换或等待超时都会停止测试。
 
 ### Lin 0.13.1 升级历史记录（原生 UI 迁移前，2026-12-18）
 

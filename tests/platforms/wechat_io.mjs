@@ -4,12 +4,13 @@ import vm from 'node:vm'
 import {read} from '../../tools/shared/host.mjs'
 
 // Instantiate the shipped host and exercise the WASM imports at their real boundary.
-async function service(t) {
+async function service(t, extra={}) {
     const requests=[]
     const files=new Map()
     const labels=new Map()
     const root='wxfile://test'
     const wx={
+        ...extra,
         env:{USER_DATA_PATH:root},getStorageSync() {},
         request(options) {
             const task={options,aborted:false,onHeadersReceived(fn){this.headers=fn},
@@ -49,6 +50,51 @@ async function service(t) {
     t.after(()=>game.notify(11))
     return {env,add,requests,files,labels,game}
 }
+
+test('WeChat gravity is lazy, ignores stale listeners and stops while hidden',async t=>{
+    let show,hide,active,starts=0,stops=0
+    const {env,game}=await service(t,{
+        onShow(fn) {show=fn},onHide(fn) {hide=fn},
+        startAccelerometer(opts) {starts++; assert.equal(opts.interval,'ui'); opts.success()},
+        onAccelerometerChange(fn) {active=fn},
+        offAccelerometerChange(fn) {assert.equal(fn,active); active=null},
+        stopAccelerometer() {stops++}
+    })
+    const sample=()=>[env.gd_screen(11),env.gd_screen(12),env.gd_screen(13)]
+    env.gd_screen(0)
+    assert.equal(starts,0)
+    assert.deepEqual(sample(),[0,0,0])
+    const late=active
+    active({x:-0.9,y:0.1,z:0.3})
+    const [time,x,y]=sample()
+    assert(time>0 && x===-0.9 && y===0.1)
+    active({x:NaN,y:Infinity})
+    assert.deepEqual(sample(),[time,x,y])
+    hide(); hide()
+    assert.deepEqual(sample(),[0,0,0])
+    assert.equal(active,null)
+    show(); show()
+    assert.deepEqual([starts,stops],[2,1])
+    late({x:1,y:0})
+    assert.deepEqual(sample(),[0,0,0])
+    active({x:0,y:-1})
+    assert.equal(sample()[2],-1)
+    game.notify(11)
+    assert.equal(active,null)
+    assert.equal(stops,2)
+})
+
+test('Missing or rejected WeChat accelerometer keeps window orientation without retrying each frame',async t=>{
+    const absent=await service(t)
+    assert.equal(absent.env.gd_screen(11),0)
+    let count=0
+    const denied=await service(t,{
+        startAccelerometer(opts) {count++;opts.fail()},
+        stopAccelerometer() {},onAccelerometerChange() {},offAccelerometerChange() {}
+    })
+    for (let i=0;i<20;i++) assert.equal(denied.env.gd_screen(11),0)
+    assert.equal(count,1)
+})
 
 test('WeChat requests bound payloads, preserve status and isolate late completions',async t=>{
     const {env,requests,add,labels,game}=await service(t)

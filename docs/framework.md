@@ -48,7 +48,7 @@ _ = node.FreeDetached()
 以新游戏增加背包入口为例。以下是项目扩展步骤，起步项目只带自己的计分玩法和设置按钮。
 
 1. 在项目 `godot/ui/hud.tscn` 的 `UIMain/SafeArea/BottomRight` 中添加 `Button`，命名为 `Bag`，启用场景唯一名称并铺满该槽。参考[模板 HUD](../framework/templates/starter/godot/ui/hud.tscn) 的 `Settings`。
-2. 在项目 `fixed/game_bootstrap/ui/home.lin` 定义专属命令，如 `pub const BAG = 5`。在 `Bind` 中连接 `hud.GetButton("%Bag").Pressed().Connect(godot.Callable.New(services.Host(),BAG))`，检查连接结果，保留设置入口的绑定。
+2. 在项目 `fixed/game_bootstrap/ui/home.lin` 定义专属命令，如 `pub const BAG = 5`。在 `Bind` 中连接 `hud.GetButton("%Bag").Pressed().Connect(godot.Callable.New(services.Host(),BAG as I32))`，检查连接结果，保留设置入口的绑定。命令号在业务中使用 `I64`，交给 `Callable.New` 前需确认在 `I32` 范围内。
 3. 在本项目的 `OnCommand` 处理 `ui.BAG`。非模态详情可复用上面的句柄。若需要阻塞战场，将项目页面挂到 `UIModal`，用 `RegisterUI`、`OpenUI` 和 `CloseUI` 管理，或用 `MountUI` 统一管理动态模态。世界拾取和原生场景按钮信号都检查 `services.SceneInputAllowed()`。
 4. 业务规则放在 `fixed/gameplay/bag/`。在页面打开和物品变化时刷新控件。用 `TestButton` 点击真实按钮，验证弹窗和返回行为。
 
@@ -88,6 +88,32 @@ pub fun OpenSettings() -> Bool {
 2. `SlotRect` 返回槽位的设计矩形，`SlotRow` 返回整行。弹窗使用 `dialog` 或 `FitPopup`。`SetTextScale(130)` 表示 130% 的文字比例，支持 100 至 160。
 3. 用 `ReferenceRect` 标出 `WorldBounds`，加载地图时同步边界。需要合并中行时先调用 `SpanMiddleRow(true)`，重新读取 `Screen().field` 再用 `FitWorld` 和 `PlaceWorld` 设置世界节点。按相同变换反算地块位置。密集建造位的消歧选择由 Tower 负责。
 4. 用 `just test-layout` 比对原生与 WASM，`just test-layout tower` 额外检查示例的建造位。`just test tower` 验证 Godot 容器中的实际控件边界、模态遮挡和拖动。用 `just debug tower` 配合 VS Code 的 F3 查看布局和触点。实机还要检查刘海、胶囊、软键盘及文字。测试注入的铰链区域不能证明设备已上报折叠信息。
+
+### 自动横竖屏
+
+创建时使用 `just new my_game --orientation auto`。也可以加 `--output ../my_game` 创建独立工程。已有项目先运行 `just migrate my_game --orientation auto` 查看差异。自动模式依赖 `ui_mount`，沿用 `SceneRoot`、`UIRoot` 和九个槽位。默认建项仍为固定横屏，`--orientation portrait` 为固定竖屏。
+
+| 环境 | 方向来源与适配方式 |
+|---|---|
+| Android、iOS | 生成的 Godot 项目启用传感器方向、重力和加速度计。[原生端口](../framework/fixed/game_services/ports/screen_native.lin)先读重力，缺少读数时尝试加速度计。系统已旋转窗口时清除旧的画布旋转，避免重复旋转。iOS 验证范围见[回归记录](validation.md#自动横竖屏验收)。 |
+| 微信小游戏 | [微信宿主](../framework/platforms/web/lin_host.js)保持竖屏容器，按需监听加速度，后台取消监听。首个有效读数前按窗口方向显示。机顶朝左时系统胶囊在左，朝右时在右。系统弹窗和键盘仍跟随微信容器。 |
+| 桌面和普通 Web | 按当前窗口宽高重排。拖动窗口可在电脑预览两种排版。 |
+
+[方向判定](../framework/fixed/ui/layout/orientation.lin)要求同一候选方向有至少 240 毫秒的新读数，采样中断超过 650 毫秒则重新计时。平放、斜握和剧烈晃动保持上次稳定方向。横屏以 1920 × 1080 为基准按宽适配，竖屏以 1080 × 1920 为基准按高适配。1080 × 2400 的手机竖握可见 864 × 1920 设计单位，横握可见 1920 × 864。
+
+页面按 `services.Screen().version` 变化重排。用 `portrait` 选排版，`turn` 只描述相对当前窗口的画布旋转。旋转时框架撤销未完成的触控，重新计算安全区和系统遮挡。同一局的玩法状态、页面栈和已选内容由游戏保留。Godot 控件与玩法输入已经共用变换，只有输出给外部测试驱动的点才调用 `services.ToWindow`。
+
+如需让竖屏的中部区域占满宽度，布局变化后、摆放控件前可调用以下 Lin 代码。
+
+```lin
+let before = services.Screen()
+if before.ready && before.portrait {
+    _ = services.StackPortraitRows()
+}
+let layout = services.Screen()
+```
+
+当 `layout.grid.stacked` 为真时，`Left` 和 `Right` 分别变成中间区域上、下方的横排，`Bottom` 占一整行，两个底角动作放在最下方。容器内控件由游戏按可用空间排列。安全区小于 272 × 512 逻辑单位或空间不足时，函数返回 `false` 并保留原有布局，游戏仍可用 `SpanMiddleRow`。示例见 [Tower 重排](../examples/tower/fixed/game_bootstrap/screen.lin)和[控件排列](../examples/tower/fixed/game_bootstrap/ui/arrange.lin)。起步模板使用自己的中行和设置按钮。
 
 ## 服务寿命与容量
 
@@ -154,7 +180,7 @@ just rollback-framework --apply
 | 命令 | 覆盖内容 |
 |---|---|
 | `just unit`、`just check --api` | 参数、路径、工具、API 生成、NoGC 正反例 |
-| `just check --starter` | 模板首版、共用服务、临时首次更新与回退。追加 `--orientation portrait` 或 `--orientation landscape` 只检查按对应方向生成的首版。两种入口均不在 `games/` 建项 |
+| `just check --starter` | 模板首版、共用服务、临时首次更新与回退。追加 `--orientation auto`、`--orientation portrait` 或 `--orientation landscape` 检查按对应方向生成的首版。所有入口均在隔离目录验证 |
 | `just test-layout`、`just test-layout tower`、`just replay tower` | 屏幕布局、命中反算和八波回放。Tower 先在隔离的无窗口场景中提取输入，再由原生和 WASM 分别验证纯 Lin 逻辑 |
 | `just services tower` | 页面和场景各 100 次开关或替换，资源预算、队列过载、取消和重试 |
 | `just live tower`、`just updates tower` | 活动对局更新、签名、故障注入、离线恢复与回退 |

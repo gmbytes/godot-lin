@@ -94,7 +94,7 @@ fun Primary(g: Status) -> String {
 
 fun CardText(g: Status,i: I64) -> String {
     let width = services.SlotRect(g.layout,services.BOTTOM).w
-    let tight = width < 6.8*g.layout.touch
+    let tight = g.layout.grid.stacked || width < 6.8*g.layout.touch
     if g.slot >= 0 {
         let unit = g.b.guards[g.slot]
         let sep = if tight { "\n" } else { " " }
@@ -102,6 +102,9 @@ fun CardText(g: Status,i: I64) -> String {
         return if i == 1 { "出售"+sep+N(building.Refund(unit))+"金" } else { "取消" }
     }
     let price = N(building.Cost(i))
+    if g.layout.grid.stacked && g.layout.fontScale <= 1.1 && g.layout.dock.h >= g.layout.touch*3.0 {
+        return Title(i)+"\n"+TraitName(i)+"\n"+price+" 金"
+    }
     if tight { return Title(i)+"\n"+price+"金" }
     let detail = width >= 13.0*g.layout.touch && g.layout.grid.preset == services.GRID_LANDSCAPE && g.layout.fontScale <= 1.0
     Title(i)+"  "+price+" 金"+(if detail { "\n"+TraitName(i) } else { "" })
@@ -111,7 +114,10 @@ pub fun Refresh(hud: godot.Node,g: Status,marker:PlotMarker,point:services.UIPro
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let b = g.b
-    _ = hud.GetLabel("%Summary").SetText("波 "+N(b.wave)+"  生命 "+N(b.life)+"  金 "+N(b.coins))
+    let summary = if g.layout.grid.stacked {
+        "苔光防线\n波次 "+N(b.wave)+"/"+N(battle.WAVES)+"   击败 "+N(b.kills)+"\n生命 "+N(b.life)+"   金币 "+N(b.coins)
+    } else { "波 "+N(b.wave)+"  生命 "+N(b.life)+"  金 "+N(b.coins) }
+    _ = hud.GetLabel("%Summary").SetText(summary)
     let autoLabel = if g.autoPlay { "接管" } else { "演示" }
     let speed = N(g.speed)+"×"
     _ = hud.GetButton("%Auto").SetText(autoLabel)

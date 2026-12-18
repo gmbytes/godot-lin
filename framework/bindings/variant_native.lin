@@ -40,7 +40,7 @@ fun StackType(i: I32) -> I32 {
 fun PackValue(dest: USize, kind: I32, data: USize) {
     let ctor = F_get_variant_from_type_constructor()
     let init = ctor(kind) as ffi.CFunc[(USize,USize) -> Unit]
-    init(dest,data)
+    _ = init(dest,data)
 }
 
 fun PackBuffer(dest: USize, ptr: *U8, n: I32, kind: I32) -> Bool {

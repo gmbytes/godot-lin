@@ -4,7 +4,7 @@ Tower 和 `just new` 共用[屏幕根场景](../../framework/fixed/ui/mount/ui_r
 
 ## 建项与缩放规则
 
-默认执行 `just new my_game` 创建横屏游戏。创建竖屏游戏用 `just new my_game --orientation portrait`。两个方向共用一份模板，方向记录在 `game.json`。在 Godot 的项目设置中，两个方向都使用下列配置。
+默认执行 `just new my_game` 创建横屏游戏。固定竖屏用 `just new my_game --orientation portrait`，自动切换用 `just new my_game --orientation auto`。三种模式共用一份模板，方向记录在 `game.json`。自动模式的[重力检测、窗口旋转和重排接口](../framework.md#自动横竖屏)放在框架内。三种模式共用下列 Godot 拉伸设置。
 
 ```ini
 [display]
@@ -29,7 +29,7 @@ window/stretch/aspect="expand"
 - 从[起步模板 HUD](../../framework/templates/starter/godot/ui/hud.tscn)或 [Tower HUD](../../examples/tower/godot/ui/hud.tscn) 开始。两者继承相同的 `UIRoot`。常驻 HUD 放在 `UIMain/SafeArea` 下的九个直接子节点中。`Full` 给全屏装饰，`Projected` 给世界对象的只读标记。
 - 五个叠加层从后到前为 `UIPanel` 普通面板、`UIPopup` 高级浮层、`UIModal` 模态弹窗、`UIFeedback` 透传提示、`UIExclusive` 独占界面。它们都与 `UIMain` 平级。层根放行点击，模态页用遮罩拦截其他操作。
 - [九槽算法](../../framework/fixed/ui/layout/tracks.lin)以安全区的逻辑宽高选择轨道。先处理系统边距、键盘和铰链，再避开相交的微信胶囊。用 `SlotRect` 读全局设计坐标，在槽内按局部坐标和锚点排版。可操作控件按 44 dp 最小热区规划。
-- [Tower 排版](../../examples/tower/fixed/game_bootstrap/ui/arrange.lin)在可用区域不足时缩短顶栏文字，合并中行，把两侧操作移入“更多”。显示区域太小或方向不符时取消拖动，隐藏玩法交互并提示放大窗口或转屏，保留对局。
+- [Tower 排版](../../examples/tower/fixed/game_bootstrap/ui/arrange.lin)在竖屏时把侧栏改成战场上、下的横排，卡片与开波按钮分行。紧凑窗口可缩短顶栏文字、合并中行，把两侧操作移入“更多”。显示区域太小时暂停交互，保留对局。
 
 ## 战场与输入
 
@@ -53,10 +53,12 @@ window/stretch/aspect="expand"
 
 | 命令 | 检查内容 |
 |---|---|
-| `just test-layout` | 原生与 WASM 各 744 组屏幕及 15 项变化检查，含实测视口优先、横纵取整、安全区和非零原点 |
+| `just test-layout` | 原生与 WASM 分别验证 744 组固定方向、1,116 组自动方向和 15 项变化检查。自动方向覆盖 372 组物理窗口、密度与遮挡组合，每组检查原方向及两个侧转方向，把所有九槽的边界映射回原窗口，检查系统遮挡和触控尺寸 |
 | `just test-layout tower` | 另外检查合并中行、地块坐标往返和触控消歧 |
 | `just test tower` | 从 Godot 实际控件读取矩形，验证按钮覆盖地块、弹窗、拖动取消、建造、敌人和子弹 |
 | `just check --starter --orientation portrait` | 在隔离目录验证竖屏起步模板 |
+| `just check --starter --orientation auto -p wechat` | 从模板生成自动方向的小游戏，模拟三种拿法，核对场景和触点 |
+| `just test-device tower <USB设备序列号> --rotation` | 使用 `just device tower -p android-arm64` 生成的 QA 包，手动转动手机，检查游戏进程和方向往返 |
 | `just test tower -p wechat` | Chrome 模拟微信 API，覆盖窗口变化、DPR、安全区、胶囊和触控 |
 | `just test tower -p android --index 0` | 在已授权的雷电实例中安装并测试，实际使用时替换为目标实例号 |
 

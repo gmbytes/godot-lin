@@ -76,6 +76,10 @@ async function test(mode='test') {
     const touch = src+'/tests/touch.json'
     if (updates) fs.copyFileSync('tests/platforms/wechat_updates.js',dir+'/wechat_updates.js')
     const recipe = updates ? {updates:(await import('./web_updates.mjs')).updateFixture(folder,dir)} : simulate ? {device:json(src+'/tests/device.json')} : exists(touch) ? json(touch) : {steps:[],expect:[]}
+    if (exists(src+'/game.json') && json(src+'/game.json').display?.orientation==='auto') {
+        assert.equal(json(fixed+'/game.json').deviceOrientation,'portrait')
+        recipe.auto_rotate=true
+    }
     if (simulate) fs.copyFileSync('tests/platforms/wechat_device.js',dir+'/wechat_device.js')
     save(dir+'/touch.json',recipe)
     fs.copyFileSync('tests/platforms/touch.mjs',dir+'/touch.js')
@@ -84,6 +88,7 @@ async function test(mode='test') {
     const messages = await captureChrome(folder,dir,{
         // 验收要完整冷启动四次，更新测试三次。多次加载使用 Web 更新测试相同的总时限。
         timeoutMs:simulate || updates ? 135000 : undefined,
+        snapshot:recipe.auto_rotate && !simulate && !updates ? (name,png)=>write(folder+'/wechat_'+name+'.png',png) : undefined,
         transform:html=>html.split('<script')[0]+'<script type="module" src="wechat_game.js"></script></body></html>',
         finished:updates ? /WX_UPDATES_DONE|MINI_START_FAILED/ : simulate ? /WX_QA_DONE|MINI_START_FAILED/ : /WX_GAME_DONE|MINI_START_FAILED/
     })
@@ -110,9 +115,15 @@ async function test(mode='test') {
     }
     for (const token of ['LIN_GAME_READY game='+id+' ', 'LIN_GAME_DRAWN game='+id+' ', ...recipe.expect,'WX_LIFECYCLE_DONE','WX_GAME_DONE'])
         assert(result.includes(token),'Missing '+token+'\n'+result)
+    if (recipe.auto_rotate) {
+        for (const name of ['left','portrait','right']) assert(messages.includes('WX_FRAME '+name),result)
+        assert.equal(messages.filter(m=>m.startsWith('LIN_GAME_READY ')).length,1,result)
+        console.log('PASS accelerometer-driven portrait and both landscape directions in one game session')
+    }
     if (recipe.wechat_resize) {
         const {width,height,dpr}=recipe.wechat_resize
-        assert(result.includes('WX_RESIZED '+(width*dpr)+'x'+(height*dpr)),result)
+        const [w,h]=recipe.auto_rotate ? [height,width] : [width,height]
+        assert(result.includes('WX_RESIZED '+(w*dpr)+'x'+(h*dpr)),result)
         console.log('PASS mini-game resize with safe area, menu capsule and DPR',dpr)
     }
     if (recipe.wechat_pause) {

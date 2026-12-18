@@ -62,6 +62,7 @@ pub struct SlotGrid {
     pub preset: I64 = 0
     pub centerOnly: Bool = false
     pub collapsed: Bool = false
+    pub stacked: Bool = false
     pub gap: F64 = 0.0
     x: Array[F64,3] = Array.Zero()
     y: Array[F64,3] = Array.Zero()
@@ -108,10 +109,57 @@ pub fun SolveSlots(w:F64,h:F64) -> SlotGrid {
 def SlotGrid {
     pub fun Cell(self,slot:I64) -> Bounds {
         if slot < 0 || slot > BOTTOM_RIGHT || self.preset == 0 || (self.centerOnly && slot != CENTER) { return Bounds{} }
+        if self.stacked && slot >= LEFT {
+            let x = self.x[0]
+            let width = self.x[2]+self.widths[2]-x
+            let row = (self.heights[0]-self.gap)*0.5
+            let step = row+self.gap
+            if slot == LEFT { return BoxAt(x,self.y[1],width,row) }
+            if slot == RIGHT { return BoxAt(x,self.y[1]+self.heights[1]-row,width,row) }
+            if slot == CENTER { return BoxAt(x,self.y[1]+step,width,self.heights[1]-2.0*step) }
+            let strip = self.heights[2]-step
+            if slot == BOTTOM { return BoxAt(x,self.y[2],width,strip) }
+            let y = self.y[2]+strip+self.gap
+            let first = (width-self.gap)/3.0
+            if slot == BOTTOM_LEFT { return BoxAt(x,y,first,row) }
+            return BoxAt(x+first+self.gap,y,width-first-self.gap,row)
+        }
         let col = slot%3
         let row = slot/3
         BoxAt(self.x[col],self.y[row],self.widths[col],self.heights[row])
     }
+}
+
+// Optional portrait flow for a scene that needs the full width. The side
+// groups become horizontal strips above/below the scene. The bottom group
+// sits above the two corner actions. All nine mount ids stay unchanged.
+pub fun PortraitRows(base:LayoutSnapshot) -> LayoutSnapshot {
+    if !base.ready || !base.portrait || base.mode != DOCK_GRID || base.touch <= 0.0 { return base }
+    let dp = base.touch/44.0
+    let width = base.safe.w/dp
+    let height = base.safe.h/dp
+    if width < 272.0 || height < 512.0 || width >= height { return base }
+    let margin = if width >= 340.0 { 12.0 } else { 8.0 }
+    let gap = 8.0
+    let side = Smaller(92.0,width*0.18)
+    let row = Smaller(56.0,Larger(44.0,height/15.0))
+    let top = 2.0*row+gap
+    let bottom = row+gap+Smaller(92.0,height/8.0)
+    let center = height-2.0*(margin+gap)-top-bottom
+    if center-2.0*(row+gap) < 128.0 { return base }
+    var a = base
+    a.grid = SlotGrid{
+        preset:GRID_PORTRAIT;stacked:true;gap:gap
+        x:[margin,margin+side+gap,width-margin-side]
+        y:[margin,margin+top+gap,height-margin-bottom]
+        widths:[side,width-2.0*(margin+side+gap),side]
+        heights:[top,center,bottom]
+    }
+    a.gap = gap*dp
+    a.header = SlotRow(a,TOP)
+    a.field = SlotRect(a,CENTER)
+    a.dock = SlotRow(a,BOTTOM)
+    a
 }
 
 // Round shared edges, never a width and a position independently.
@@ -137,5 +185,6 @@ pub fun SlotRow(a:LayoutSnapshot,slot:I64) -> Bounds {
     if a.grid.centerOnly { return if left == LEFT { SlotRect(a,CENTER) } else { Bounds{} } }
     let start = SlotRect(a,left)
     let end = SlotRect(a,left+2)
-    BoxAt(start.x,start.y,end.x+end.w-start.x,start.h)
+    let y = if a.grid.stacked && left == BOTTOM_LEFT { SlotRect(a,BOTTOM).y } else { start.y }
+    BoxAt(start.x,y,end.x+end.w-start.x,end.y+end.h-y)
 }

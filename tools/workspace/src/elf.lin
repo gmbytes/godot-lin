@@ -1,4 +1,4 @@
-//! Lin 0.13.1 的共享运行时通过 DT_INIT_ARRAY / DT_FINI_ARRAY 进入和退出。
+//! Lin 的共享运行时通过 DT_INIT_ARRAY / DT_FINI_ARRAY 进入和退出。
 //! 裸绑定不携带运行时，不在这里要求其具备构造器。
 import std.strings
 

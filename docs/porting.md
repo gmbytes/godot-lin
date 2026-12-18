@@ -26,6 +26,10 @@ just run my_game
 
 默认横屏 1920 × 1080 按宽度适配。用 `just new my_game --orientation portrait` 创建 1080 × 1920 的竖屏项目，按高度适配。已有项目用 `just migrate my_game` 只读比较配置和页面注册点，可传 `--orientation` 查看方向差异。保留 ID、包名和存档，修改前检查自己的 UI、场景和输入。使用 `just validate my_game` 复查引用。
 
+运行时需要切换方向时，新建用 `just new my_game --orientation auto`，旧工程先跑 `just migrate my_game --orientation auto`。按差异启用 `ui_mount`，在 `game.json` 使用 `"display": {"orientation": "auto"}`，把 `project.godot` 的横屏基准、方向和传感器设置一并更新。对已有 `[input_devices]` 区段合并键值。按[布局快照](framework.md#自动横竖屏)重排控件后重新构建各端固定包。
+
+用 `just validate my_game` 确认配置。出现 `Automatic rotation requires ui_mount` 时，检查 `features` 是否包含 `ui_mount`，并确认 `main.tscn` 已接入双根场景。切回固定方向时，若其他功能也用重力或加速度计，请保留相应传感器设置。
+
 新项目只复制 [starter](../framework/templates/starter)，起始玩法是点击移动的星星。构建时自动接入 UI 管理、事件、存档和网络等服务。新游戏与 Tower 共用框架与平台目录，各自拥有源码、场景、包名、签名密钥、导出物和存档。可用 `just paths <id>` 核对路径。新建后先确认能得分，再逐步换掉下列文件。
 
 **新项目从版本 0 开始。** 首次安装需要的代码放在 `fixed/`。初始计分规则位于 `fixed/game_rules_base/game_logic.lin`。`hot/` 下各目录仅保留 `.keep`，发布规则修复时才添加版本文件。Tower 保留两个演示更新，用于验证切换与回退。

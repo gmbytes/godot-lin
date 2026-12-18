@@ -52,7 +52,7 @@ fun SortUI(index:I32) {
     var pos = (parent.GetChildCount() ?? 0)-1
     for i in 0..32 {
         let other = ctx.instances[i]
-        if other.parent != item.parent || i == index || !InPlace(other) { continue }
+        if other.parent != item.parent || i == index as I64 || !InPlace(other) { continue }
         if other.spec.order > item.spec.order ||
             (other.spec.order == item.spec.order && other.key.Read().Call("casecmp_to",key).Integer() > 0) { pos -= 1 }
     }

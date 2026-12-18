@@ -278,8 +278,10 @@ fun RunSmoke(g: ^Game) {
     CheckMaps(c,g)
     Check(c,Command(g,30) == -6,"no implicit purchase")
     let layout = g.layout
-    Check(c,layout.ready && layout.width >= 1919.99 && layout.width <= 1920.01 && layout.height > 0.0 &&
-        layout.rootX > 0.0 && layout.rootY > 0.0 && layout.mode == services.DOCK_GRID,"landscape roots use the design width")
+    let edge = if layout.portrait { layout.height } else { layout.width }
+    let portrait = if services.AutoRotate() { services.IsPortraitWindow(services.Metrics()) } else { Portrait() }
+    Check(c,layout.ready && layout.portrait == portrait && edge >= 1919.99 && edge <= 1920.01 &&
+        layout.rootX > 0.0 && layout.rootY > 0.0 && layout.mode == services.DOCK_GRID,"both roots use the active design axis")
     _ = TestButton(g.hud.GetButton("%Settings"))
     services.Pump()
     Check(c,services.TopUI().Is("settings") && services.PageActive(),"shared settings from HUD")

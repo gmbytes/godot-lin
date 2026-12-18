@@ -127,9 +127,15 @@ fun TestOptions(t: ^testing.Test) {
 	t.Assert(DisplaySettings("portrait").Contains("viewport_height=1920"),"portrait")
 	t.Assert(DisplaySettings("landscape").Contains("viewport_width=1920"),"landscape")
 	t.Equal(Orientation(json.JsonValue.Parse("{}")),"")
+	t.Equal(Parse("new",["demo","--orientation","auto"]).orientation,"auto")
+	t.Equal(Orientation(json.JsonValue.Parse("{\"display\":{\"orientation\":\"auto\"}}")),"auto")
+	let auto = DisplaySettings("auto")
+	t.Assert(auto.Contains("viewport_width=1920") && auto.Contains("orientation=6") &&
+		auto.Contains("[input_devices]\nsensors/enable_gravity=true\nsensors/enable_accelerometer=true"),"auto uses native rotation and gravity")
+	t.Assert(!DisplaySettings("portrait").Contains("sensors/") && !DisplaySettings("landscape").Contains("sensors/"),"fixed designs do not request sensors")
 	t.Equal(Parse("migrate",["demo"]).orientation,"")
 	t.Equal(Parse("migrate",["demo","--orientation","portrait"]).orientation,"portrait")
-	for direction in ["landscape","portrait"] {
+	for direction in ["landscape","portrait","auto"] {
 		let config = DisplaySettings(direction)
 		let stretch = "window/stretch/mode=\"canvas_items\"\nwindow/stretch/aspect=\"expand\""
 		t.Assert(config.Contains(stretch),"Godot expands the canvas")
@@ -298,6 +304,6 @@ fun TestBuildPolicy(t: ^testing.Test) {
 	for line in ["#!/bin/bash","python build.py","cmd.exe /c something","powershell -file run","node tools/pack.mjs","curl x && other"] {
 		t.Assert(!JustLineAllowed(line),line)
 	}
-	for version in ["0.13.1","0.1.0-rc1","12.0.42"] { t.Assert(SdkVersion(version),version) }
+	for version in ["0.14.0","0.1.0-rc1","12.0.42"] { t.Assert(SdkVersion(version),version) }
 	for version in ["../1.2.3","1..3","1.2.3-","1.2","a.b.c","1.2.3-abc-xyz"] { t.Assert(!SdkVersion(version),version) }
 }

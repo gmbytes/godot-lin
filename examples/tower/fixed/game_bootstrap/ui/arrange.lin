@@ -14,21 +14,25 @@ fun Header(hud:godot.Node,a:services.LayoutSnapshot,font:F64,dp:F64) {
     let top = services.SlotRect(a,services.TOP)
     let left = services.SlotRect(a,services.TOP_LEFT)
     let right = services.SlotRect(a,services.TOP_RIGHT)
-    let gap = 4.0*dp
-    let compact = top.w < 36.0*font
+    let stacked = a.grid.stacked
+    let gap = if stacked { a.gap } else { 4.0*dp }
+    let compact = stacked || top.w < 32.0*font
     _ = hud.GetNode("%Stats").AsCanvasItem().SetVisible(!compact)
     _ = hud.GetLabel("%Summary").SetVisible(compact)
-    SizeText(hud.GetNode("%Summary"),services.Smaller(font,top.w/13.0))
+    SizeText(hud.GetNode("%Summary"),services.Smaller(font,top.w/(if stacked { 11.0 } else { 13.0 })))
     if !compact {
         for name in ["%WaveTitle","%Wave","%LifeTitle","%Life","%CoinsTitle","%Coins","%KillsTitle","%Kills"] {
             SizeText(hud.GetNode(name),font)
         }
         SizeText(hud.GetNode("%Title"),font*1.15)
     }
-    Gap(hud.GetNode("%Playback"),gap)
-    Gap(hud.GetNode("%System"),gap)
-    _ = hud.GetButton("%Speed").SetVisible(left.w >= 2.0*a.touch+gap)
-    _ = hud.GetButton("%History").SetVisible(right.w >= 2.0*a.touch+gap)
+    for name in ["%Playback","%System"] {
+        let container = hud.GetNode(name)
+        _ = godot.Obj(container.id).Call("set_vertical",godot.Flag(stacked))
+        Gap(container,gap)
+    }
+    _ = hud.GetButton("%Speed").SetVisible(stacked || left.w >= 2.0*a.touch+gap)
+    _ = hud.GetButton("%History").SetVisible(stacked || right.w >= 2.0*a.touch+gap)
     for name in ["%Pause","%Speed","%History","%Settings"] {
         SizeText(hud.GetNode(name),services.Smaller(font,services.Smaller(left.w,right.w)/4.2))
     }
@@ -40,15 +44,16 @@ fun Dock(hud:godot.Node,a:services.LayoutSnapshot,font:F64,dp:F64) {
     let right = services.SlotRect(a,services.BOTTOM_RIGHT)
     let gap = services.Smaller(8.0*dp,services.Larger(0.0,(mid.w-3.0*a.touch)*0.5))
     let w = services.Smaller(mid.w,3.0*304.0*dp+2.0*gap)
-    let h = services.Smaller(64.0*dp,services.Larger(a.touch,mid.h-8.0*dp))
+    let h = if a.grid.stacked { mid.h } else { services.Smaller(64.0*dp,services.Larger(a.touch,mid.h-8.0*dp)) }
     let cards = hud.GetNode("%Cards")
     Gap(cards,gap)
     _ = services.PlaceControl(cards,services.BoxAt((mid.w-w)*0.5,(mid.h-h)*0.5,w,h))
-    _ = services.PlaceControl(hud.GetNode("%More"),services.BoxAt(0.0,(left.h-h)*0.5,left.w,h))
-    _ = services.PlaceControl(hud.GetNode("%Go"),services.BoxAt(0.0,(right.h-h)*0.5,right.w,h))
-    let multiline = mid.w < 6.8*a.touch || (mid.w >= 13.0*a.touch && a.grid.preset == services.GRID_LANDSCAPE && a.fontScale <= 1.0)
+    let actionH = services.Smaller(left.h,h)
+    _ = services.PlaceControl(hud.GetNode("%More"),services.BoxAt(0.0,(left.h-actionH)*0.5,left.w,actionH))
+    _ = services.PlaceControl(hud.GetNode("%Go"),services.BoxAt(0.0,(right.h-actionH)*0.5,right.w,actionH))
+    let multiline = a.grid.stacked || mid.w < 6.8*a.touch || (mid.w >= 13.0*a.touch && a.grid.preset == services.GRID_LANDSCAPE && a.fontScale <= 1.0)
     let maxHeight = if multiline { h*0.31 } else { h*0.60 }
-    let maxWidth = (w-2.0*gap)/(if mid.w < 6.8*a.touch { 10.0 } else { 21.0 })
+    let maxWidth = (w-2.0*gap)/(if a.grid.stacked { 14.0 } else if mid.w < 6.8*a.touch { 10.0 } else { 21.0 })
     let cardFont = services.Smaller(font,services.Smaller(maxHeight,maxWidth))
     for i in 0..3 { SizeText(Card(hud,i).AsNode(),cardFont) }
     SizeText(hud.GetNode("%Go"),services.Smaller(font*1.05,right.w/(if right.w < a.touch*1.9 { 2.5 } else { 5.9 })))
@@ -58,12 +63,15 @@ fun Dock(hud:godot.Node,a:services.LayoutSnapshot,font:F64,dp:F64) {
 fun Sides(hud:godot.Node,a:services.LayoutSnapshot,font:F64,dp:F64) {
     let left = services.SlotRect(a,services.LEFT)
     let right = services.SlotRect(a,services.RIGHT)
-    let gap = services.Smaller(8.0*dp,services.Larger(0.0,(right.h-3.0*a.touch)*0.5))
+    let gap = if a.grid.stacked { a.gap } else { services.Smaller(8.0*dp,services.Larger(0.0,(right.h-3.0*a.touch)*0.5)) }
     let h = services.Smaller(64.0*dp,(right.h-2.0*gap)/3.0)
-    Gap(hud.GetNode("%Rules"),gap)
-    Gap(hud.GetNode("%Tools"),gap)
-    _ = services.PlaceControl(hud.GetNode("%Tools"),services.BoxAt(0.0,0.0,left.w,2.0*h+gap))
-    _ = services.PlaceControl(hud.GetNode("%Rules"),services.BoxAt(0.0,0.0,right.w,3.0*h+2.0*gap))
+    for name in ["%Tools","%Rules"] {
+        let container = hud.GetNode(name)
+        _ = godot.Obj(container.id).Call("set_vertical",godot.Flag(!a.grid.stacked))
+        Gap(container,gap)
+    }
+    _ = services.PlaceControl(hud.GetNode("%Tools"),services.BoxAt(0.0,0.0,left.w,if a.grid.stacked { left.h } else { 2.0*h+gap }))
+    _ = services.PlaceControl(hud.GetNode("%Rules"),services.BoxAt(0.0,0.0,right.w,if a.grid.stacked { right.h } else { 3.0*h+2.0*gap }))
     _ = hud.GetButton("%Help").SetText(if left.w >= font*4.4 { "玩法说明" } else { "帮助" })
     let detailH = services.Smaller(2.0*a.touch,right.h*0.26)
     _ = services.PlaceControl(hud.GetNode("%Detail"),services.BoxAt(right.x,right.y+right.h-detailH,right.w,detailH))

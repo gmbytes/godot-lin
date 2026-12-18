@@ -2,6 +2,7 @@
 @file:NoGC
 
 pub struct ScreenMetrics {
+    pub turn: I64 = 0
     pub width: F64 = 0.0
     pub height: F64 = 0.0
     pub canvasWidth: F64 = 0.0
@@ -20,7 +21,7 @@ pub struct ScreenMetrics {
 fun SameBounds(a: Bounds,b: Bounds) -> Bool { a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h }
 
 pub fun SameMetrics(a: ScreenMetrics,b: ScreenMetrics) -> Bool {
-    a.width == b.width && a.height == b.height && a.canvasWidth == b.canvasWidth && a.canvasHeight == b.canvasHeight && a.density == b.density &&
+    a.turn == b.turn && a.width == b.width && a.height == b.height && a.canvasWidth == b.canvasWidth && a.canvasHeight == b.canvasHeight && a.density == b.density &&
     a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom &&
     a.keyboard == b.keyboard && a.fontScale == b.fontScale && SameBounds(a.capsule,b.capsule) && SameBounds(a.hinge,b.hinge)
 }

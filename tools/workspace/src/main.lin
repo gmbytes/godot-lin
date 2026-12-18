@@ -50,9 +50,9 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			break
 		}
 		if arg == "--help" || arg == "-h" {
-			Println("just setup [--core | game] | just check [--api] [--starter [--orientation landscape|portrait]]")
-			Println("just new <game> [--orientation landscape|portrait] [--output <directory>]")
-			Println("just migrate <game> [--orientation landscape|portrait]")
+			Println("just setup [--core | game] | just check [--api] [--starter [--orientation landscape|portrait|auto]]")
+			Println("just new <game> [--orientation landscape|portrait|auto] [--output <directory>]")
+			Println("just migrate <game> [--orientation landscape|portrait|auto]")
 			Println("just build|run|test|export|preview|patch|bench|probe <game> [-p platform]")
 			Println("just --list")
 			os.Exit(0)
@@ -106,7 +106,7 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			let value = args[i]
 			i += 1
 			if arg == "--orientation" && Has(["new","migrate","check"],cmd) {
-				Require(opt.orientation == "" && Has(["landscape", "portrait"],value), "Specify --orientation landscape|portrait once")
+				Require(opt.orientation == "" && ValidOrientation(value), "Specify --orientation landscape|portrait|auto once")
 				opt.orientation = value
 				continue
 			}
@@ -150,14 +150,14 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		opt.id = arg
 	}
 	if cmd == "new" {
-		Require(opt.id != "", "just new <game> [--orientation landscape|portrait] [--output <directory>]")
+		Require(opt.id != "", "just new <game> [--orientation landscape|portrait|auto] [--output <directory>]")
 		if opt.orientation == "" { opt.orientation = "landscape" }
 	}
 	if cmd == "setup" {
 		Require(!opt.core || opt.id == "", "just setup [--core | game]")
 	}
 	if cmd == "check" {
-		Require(opt.id == "" && (opt.orientation == "" || opt.starter), "just check [--api] [--starter [-p windows|web|wechat] [--orientation landscape|portrait]]")
+		Require(opt.id == "" && (opt.orientation == "" || opt.starter), "just check [--api] [--starter [-p windows|web|wechat] [--orientation landscape|portrait|auto]]")
 	}
 	if opt.platform != "" {
 		if cmd == "check" {

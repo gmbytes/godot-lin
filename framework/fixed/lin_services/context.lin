@@ -5,6 +5,7 @@ import godot
 struct Context {
     timings: Timings = Timings{}
     metrics: ScreenMetrics = ScreenMetrics{}
+    gravity: GravityDirection = GravityDirection{}
     fontPercent: I64 = 100
     layout: LayoutSnapshot = LayoutSnapshot{}
     sceneOwner: I32 = 0

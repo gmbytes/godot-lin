@@ -14,7 +14,9 @@ fun ApplyLayout(g: ^Game) {
     let screen = services.Screen()
     if g.layout.version == screen.version { return }
     let reference = view.World(g.play.b.lane)
-    if screen.ready { _ = services.SpanMiddleRow(input.ExpandBattle(screen,reference,g.play.b.lane.plots)) }
+    if screen.ready && !services.StackPortraitRows() {
+        _ = services.SpanMiddleRow(input.ExpandBattle(screen,reference,g.play.b.lane.plots))
+    }
     var a = services.Screen()
     if a.grid.centerOnly { a.ready = false }
     g.layout = a
@@ -27,6 +29,7 @@ fun ApplyLayout(g: ^Game) {
     if !a.ready { return }
     g.world = services.FitWorld(a.field,reference)
     _ = services.PlaceWorld(g.roster.fieldNode,g.world)
+    view.CoverBackground(g.roster.fieldNode,a,g.world)
     // 容器在帧末重新排版，下一帧才读取实际控件中心供设备测试使用。
     g.traces = 1
 }

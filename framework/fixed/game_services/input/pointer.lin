@@ -65,8 +65,9 @@ pub fun ReadInput(id: I64) -> Input {
     if result.pressed {
         Current().lastPress = result
         Current().pressLayout = Current().layout.version
-        Current().pressPixelX = result.px*Current().layout.scale
-        Current().pressPixelY = result.py*Current().layout.scaleY
+        let pointInWindow = ToWindow(Current().layout,result.px,result.py)
+        Current().pressPixelX = pointInWindow.x
+        Current().pressPixelY = pointInWindow.y
     }
     result
 }

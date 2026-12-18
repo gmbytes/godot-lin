@@ -1,6 +1,6 @@
 # Godot Lin
 
-用 [Lin](https://github.com/mogud/lin) 写游戏逻辑，用 Godot 4.8 Standard 做场景、输入和渲染。通过同一套 Godot.Lin 接口连接原生 C API 或 WebAssembly 宿主，无需 .NET。
+用 [Lin](https://linlang-dev.github.io/lin/) 写游戏逻辑，用 Godot 4.8 Standard 做场景、输入和渲染。通过同一套 Godot.Lin 接口连接原生 C API 或 WebAssembly 宿主，无需 .NET。
 
 仓库只带一个可玩示例 [Tower · 苔光防线](examples/tower/)。在同一场战斗中切换「初始」「花期」「盛放」，可以观察伤害、奖励与界面的变化，同时保留当前波次、金币和场上单位。
 
@@ -29,7 +29,7 @@ just setup
 just run tower
 ```
 
-`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.13.1** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
+`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.14.0** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
 
 **构建约定**　项目脚本统一使用 Just，复杂逻辑使用编译后的 Lin。项目不引入 Python 或 Shell 构建脚本。第三方库和 Godot 源码构建可使用上游自己的工具链。详见[工程约定](AGENTS.md)和[工具目录](tools/readme.md)。
 
@@ -120,6 +120,8 @@ just run
 
 **同仓游戏**　省略 `--output` 时在 `games/my_game/` 建项，后续命令带上游戏 ID。按[命名规范](docs/naming.md)使用小写字母、数字和下划线。两种方式默认横屏 1920 × 1080，按宽度适配。指定 `--orientation portrait` 时使用竖屏 1080 × 1920，按高度适配。
 
+**自动横竖屏**　用 `just new my_game --orientation auto` 启用[框架方向适配](docs/framework.md#自动横竖屏)。横握按宽度、竖握按高度重排。Tower 通过这套接口把两侧按钮移到竖屏战场的上方和下方。新项目保留自己的场景、按钮和玩法。可先用 `just check --starter --orientation auto -p wechat` 在隔离目录验证模板。
+
 ```text
 just new my_game
 just validate my_game
@@ -196,9 +198,9 @@ just check --starter -p web  # 隔离验证起步模板，另支持 windows、we
 | 平台 | 验证范围 | 规则更新 |
 |---|---|---|
 | Windows x86_64、Linux x86_64 | Windows 已验证，Linux 使用 WSL | 累计 Lin 字节码补丁 |
-| Android x86_64、ARM64 | 雷电两种 ABI 通过，ARM64 手机通过触控、双音、后台恢复和冷启动读档 | 开发包支持字节码补丁 |
+| Android x86_64、ARM64 | 雷电两种 ABI 通过，[ARM64 手机](docs/validation.md#lin-0140-真机验收)通过触控、双音、后台恢复和冷启动读档 | 开发包支持字节码补丁 |
 | Web、Web 2D | 两种引擎均通过 Chrome WebGL 2 测试 | 包内预置规则 |
-| 微信小游戏 | 开发者工具、Chrome 回放和微信普通预览真机均通过 | 包内预置规则 |
+| 微信小游戏 | 开发者工具、Chrome 回放和[微信普通预览真机](docs/wechat.md#lin-0140-验收)均通过 | 包内预置规则 |
 | iOS、macOS ARM64 | 已交叉链接，未完成 Xcode 导出和设备验证 | 包内预置规则 |
 
 原生开发包可以在运行中应用签名的 `game.lbc`。Web、微信和 Apple 目标只接收资源更新，新增规则需重新导出固定包。平台工具、实测范围和限制见[验证手册](docs/validation.md)。

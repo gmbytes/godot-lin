@@ -2,6 +2,35 @@
 @file:NoGC
 import services
 
+// Reverse the final canvas transform for all nine slots and check the original
+// host insets and capsule. A portrait host must also accept both landscape holds.
+fun AutoPoses(window:services.ScreenMetrics) -> I64 {
+    var m = window
+    let ratio = services.Smaller(m.width/1920.0,m.height/1080.0)
+    m.canvasWidth = m.width/ratio
+    m.canvasHeight = m.height/ratio
+    let usable = services.BoxAt(m.left,m.top,m.width-m.left-m.right,m.height-m.top-m.bottom)
+    let turns:Array[I64,3] = [0,1,-1]
+    for turn in turns {
+        m.turn = turn
+        let portrait = services.IsPortraitWindow(m)
+        let a = services.PortraitRows(services.WindowLayout(m,portrait,1))
+        if !a.ready || a.rotated || a.grid.centerOnly || a.turn != turn { return -1 }
+        if Abs((if portrait { a.height } else { a.width })-1920.0) > 0.001 { return -2 }
+        if a.rootX*a.width > m.canvasWidth+0.001 || a.rootY*a.height > m.canvasHeight+0.001 { return -3 }
+        for i in 0..9 {
+            let r = services.SlotRect(a,i)
+            let p = services.ToWindow(a,r.x,r.y)
+            let q = services.ToWindow(a,r.x+r.w,r.y+r.h)
+            let bounds = services.BoxAt(services.Smaller(p.x,q.x),services.Smaller(p.y,q.y),Abs(p.x-q.x),Abs(p.y-q.y))
+            if Abs(p.width-m.width) > 0.001 || Abs(p.height-m.height) > 0.001 { return -4 }
+            if !Contains(usable,bounds) || Overlap(bounds,m.capsule) { return -10-i }
+            if bounds.w+1.001 < m.density*44.0 || bounds.h+1.001 < m.density*44.0 { return -20-i }
+        }
+    }
+    3
+}
+
 fun CheckMount(m:services.ScreenMetrics,portrait:Bool) -> I64 {
     let a = services.ComputeMountLayout(m,portrait,1)
     if Abs((if portrait { a.height } else { a.width })-1920.0) > 0.00001 { return -101 }
@@ -21,6 +50,18 @@ fun CheckMount(m:services.ScreenMetrics,portrait:Bool) -> I64 {
     if fit.scale <= 0.0 || Abs(fit.LocalX(fit.X(200.0))-200.0) > 0.001 { return -125 }
     let hit = GameLayout(a,portrait)
     if hit < 0 { return hit-130 }
+    let stack = services.PortraitRows(a)
+    if stack.grid.stacked {
+        if !portrait || !Contains(area,stack.field) || stack.field.w <= services.SlotRect(stack,services.TOP).w ||
+            GameLayout(stack,true) < 0 { return -201 }
+        for i in 0..9 {
+            let r = services.SlotRect(stack,i)
+            if !Contains(area,r) || r.w+2.0*edge < stack.touch || r.h+2.0*edge < stack.touch { return -202-i }
+            if i < 3 && !Contains(stack.header.Inset(-edge),r) { return -212-i }
+            if i >= 6 && !Contains(stack.dock.Inset(-edge),r) { return -222-i }
+            for j in 0..i { if Overlap(r,services.SlotRect(stack,j)) { return -232-i } }
+        }
+    }
     hit+1
 }
 
@@ -76,7 +117,92 @@ pub fun MountEdges() -> I64 {
     moved.x += a.width
     if anchor.Project(a,moved,anchor,0.0,70.0).visible { return -11 }
     if !SliceExample() { return -12 }
+    if !GravityEdges() { return -13 }
+    if !RotatedWindow() { return -14 }
+    if !NativeRotations() { return -15 }
+    let phone = services.ScreenMetrics{width:1080.0;height:2400.0;density:3.0;top:132.0;bottom:60.0}
+    let stacked = services.PortraitRows(services.WindowLayout(phone,true,1))
+    if !stacked.grid.stacked || stacked.field.y < services.SlotRect(stacked,services.LEFT).y ||
+        stacked.field.y+stacked.field.h >= services.SlotRect(stacked,services.RIGHT).y { return -16 }
     1
+}
+
+fun NativeRotations() -> Bool {
+    var g = services.NativeGravity(services.InitialGravity(),true,100.0,0.0,-9.8)
+    if g.turn != 0 { return false }
+    g = services.NativeGravity(g,false,250.0,9.5,0.2)
+    g = services.NativeGravity(g,false,570.0,9.5,0.1)
+    var m = services.ScreenMetrics{turn:g.turn;width:2400.0;height:1080.0;canvasWidth:2400.0;canvasHeight:1080.0;density:3.0}
+    let a = services.WindowLayout(m,services.IsPortraitWindow(m),1)
+    if g.turn != -1 || !a.portrait || !a.ready || a.height != 1920.0 || a.height*a.rootY > 1080.001 { return false }
+    // OS rotated after our fallback. The real window now owns the turn.
+    g = services.NativeGravity(g,true,590.0,9.5,0.1)
+    g = services.NativeGravity(g,false,920.0,0.2,-9.8)
+    m = services.ScreenMetrics{turn:g.turn;width:1080.0;height:2400.0;canvasWidth:1920.0;canvasHeight:4266.0;density:3.0}
+    if g.turn != 0 || !services.IsPortraitWindow(m) { return false }
+    g = services.NativeGravity(g,false,1110.0,-9.7,0.2)
+    g = services.NativeGravity(g,false,1410.0,-9.7,0.2)
+    m.turn = g.turn
+    g.turn == 1 && !services.IsPortraitWindow(m)
+}
+
+fun GravityEdges() -> Bool {
+    var g = services.InitialGravity()
+    if g.turn != 0 || services.ObserveGravity(g,0.0,0.0,0.0).turn != 0 { return false }
+    g = services.ObserveGravity(g,1.0,-0.94,0.02)
+    g = services.ObserveGravity(g,250.0,-0.94,0.02)
+    if g.turn != 1 { return false }
+    g = services.ObserveGravity(g,290.0,0.0,-1.0)
+    g = services.ObserveGravity(g,360.0,0.0,-1.0)
+    g = services.ObserveGravity(g,410.0,0.6,-0.7)
+    g = services.ObserveGravity(g,510.0,0.0,-0.98)
+    g = services.ObserveGravity(g,510.0,1.0,0.0)
+    if g.turn != 1 { return false }
+    g = services.ObserveGravity(g,760.0,0.02,-0.83)
+    if g.turn != 0 { return false }
+    g = services.ObserveGravity(g,850.0,0.96,0.0)
+    g = services.ObserveGravity(g,1110.0,1.45,0.0)
+    g = services.ObserveGravity(g,1200.0,0.97,0.0)
+    g = services.ObserveGravity(g,1950.0,0.97,0.0)
+    if g.turn != 0 { return false }
+    g = services.ObserveGravity(g,2250.0,1.0,0.0)
+    g = services.ObserveGravity(g,2550.0,0.0,0.0)
+    g = services.ObserveGravity(g,2850.0,0.0,1.0)
+    g = services.ObserveGravity(g,3110.0,-0.9,0.05)
+    g = services.ObserveGravity(g,0.0,0.0,0.0)
+    g = services.ObserveGravity(g,3400.0,-0.92,0.0)
+    if g.turn != -1 { return false }
+    services.ObserveGravity(g,3680.0,-0.91,0.0).turn == 1
+}
+
+fun RotatedWindow() -> Bool {
+    var m = services.ScreenMetrics{width:1080.0;height:2400.0;canvasWidth:1920.0;canvasHeight:4266.0
+        density:3.0;top:105.0;bottom:54.0;left:6.0;right:9.0;capsule:services.BoxAt(780.0,120.0,264.0,90.0)}
+    if !services.SameMetrics(m,services.OrientedMetrics(m)) { return false }
+    m.turn = 1
+    let left = services.OrientedMetrics(m)
+    let cap = left.capsule
+    if left.width != 2400.0 || left.height != 1080.0 || left.canvasWidth != 4266.0 || left.canvasHeight != 1920.0 ||
+        left.left != 105.0 || left.top != 9.0 || left.right != 54.0 || left.bottom != 6.0 ||
+        cap.x != 120.0 || cap.y != 36.0 || cap.w != 90.0 || cap.h != 264.0 || CheckMount(left,false) < 0 { return false }
+    var a = services.WindowLayout(m,false,1)
+    if a.turn != 1 || a.width*a.rootX > m.canvasWidth+0.001 ||
+        Abs(a.height*a.rootY*services.CanvasZoom(m)-m.canvasWidth) > 0.001 ||
+        Abs(a.width*a.rootX*services.CanvasZoom(m)-m.canvasHeight) > 0.001 { return false }
+    let p = services.ToWindow(a,80.0,32.0)
+    if p.width != 1080.0 || p.height != 2400.0 || p.x != 1040.0 || p.y != 100.0 { return false }
+    m.turn = -1
+    let right = services.OrientedMetrics(m)
+    if right.left != 54.0 || right.top != 6.0 || right.right != 105.0 || right.bottom != 9.0 ||
+        right.capsule.x != 2190.0 || right.capsule.y != 780.0 || CheckMount(right,false) < 0 { return false }
+    a = services.WindowLayout(m,false,2)
+    let q = services.ToWindow(a,80.0,32.0)
+    if q.x != 40.0 || q.y != 2300.0 { return false }
+    m.keyboard = 800.0
+    m.hinge = services.BoxAt(0.0,1190.0,1080.0,20.0)
+    let adjusted = services.OrientedMetrics(m)
+    adjusted.left == 800.0 && adjusted.keyboard == 0.0 && adjusted.hinge.x == 1190.0 &&
+        adjusted.hinge.y == 0.0 && adjusted.hinge.w == 20.0 && adjusted.hinge.h == 1080.0
 }
 
 // Source pixels, target-space padding and the atlas gutter have separate units.

@@ -47,7 +47,8 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
         for v in ReadView(g,0) { t.state.Push(v) }
     }
     if t.step == 3 || t.step == 4 {
-        Probe(t,code == (if t.step == 3 { 1 } else { services.BAD_PAYLOAD }),"data or corrupt payload")
+        let expected = if t.step == 3 { 1 as I32 } else { services.BAD_PAYLOAD }
+        Probe(t,code == expected,"data or corrupt payload")
         Probe(t,version == 2 && CurrentPatch() == 2 && SameSnapshot(g,t),"unchanged game state")
         Probe(t,services.ProfileData(2).Get("resource_probe").Number() == 23.0,"data update retained")
     }

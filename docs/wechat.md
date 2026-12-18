@@ -63,13 +63,28 @@ just wechat-targets tower --simulate
 | 操作 | 通过条件 |
 |---|---|
 | 手机扫码打开 | 看到战场、金币和「开始第 1 波」。在可见控制台中可核对 `LIN_GAME_READY game=tower`、`LIN_GAME_DRAWN game=tower`。 |
+| 自动模式竖握启动，开波后向左右各横握两秒，回到竖屏 | 竖屏文字正向，卡片在下方。横屏出现两侧操作区。每次切换后按钮热区正确，同一局继续。 |
 | 点「开始第 1 波」 | 第一波运行，触控数增加，音频和写入出现勾，实际听见短促的双音。音频勾只表示播放请求已交给音频通道。 |
 | 切后台数秒再回来 | 「恢复」增加一次，同局战斗继续，仍能操作。日志中的两条 `DEVICE_LIFECYCLE` 在切换边界应有相同的 tick 和金币。 |
 | 完全退出后重新启动同一版本 | 「读档」比刚才冷启动时增加 1。热返回只会增加「恢复」。QA 存档与通关记录分开。 |
 
 在开发者工具切回模拟器后，若首次点击只让画布获得焦点，再点按钮。需要恢复普通版本时使用 `just preview tower -p wechat`。
 
-### Lin 0.13.1 模拟验收
+### 方向和微信胶囊
+
+Tower 选用[自动横竖屏](framework.md#自动横竖屏)。导出器在 `game.json` 写入 `deviceOrientation: "portrait"`，游戏用[加速度计](https://developers.weixin.qq.com/minigame/dev/api/device/accelerometer/wx.startAccelerometer.html)判断拿法并旋转画布。机顶向左时胶囊在左，机顶向右时在右。微信自己的弹窗和键盘遵循竖屏容器。只要固定横屏时，建项选择 `--orientation landscape`。
+
+验收游戏按钮时先收起胶囊。点击后展开的服务提供方提示由微信绘制。游戏会[读取胶囊位置](https://developers.weixin.qq.com/minigame/dev/api/ui/menu/wx.getMenuButtonBoundingClientRect.html)避让，无法单独移动它。无传感器读数的开发者工具会显示正向竖排。更新验收包后重新编译并生成普通预览码，退出手机上一次预览后再扫新码。
+
+### Lin 0.14.0 验收
+
+2026-12-19，使用 `just device tower -p wechat` 生成验收包。自动版的 `lin.wasm` SHA-256 前 12 位为 `13c0feffe0e4`。开发者工具竖屏启动后，通过新的普通预览码在手机上确认正向竖排、左右横握切换和游戏操作。
+
+同日较早的固定横屏版 `ad18b53f2a69` 在微信开发者工具 2.02.2612010 显示横屏战场并生成普通预览码。**手机扫码实测**确认可以开始第一波、听到双音、切后台后继续游戏，完全重启后 QA 读档计数增加 1。
+
+在**本机 Chrome 模拟环境**中，`just wechat-targets tower --simulate` 覆盖 4 次启动、2 轮触控、PCM 音频数据、前后台切换和坏档恢复。`just test tower -p wechat` 通过 144 项检查、18 个 WASM 场景、WebGL 首帧、10 项触控和尺寸变化。横竖屏起步项目各通过 36 项。`just updates tower -p wechat` 验证 HTTP 重试、篡改拒绝、签名资源安装和离线恢复。
+
+### Lin 0.13.1 模拟历史记录
 
 在 Chrome 中运行 `just test tower -p wechat`，Tower 通过 130 项检查、18 个 WASM 场景、WebGL 首帧、10 项触控、尺寸变化及暂停恢复。触控回放从实际控件获取坐标，包含拖动卡片至空地、升级、切换规则和设置页。窗口变化覆盖 DPR 2、安全区和菜单胶囊。独立工程的 `just test-sdk tower --wechat` 另测四次启动与备份恢复。开发者工具和手机需要分别验收。
 

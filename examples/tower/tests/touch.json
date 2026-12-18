@@ -20,6 +20,7 @@
     "paused=1"
   ],
   "wechat_resize": {"width": 800, "height": 360, "dpr": 2},
+  "wechat_hold_before": {"settings_toggle":0, "upgrade":-1, "go":1, "pause":0},
   "wechat_pause": {
     "after": "battle",
     "pattern": "DEVICE_LIFECYCLE hidden=(true|false) resumes=(\\d+) tick=(\\d+) coins=(\\d+)"

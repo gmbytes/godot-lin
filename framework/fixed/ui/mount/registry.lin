@@ -105,12 +105,24 @@ pub fun UISlot(slot:I64) -> godot.Node { MountTarget(UI_MAIN,slot) }
 pub fun SpanMiddleRow(expand:Bool) -> Bool {
     let ctx = Current()
     let a = ctx.layout
-    if !HasUIMount() || !a.ready || !UISlot(CENTER).IsValid() { return false }
+    if !HasUIMount() || !a.ready || a.grid.stacked || !UISlot(CENTER).IsValid() { return false }
     let span = expand || a.grid.collapsed || a.grid.centerOnly
     let area = if span { SlotRow(a,CENTER) } else { SlotRect(a,CENTER) }
     if !UISlot(LEFT).AsCanvasItem().SetVisible(!span) || !UISlot(RIGHT).AsCanvasItem().SetVisible(!span) ||
         !PlaceControl(UISlot(CENTER),BoxAt(area.x-a.safe.x,area.y-a.safe.y,area.w,area.h)) { return false }
     ctx.layout.field = area
+    true
+}
+
+// Call once per new screen version, before arranging page-specific content.
+// A compact window keeps the original slots and can still use SpanMiddleRow.
+pub fun StackPortraitRows() -> Bool {
+    let ctx = Current()
+    if !HasUIMount() || !ctx.layout.portrait { return false }
+    if ctx.layout.grid.stacked { return true }
+    let next = PortraitRows(ctx.layout)
+    if !next.grid.stacked || !CommitUIRoots(next) { return false }
+    ctx.layout = next
     true
 }
 

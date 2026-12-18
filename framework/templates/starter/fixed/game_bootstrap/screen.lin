@@ -48,9 +48,9 @@ fun ApplyLayout(g: ^Game) {
     if !a.ready { return }
     g.world = services.FitWorld(a.field,services.WorldBounds(field))
     _ = services.PlaceWorld(field,g.world)
-    let x = g.world.X(30.0)*a.scale
-    let y = g.world.Y(200.0)*a.scaleY
-    Trace("UI_TARGET field "+I64ToString(x as I64)+" "+I64ToString(y as I64)+" "+I64ToString((a.width*a.scale+0.5) as I64)+" "+I64ToString((a.height*a.scaleY+0.5) as I64))
+    let p = services.ToWindow(a,g.world.X(30.0),g.world.Y(200.0))
+    Trace("UI_LAYOUT version="+I64ToString(a.version)+" turn="+I64ToString(a.turn)+" portrait="+a.portrait.ToString())
+    Trace("UI_TARGET field "+I64ToString(p.x as I64)+" "+I64ToString(p.y as I64)+" "+I64ToString((p.width+0.5) as I64)+" "+I64ToString((p.height+0.5) as I64))
 }
 
 fun Refresh(g: ^Game) {

@@ -20,7 +20,7 @@ try {
     const source=(file,name)=>put(name,read(file))
     put('services/lin.toml','[package]\nname="services"\nversion="0.1.0"\nentry="."\nbare=true\n')
     put('lin.toml','[package]\nname="layout_checks"\nversion="0.1.0"\nentry="src"\n[dependencies]\nservices={path="./services"}\n')
-    for (const file of ['layout','transform','safe_area','tracks','viewport','nine_slice']) source('framework/fixed/ui/layout/'+file+'.lin','services/'+file+'.lin')
+    for (const file of ['layout','transform','safe_area','orientation','tracks','viewport','nine_slice']) source('framework/fixed/ui/layout/'+file+'.lin','services/'+file+'.lin')
     source('framework/fixed/ui/projection/anchor.lin','services/anchor.lin')
     let points=0, expected=0, mountedAssisted=0
     if (id) {
@@ -50,24 +50,27 @@ try {
     if (!id) console.log('PASS --bare x86_64-windows link and wasm32-none (no imports)')
     const transitions=15
     assert.equal(Number(instance.exports.transitions()),transitions,'WASM layout transitions')
-    put('src/main.lin','import std.strings\npub fun Main() -> I64 {\n    Println(I64ToString(Transitions()))\n    Println(I64ToString(MountEdges()))\n    for i in 0..'+samples+' {\n        for q in 0..5 { Println(I64ToString(Sample(i as I32,q as I32))) }\n    }\n    0\n}\n')
+    const queries=6
+    put('src/main.lin','import std.strings\npub fun Main() -> I64 {\n    Println(I64ToString(Transitions()))\n    Println(I64ToString(MountEdges()))\n    for i in 0..'+samples+' {\n        for q in 0..'+queries+' { Println(I64ToString(Sample(i as I32,q as I32))) }\n    }\n    0\n}\n')
     run(lin,['build','--no-cache','-o','probe.exe'],{cwd:out})
     const native=run(out+'/probe.exe',[]).trim().split(/\s+/).map(Number)
     assert.equal(native.shift(),transitions,'Native layout transitions')
     assert.equal(native.shift(),1,'native mount edge cases')
     assert.equal(Number(instance.exports.mount_edges()),1,'WASM mount edge cases')
-    assert.equal(native.length,samples*5)
-    const mounted={accepted:0,rotated:0,assisted:0}
+    assert.equal(native.length,samples*queries)
+    const mounted={accepted:0,rotated:0,assisted:0,autoPoses:0}
     const report={game:id||null,bare:!id,samples,transitions,landscape:0,portrait:0,rotated:0,points:0,gamePoints:0,assisted:0,mode:{1:0,2:0,3:0}}
     if(process.argv[3]) report.fixture_sha256=digest(out+'/src/_fixture.lin')
     const failures=new Map()
     for(let k=0;k<samples;k++) {
         const [w,h]=sizes[Math.floor(k/24)]
         const portrait=!!(k%2),scale=portrait?Math.min(w/1080,h/1920):Math.min(w/1920,h/1080)
-        const result=native.slice(k*5,k*5+5)
+        const result=native.slice(k*queries,(k+1)*queries)
         const wasm=result.map((_,q)=>Number(instance.exports.sample(k,q)))
         assert.deepEqual(wasm,result,'native vs wasm at '+k)
-        const [status,width,height,ratio,grid]=result
+        const [status,width,height,ratio,grid,poses]=result
+        assert.equal(poses,portrait?0:3,'auto poses '+JSON.stringify({k,w,h,poses}))
+        mounted.autoPoses+=poses
         assert(grid>=0,'mount case '+JSON.stringify({k,w,h,portrait,grid}))
         assert.equal(grid===0,portrait?w>h:h>w,'grid orientation '+k)
         if(grid>0) { mounted.accepted++;mounted.assisted+=grid-1 } else mounted.rotated++
@@ -92,6 +95,7 @@ try {
     assert.deepEqual([report.landscape,report.portrait,report.rotated,report.points],[192,192,360,3072])
     assert.equal(report.assisted,expected)
     assert.deepEqual([mounted.accepted,mounted.rotated],[384,360])
+    assert.equal(mounted.autoPoses,1116)
     if(mountedAssisted!==null) assert.equal(mounted.assisted,mountedAssisted,'mounted map assistance cases')
     report.mount=mounted
     assert.deepEqual(resolveTap({target:'go'},'UI_TARGET go 10 20 90 60\nUI_TARGET go 13 60 100 70',200,140),[26,120])

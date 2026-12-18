@@ -8,7 +8,7 @@
 
 ## 建项先选方向，横屏优先
 
-**默认横屏 1920 × 1080 按宽度适配，可选竖屏 1080 × 1920 按高度适配。** Godot 负责画布扩展，框架统一变换 `SceneRoot` 和 `UIRoot`。Tower 与横竖屏起步模板共用[同一套挂载层与九槽](ui_map_mount.md)。每个游戏在建项时确定方向，首版不要求同一款游戏运行中切换两套界面。
+**默认横屏 1920 × 1080 按宽度适配，可选竖屏 1080 × 1920 按高度适配。** Godot 负责画布扩展，框架统一变换 `SceneRoot` 和 `UIRoot`。Tower 与起步模板共用[同一套挂载层与九槽](ui_map_mount.md)。选择[自动模式](../framework.md#自动横竖屏)可在游戏运行中按拿法切换排版。
 
 以下命令均使用同一份 v0 模板。`<id>` 代表开发者指定的正式游戏 ID。
 
@@ -17,8 +17,9 @@
 | `just new <id>` | 横屏 1920 × 1080 | 设计宽度 1920，高度随窗口比例变化 |
 | `just new <id> --orientation landscape` | 横屏 1920 × 1080 | 与省略参数完全一致 |
 | `just new <id> --orientation portrait` | 竖屏 1080 × 1920 | 设计高度 1920，宽度随窗口比例变化 |
+| `just new <id> --orientation auto` | 以横屏为主，支持正向竖屏和两个横向 | 横屏按宽度 1920，竖屏按高度 1920 |
 
-1. [参数解析](../../tools/workspace/src/main.lin)支持 `new` 和只读的 `migrate` 使用 `--orientation`。VS Code 建项入口给出相同两项，横屏预选。缺值、未知值、重复或冲突的方向在落盘前报错，命令行默认不交互。
+1. [参数解析](../../tools/workspace/src/main.lin)支持 `new` 和只读的 `migrate` 使用 `--orientation`。VS Code 建项入口给出相同三项，横屏预选。缺值、未知值、重复或冲突的方向在落盘前报错，命令行默认不交互。
 2. [创建项目](../../tools/workspace/src/project.lin)时写入 `game.json` 的 `display.orientation`。由一处映射推导设计尺寸、适配轴、桌面预览比例、移动端方向和微信导出方向。`just check` 比对生成的项目和导出配置，遇到冲突列出文件和差异。主题、文案和玩法无须自己分辨设备型号。
 3. 已有游戏缺少该字段时保留旧视口和布局，迁移先预览差异。Tower 主动迁到新横屏基准，保留战场世界坐标、存档和回放。起步小游戏用相同的一套点击得分逻辑，按[布局快照](adaptive_ui.md)摆放目标和操作区。
 4. `just test-layout` 对生产布局代码执行双端几何回归，`just test-layout tower` 增加建造位和 HUD 专项。`just check --starter --orientation portrait` 从模板直接生成隔离的竖屏首包，不在 `games/` 新建示例。
@@ -159,7 +160,7 @@ tests/runtime/                    同一组通用功能测试，接受任意游�
 
 ## Tower 改造和验收
 
-Tower 保持横屏。先冻结八波基准（`smoke.lin`）和已有存档样本。按[目录迁移表](framework_directories.md)逐项接入共享设置、布局、事件、存档与资源。每一步验收后移除对应旧实现，避免两套页面栈、两份点击坐标或两套服务长期并存。
+Tower 保留横屏基准，使用 `auto` 验证转屏时的布局、输入和战斗连续性。先冻结八波基准（`smoke.lin`）和已有存档样本。按[目录迁移表](framework_directories.md)逐项接入共享设置、布局、事件、存档与资源。每一步验收后移除对应旧实现，避免两套页面栈、两份点击坐标或两套服务长期并存。
 
 | 真实场景 | Tower 中的改造 | 新项目中的同类检查 |
 |---|---|---|

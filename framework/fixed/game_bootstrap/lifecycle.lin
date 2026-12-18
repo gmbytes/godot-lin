@@ -62,6 +62,7 @@ fun SurfacePause(hidden: Bool) {
 pub fun Suspend(paused: Bool) -> Bool {
     if Current().paused == paused { return false }
     CancelPointer()
+    if AutoRotate() && paused { Current().gravity = ObserveGravity(Current().gravity,0.0,0.0,0.0) }
     Current().paused = paused
     SurfacePause(paused)
     PauseAudio(paused)

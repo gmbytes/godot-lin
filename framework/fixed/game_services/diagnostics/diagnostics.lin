@@ -55,6 +55,7 @@ fun ScreenReport() -> godot.V {
     _ = Set(data,"version",godot.Int(a.version))
     _ = Set(data,"ready",godot.Flag(a.ready))
     _ = Set(data,"portrait",godot.Flag(a.portrait))
+    _ = Set(data,"canvas_turn",godot.Int(a.turn))
     _ = Set(data,"mode",godot.Int(a.mode))
     _ = Set(data,"font_scale",godot.Real(a.fontScale))
     _ = Set(data,"scale",godot.Real(a.scale))

@@ -11,11 +11,25 @@ const chrome = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application
 const folder = (id,platform) => gameOutput(id)+'/'+platform.replace('-','_')+'_wasm32'
 const types = {'.html':'text/html; charset=UTF-8','.js':'text/javascript','.wasm':'application/wasm','.json':'application/json'}
 
-async function serve(dir, port, message, transform) {
+async function serve(dir, port, message, transform, snapshot) {
     assert(exists(dir+'/index.html') && exists(dir+'/godot.wasm') && exists(dir+'/lin.wasm') &&
         (exists(dir+'/game.pck') || exists(dir+'/godot.zip')), 'Missing Web output: '+dir)
     const server = http.createServer(async (req,res)=>{
         try {
+            if (snapshot && req.method === 'POST' && /^\/__snapshot\/(left|right|portrait)$/.test(req.url)) {
+                const chunks=[]
+                let length=0
+                for await (const chunk of req) {
+                    length+=chunk.length
+                    if (length>8388608) throw Error('Test frame too large')
+                    chunks.push(chunk)
+                }
+                const png=Buffer.concat(chunks)
+                assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a')
+                snapshot(req.url.split('/').at(-1),png)
+                res.writeHead(204).end()
+                return
+            }
             if (req.method === 'POST' && req.url === '/__test' && message) {
                 let body = ''
                 for await (const chunk of req) {
@@ -39,13 +53,13 @@ async function serve(dir, port, message, transform) {
     return {server,url:'http://127.0.0.1:'+server.address().port+'/'}
 }
 
-export async function captureChrome(base,dir,{transform,query='',finished,timeoutMs=55000}) {
+export async function captureChrome(base,dir,{transform,query='',finished,timeoutMs=55000,snapshot}) {
     const messages = []
     const {promise,resolve} = Promise.withResolvers()
     const {server,url} = await serve(dir,0,msg=>{
         messages.push(msg)
         if (finished.test(msg) || /WEB_FAILURE|ERROR:|verification failed|init failed/.test(msg)) resolve()
-    },transform)
+    },transform,snapshot)
     const temp = temporary(base,'chrome_')
     const canvas=read(dir+'/index.html').match(/<canvas\b[^>]*\bwidth="(\d+)"\s+height="(\d+)"/)
     const portrait=canvas && Number(canvas[2])>Number(canvas[1])

@@ -16,8 +16,9 @@ fun RunSmoke(g: ^Game) {
     let t = box Probes{}
     let a = [2,1,42,0,3,9999]
     let layout = g.layout
-    let edge = if Portrait() { layout.height } else { layout.width }
-    Expect(t,layout.ready && layout.portrait == Portrait() && edge >= 1919.99 && edge <= 1920.01 &&
+    let edge = if layout.portrait { layout.height } else { layout.width }
+    let portrait = if services.AutoRotate() { services.IsPortraitWindow(services.Metrics()) } else { Portrait() }
+    Expect(t,layout.ready && layout.portrait == portrait && edge >= 1919.99 && edge <= 1920.01 &&
         layout.mode == services.DOCK_GRID,"orientation locks the long design axis")
     let scene = services.SceneRoot()
     Expect(t,g.hud.id == services.UILayer(services.UI_MAIN).id &&

@@ -29,8 +29,8 @@ fun RegisterPage(name: String,path: String) -> Bool {
     let root = godot.Node{id:panel.Id()}
     if !root.IsValid() { return false }
     if HasUIMount() { _ = panel.Call("set_z_index",godot.Int(0)) }
-    if !root.GetButton("Card/Primary").Pressed().Connect(godot.Callable.New(Host(),PAGE_PRIMARY)) ||
-        !root.GetButton("Card/Back").Pressed().Connect(godot.Callable.New(Host(),PAGE_BACK)) ||
+    if !root.GetButton("Card/Primary").Pressed().Connect(godot.Callable.New(Host(),PAGE_PRIMARY as I32)) ||
+        !root.GetButton("Card/Back").Pressed().Connect(godot.Callable.New(Host(),PAGE_BACK as I32)) ||
         !DialogLayer().AddChild(root) { _ = root.FreeDetached(); return false }
     if !RegisterUI(name,root) || !Set(Store("shared_pages"),name,godot.Flag(true)) {
         _ = root.QueueFree()

@@ -5,7 +5,8 @@ import src.ui
 import src.gameplay.field
 
 fun TracePoint(a: services.LayoutSnapshot,name: String,x: F64,y: F64) {
-    Trace("UI_TARGET "+name+" "+N((x*a.scale+0.5) as I64)+" "+N((y*a.scaleY+0.5) as I64)+" "+N((a.width*a.scale+0.5) as I64)+" "+N((a.height*a.scaleY+0.5) as I64))
+    let p = services.ToWindow(a,x,y)
+    Trace("UI_TARGET "+name+" "+N((p.x+0.5) as I64)+" "+N((p.y+0.5) as I64)+" "+N((p.width+0.5) as I64)+" "+N((p.height+0.5) as I64))
 }
 
 fun TraceButton(a: services.LayoutSnapshot,name: String,button: godot.Button) {
@@ -22,7 +23,7 @@ fun TraceSettings(g: ^Game) {
 
 fun TraceTargets(g: ^Game) {
     let a = g.layout
-    Trace("UI_LAYOUT version="+N(a.version)+" width="+N(a.width as I64)+" height="+N(a.height as I64)+" mode="+N(a.mode))
+    Trace("UI_LAYOUT version="+N(a.version)+" width="+N(a.width as I64)+" height="+N(a.height as I64)+" mode="+N(a.mode)+" turn="+N(a.turn)+" portrait="+a.portrait.ToString())
     TraceButton(a,"card",ui.Card(g.hud,0))
     TraceButton(a,"upgrade",ui.Card(g.hud,0))
     TraceButton(a,"sell",ui.Card(g.hud,1))

@@ -36,11 +36,12 @@ export function prepare(wx) {
         destroy() { calls.push('destroy') }
     }
 
-    return async ({device,tap,pauseAndResume,report,messages,waitFor,flush}) => {
+    return async ({device,tap,pauseAndResume,report,messages,waitFor,hold,flush}) => {
         const expected=[0,1,2,1][pass]
         check(messages.includes('DEVICE_RESTORE round='+expected),'Bad save on boot '+pass)
         report('WX_QA_RESTORE boot='+pass+' round='+expected)
         if (pass<2) {
+            if (hold && pass===1) await hold(0)
             await tap(device.tap)
             await waitFor(device.expect)
             const touch=messages.find(s=>s.startsWith('DEVICE_TOUCH '))
@@ -52,6 +53,7 @@ export function prepare(wx) {
                 events[1]===events[0].replace('hidden=true resumes=0','hidden=false resumes=1'),'Background changed game state')
             current.finish()
             check(calls.join(',')==='play,pause,play,destroy' && !waves.size,'Audio resume or cleanup failed')
+            if (hold) await hold(pass===1 ? 1 : -1)
             await tap(device.resume_tap)
             await waitFor(device.after)
             report('WX_QA_TOUCH_AUDIO_SAVE_RESUME boot='+pass)

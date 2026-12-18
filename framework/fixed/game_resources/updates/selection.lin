@@ -5,22 +5,22 @@
 import godot
 
 pub const UPDATE_API = 2
-pub const BAD_SELECTION = -1
-pub const EXPIRED = -2
-pub const UNSUPPORTED = -3
-pub const OUTSIDE_ROLLOUT = -4
-pub const STALE_UPDATE = -5
-pub const BAD_CATALOG = -6
-pub const BAD_SIGNATURE = -7
-pub const BAD_PAYLOAD = -8
-pub const UPDATE_IO = -9
-pub const CANCELLED = -10
-pub const NO_RECEIPT = -11
-pub const BAD_URL = -12
-pub const UPDATE_BUSY = -13
-pub const BAD_ACTIVATION = -14
-pub const QUARANTINED = -15
-pub const OVER_BUDGET = -16
+pub const BAD_SELECTION: I32 = -1
+pub const EXPIRED: I32 = -2
+pub const UNSUPPORTED: I32 = -3
+pub const OUTSIDE_ROLLOUT: I32 = -4
+pub const STALE_UPDATE: I32 = -5
+pub const BAD_CATALOG: I32 = -6
+pub const BAD_SIGNATURE: I32 = -7
+pub const BAD_PAYLOAD: I32 = -8
+pub const UPDATE_IO: I32 = -9
+pub const CANCELLED: I32 = -10
+pub const NO_RECEIPT: I32 = -11
+pub const BAD_URL: I32 = -12
+pub const UPDATE_BUSY: I32 = -13
+pub const BAD_ACTIVATION: I32 = -14
+pub const QUARANTINED: I32 = -15
+pub const OVER_BUDGET: I32 = -16
 
 pub fun WallTime() -> I64 {
     let mark = godot.Mark()

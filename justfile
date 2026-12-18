@@ -109,7 +109,7 @@ list: _tools
 paths *$LIN_ARGS: _tools
     {{tool}} paths
 
-# 从模板新建游戏，--output <目录> 直接创建带 SDK 版本锁的独立工程
+# 从模板新建游戏，--orientation auto 自动横竖屏，--output <目录> 创建带 SDK 版本锁的独立工程
 [arg('LIN_NEW_ORIENTATION', long='orientation')]
 [arg('LIN_NEW_OUTPUT', long='output')]
 [arg('LIN_NEW_HELP', long='help', short='h', value='1')]
@@ -144,7 +144,7 @@ test *$LIN_ARGS: _tools
 device *$LIN_ARGS: _tools
     {{tool}} device
 
-# 指定设备并验收已生成的 ARM64 独立 QA 包，不清除游戏数据
+# 验收已生成的 ARM64 独立 QA 包。--rotation 只监听手动转屏，不注入触控
 test-device *$LIN_ARGS:
     node tests/platforms/android_device.mjs
 
