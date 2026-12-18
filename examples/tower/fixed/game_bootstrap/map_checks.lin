@@ -1,0 +1,77 @@
+//! 复用关卡本身生成一张不同的地图，验证场景、持久化、触摸和模拟使用同一批点。
+import godot
+import services
+import src.view
+import src.ui
+import src.gameplay.field
+
+fun Mirror(p: field.Point,b: field.Frame) -> field.Point {
+    field.Point{x:2*b.x+b.w-1-p.x-137;y:p.y+37}
+}
+
+fun OtherMap(src: ^field.Lane) -> ^field.Lane {
+    let b = src.bounds
+    let lane = box field.Lane{bounds:field.Frame{x:b.x-153;y:b.y+21;w:b.w+32;h:b.h+32}}
+    for i in 0..field.PLOTS { lane.plots[i] = Mirror(src.plots[i],b) }
+    var i = src.count-1
+    for i > 0 {
+        lane.points[lane.count] = Mirror(src.points[i],b)
+        lane.count += 1
+        i -= 2
+    }
+    lane.points[lane.count] = Mirror(src.points[0],b)
+    lane.count += 1
+    lane
+}
+
+fun MatchesMap(t: ^view.Roster,lane: ^field.Lane) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let actual = box field.Lane{}
+    if !view.ReadMap(t,actual) { return false }
+    let gate = t.fieldNode.GetNode2D("Gate").GetPosition() ?? godot.Vector2{}
+    let lodge = t.fieldNode.GetNode2D("Lodge").GetPosition() ?? godot.Vector2{}
+    let end = lane.points[lane.count-1]
+    gate.x as I64 == lane.points[0].x && gate.y as I64 == lane.points[0].y &&
+        lodge.x as I64 == end.x && lodge.y as I64 == end.y &&
+        services.Same(services.Json(MapData(actual)),services.Json(MapData(lane)))
+}
+
+fun CheckMaps(c: ^Checks,g: ^Game) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let original = g.play.b.lane
+    let changed = OtherMap(original)
+    let plotNode = g.roster.fieldNode.GetNode("Plots/Plot0")
+    let road = g.roster.fieldNode.GetNode("Road")
+    // 模拟校验和正常但几何损坏的存档。只能回退到完整场景。
+    let bad = MapData(changed)
+    _ = bad.Get("road").Call("pop_back")
+    Check(c,services.SaveState(MAP_SLOT,bad,MAP_SCHEMA) && !OpenSavedMap(g),"reject incomplete saved road")
+    let fallback = LoadMap(g.roster,true) ?? box field.Lane{}
+    Check(c,field.Valid(fallback) && MatchesMap(g.roster,original) && MatchesMap(g.roster,fallback),"invalid map falls back to entire scene")
+    Check(c,SaveMap(changed) && OpenSavedMap(g),"reload a complete saved map")
+    let b = g.play.b
+    let world = g.world
+    Check(c,b.lane.count == changed.count && world.reference.x == changed.bounds.x as F64 &&
+        world.reference.h == changed.bounds.h as F64 && MatchesMap(g.roster,changed),"restore bounds, plots, path and endpoints")
+    Check(c,plotNode.id == g.roster.fieldNode.GetNode("Plots/Plot0").id &&
+        road.id == g.roster.fieldNode.GetNode("Road").id,"reuse authoring nodes")
+    let p = changed.plots[0]
+    _ = TestButton(ui.Card(g.hud,0))
+    TestTap(world.X(p.x as F64),world.Y(p.y as F64))
+    Check(c,ConfirmFirstPlot(g) && b.guards[0].rank == 1 && b.coins == 120,"build on relocated plot")
+    Go(g)
+    _ = Command(g,11)
+    _ = Command(g,11)
+    let actor = g.roster.enemies.layer.GetChild(0).AsNode2D()
+    let position = actor.GetPosition() ?? godot.Vector2{}
+    let expected = changed.points[1]
+    Check(c,b.mobCount == 1 && actor.IsValid() && position.x as I64 == expected.x &&
+        position.y as I64 == expected.y,"enemy follows saved path")
+    changed.plots[0] = changed.plots[1]
+    Check(c,!SaveMap(changed) && !SwitchMap(g,changed) && g.play.b.tick == 2 &&
+        MatchesMap(g.roster,b.lane),"bad map cannot replace live round")
+    Check(c,SwitchMap(g,original) && MatchesMap(g.roster,original) && !actor.IsValid() &&
+        g.play.b.tick == 0 && g.play.b.coins == 180,"switch map clears round and actors")
+}

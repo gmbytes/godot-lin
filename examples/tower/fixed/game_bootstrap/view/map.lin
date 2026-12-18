@@ -1,0 +1,87 @@
+//! 地图与现有场景节点互转。关卡只使用 Battlefield 局部坐标，画布适配由外层统一完成。
+@file:NoGC
+import godot
+import services
+import src.gameplay.field
+
+pub fun World(lane: ^field.Lane) -> services.Bounds {
+    let b = lane.bounds
+    services.BoxAt(b.x as F64,b.y as F64,b.w as F64,b.h as F64)
+}
+
+fun Coordinate(n: F64) -> I64 {
+    if n >= -field.LIMIT as F64 && n <= field.LIMIT as F64 {
+        return (if n < 0.0 { n-0.5 } else { n+0.5 }) as I64
+    }
+    field.LIMIT+1
+}
+
+fun LocalPoint(root: godot.V,global: godot.V) -> field.Point {
+    let xy = root.Call("to_local",global)
+    if xy.Type() != 5 { return field.Point{x:field.LIMIT+1;y:0} }
+    let p = xy.Position()
+    field.Point{x:Coordinate(p.x as F64);y:Coordinate(p.y as F64)}
+}
+
+pub fun ReadMap(t: ^Roster,lane: ^field.Lane) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let b = services.WorldBounds(t.fieldNode)
+    lane.bounds = field.Frame{x:Coordinate(b.x);y:Coordinate(b.y);w:Coordinate(b.w);h:Coordinate(b.h)}
+    let root = godot.Obj(t.fieldNode.id)
+    let road = godot.Obj(t.road.id)
+    lane.count = road.Call("get_point_count").Integer()
+    if lane.count < 2 || lane.count > lane.points.Len() { return false }
+    for i in 0..lane.count {
+        let current = godot.Mark()
+        let local = road.Call("get_point_position",godot.Int(i))
+        lane.points[i] = LocalPoint(root,road.Call("to_global",local))
+        godot.ReleaseTo(current)
+    }
+    for i in 0..field.PLOTS {
+        lane.plots[i] = LocalPoint(root,godot.Obj(t.slots[i].node.id).Call("get_global_position"))
+    }
+    field.Valid(lane)
+}
+
+// 贴图的原点偏差保存在 Sprite2D.offset 中，两个入口始终跟随道路端点。
+pub fun Endpoints(t: ^Roster,lane: ^field.Lane) -> Bool {
+    let first = lane.points[0]
+    let last = lane.points[lane.count-1]
+    t.fieldNode.GetNode2D("Gate").SetPosition(first.x as I32,first.y as I32) &&
+        t.fieldNode.GetNode2D("Lodge").SetPosition(last.x as I32,last.y as I32)
+}
+
+fun GlobalPoint(root: godot.V,p: field.Point) -> godot.V {
+    root.Call("to_global",godot.XY(p.x as F64,p.y as F64))
+}
+
+// 一次提交完整道路。沿用场景中设置的线宽、纹理、地块动画和装饰层。
+pub fun ApplyMap(t: ^Roster,lane: ^field.Lane) -> Bool {
+    if !field.Valid(lane) { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let root = godot.Obj(t.fieldNode.id)
+    let road = godot.Obj(t.road.id)
+    let points = road.Call("get_points")
+    _ = points.Call("clear")
+    for i in 0..lane.count {
+        let current = godot.Mark()
+        _ = points.Call("append",road.Call("to_local",GlobalPoint(root,lane.points[i])))
+        godot.ReleaseTo(current)
+    }
+    if points.Size() != lane.count { return false }
+    let area = World(lane)
+    let base = t.reference
+    let sx = area.w/base.w
+    let sy = area.h/base.h
+    let art = t.fieldNode.GetNode2D("Backdrop")
+    if !art.SetScale(godot.Vector2.New(sx as F32,sy as F32)) ||
+        !services.PlaceControl(t.fieldNode.GetNode("WorldBounds"),area) { return false }
+    _ = godot.Obj(art.id).Call("set_position",godot.XY(area.x-base.x*sx,area.y-base.y*sy))
+    _ = road.Call("set_points",points)
+    for i in 0..field.PLOTS {
+        _ = godot.Obj(t.slots[i].node.id).Call("set_global_position",GlobalPoint(root,lane.plots[i]))
+    }
+    road.Call("get_point_count").Integer() == lane.count && Endpoints(t,lane)
+}

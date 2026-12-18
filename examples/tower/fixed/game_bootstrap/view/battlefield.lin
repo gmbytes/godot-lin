@@ -1,4 +1,4 @@
-//! 场景是运行时关卡的来源。只在开局读取 Godot，之后使用纯数据进行固定步长模拟。
+//! 持有 Godot 的战场节点，按战斗状态同步塔位、敌人、投射物和特效。
 import godot
 import services
 import src.gameplay.battle
@@ -6,7 +6,8 @@ import src.gameplay.field
 
 pub struct Roster {
     pub fieldNode: godot.Node
-    pub bounds: services.Bounds
+    reference: services.Bounds
+    road: godot.Node2D
     pub enemies: ^Actors
     pub shots: ^Actors
     pub effects: godot.Node
@@ -16,6 +17,7 @@ pub struct Roster {
 }
 
 struct Plot {
+    node: godot.Node2D
     guard: godot.Node2D
     body: godot.Sprite2D
     rank: godot.Sprite2D
@@ -32,7 +34,8 @@ pub fun Prepare(root: godot.Node) -> ^Roster {
     let scene = root.GetNode("../Battlefield")
     box Roster{
         fieldNode:scene
-        bounds:services.WorldBounds(scene)
+        reference:services.WorldBounds(scene)
+        road:scene.GetNode2D("Road")
         enemies:box Actors{layer:scene.GetNode("Enemies")}
         shots:box Actors{layer:scene.GetNode("Projectiles")}
         effects:scene.GetNode("Effects")
@@ -41,29 +44,17 @@ pub fun Prepare(root: godot.Node) -> ^Roster {
 
 fun Sprite(root: godot.Node,path: String) -> godot.Sprite2D { root.GetNode(path).AsSprite2D() }
 
-pub fun ReadMap(t: ^Roster,lane: ^field.Lane) -> Bool {
+pub fun BindMap(t: ^Roster) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
-    if t.bounds.w <= 0.0 || t.bounds.h <= 0.0 { return false }
-    let road = godot.Obj(t.fieldNode.GetNode("Road").id)
-    let count = road.Call("get_point_count").Integer()
-    if count < 2 || count > lane.points.Len()+1 { return false }
-    for i in 0..count {
-        let current = godot.Mark()
-        let local = road.Call("get_point_position",godot.Int(i))
-        let p = godot.Obj(t.fieldNode.id).Call("to_local",road.Call("to_global",local)).Call("round").Position()
-        let point = field.Point{x:p.x as I64;y:p.y as I64}
-        if i+1 == count { lane.finish = point } else { lane.points[i] = point }
-        godot.ReleaseTo(current)
-    }
-    lane.length = (count-1)*10
+    if t.reference.w <= 0.0 || t.reference.h <= 0.0 || !t.road.IsValid() ||
+        !godot.Obj(t.road.id).Call("is_class",godot.Str("Line2D")).Boolean() ||
+        (t.fieldNode.GetNode("Plots").GetChildCount() ?? -1) != field.PLOTS { return false }
     for i in 0..field.PLOTS {
         let plot = t.fieldNode.GetNode("Plots/Plot"+I64ToString(i))
-        if !plot.IsValid() { return false }
-        let origin = godot.Obj(plot.id).Call("get_global_position")
-        let p = godot.Obj(t.fieldNode.id).Call("to_local",origin).Call("round").Position()
-        lane.plots[i] = field.Point{x:p.x as I64;y:p.y as I64}
+        if !plot.AsNode2D().IsValid() { return false }
         t.slots[i] = Plot{
+            node:plot.AsNode2D()
             guard:plot.GetNode2D("Guard"); body:Sprite(plot,"Guard/Idle/Body")
             rank:Sprite(plot,"Guard/Rank"); crown:Sprite(plot,"Guard/Idle/Crown")
             add:Sprite(plot,"Add"); selection:Sprite(plot,"Selection"); reach:Sprite(plot,"Range")

@@ -20,7 +20,7 @@ fun ApplyLayout(g: ^Game) {
     _ = g.report.AsCanvasItem().SetVisible(a.ready && g.modal != 0)
     ui.Arrange(g.hud,g.report,a)
     if !a.ready { return }
-    g.world = services.FitWorld(a.field,g.roster.bounds)
+    g.world = services.FitWorld(a.field,view.World(g.play.b.lane))
     _ = services.PlaceWorld(g.roster.fieldNode,g.world)
     // 容器在帧末重新排版，下一帧才读取实际控件中心供设备测试使用。
     g.traces = 1
@@ -46,7 +46,7 @@ fun OnReady(g: ^Game) -> Bool {
     g.battlePreview = services.HasArg("--battle")
     if g.battlePreview { _ = Command(g,42); _ = Command(g,464); _ = Choose(g,1) }
     RefreshUI(g)
-    g.bound && g.play.b.lane.length > 0
+    g.bound && field.Valid(g.play.b.lane)
 }
 fun OnTick(g: ^Game) {
     ApplyLayout(g)
@@ -148,8 +148,28 @@ fun Choose(g: ^Game,id: I64) -> Bool {
     ok
 }
 
-fun Restart(g: ^Game) {
-    g.play.b = battle.NewBattle(g.play.b.lane)
+fun Restart(g: ^Game) { ResetBattle(g,g.play.b.lane) }
+
+// 仅在换图成功后开始新局，复用 HUD、战场和场景池。换图必须重新计算相机与触点变换。
+fun SwitchMap(g: ^Game,lane: ^field.Lane) -> Bool {
+    if !field.Valid(lane) { return false }
+    if !view.ApplyMap(g.roster,lane) {
+        _ = view.ApplyMap(g.roster,g.play.b.lane)
+        return false
+    }
+    ResetBattle(g,lane)
+    g.layout = services.LayoutSnapshot{}
+    ApplyLayout(g)
+    true
+}
+
+fun OpenSavedMap(g: ^Game) -> Bool {
+    if let .Some(lane) = SavedMap() { return SwitchMap(g,lane) }
+    false
+}
+
+fun ResetBattle(g: ^Game,lane: ^field.Lane) {
+    g.play.b = battle.NewBattle(lane)
     g.play.paused = false
     g.play.autoPlay = false
     g.play.recorded = false

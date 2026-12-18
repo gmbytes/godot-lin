@@ -107,4 +107,4 @@ just patch tower --version 0
 
 ## 用 Tower 作为可选参考
 
-[战斗代码](../examples/tower/fixed/gameplay/battle/)与[地图](../examples/tower/fixed/gameplay/field/)直接保存在示例中。游戏的 `fixed/gameplay/` 保持纯 Lin。输入、UI 和场景表现各有独立的 `game_bootstrap` 子目录。`just verify-tower` 校验本地示例的八波演示记录。
+[战斗代码](../examples/tower/fixed/gameplay/battle/)与[地图](../examples/tower/fixed/gameplay/field/)直接保存在示例中。游戏的 `fixed/gameplay/` 保持纯 Lin。输入、UI 和场景表现各有独立的 `game_bootstrap` 子目录。[地图编辑器约定](tower_maps.md)说明如何用 Godot 场景或 Lin 保存的数据提供关卡。`just verify-tower` 校验本地示例的八波演示记录。

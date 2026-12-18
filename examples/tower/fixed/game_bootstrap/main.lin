@@ -14,10 +14,11 @@ fun NewGame(root: godot.Node) -> ^Game {
     let hud = root.GetNode("../Interface/HUD")
     let report = root.GetNode("../Interface/Report")
     let roster = view.Prepare(root)
-    let lane = box field.Lane{length:0}
-    let mapped = view.ReadMap(roster,lane)
+    let useSave = !services.IsTesting() && !services.HasArg("--scene-map")
+    let lane = if view.BindMap(roster) { LoadMap(roster,useSave) ?? box field.Lane{} } else { box field.Lane{} }
+    let mapped = field.Valid(lane)
     let bound = mapped && ui.Bind(hud,report)
-    if !mapped { Trace("TOWER_SCENE_INVALID Battlefield/WorldBounds, Road or Plots") } else if !bound { Trace("TOWER_SCENE_INVALID Interface/HUD or Report") }
+    if !mapped { Trace("TOWER_SCENE_INVALID Battlefield map or view nodes") } else if !bound { Trace("TOWER_SCENE_INVALID Interface/HUD or Report") }
     box Game{
         play: box session.Session{b:battle.NewBattle(lane)}
         roster: roster
@@ -61,16 +62,14 @@ fun Layout(t: ^Game) {
         out.Push(v.x as I32)
         out.Push(v.y as I32)
     }
+    let lane = t.play.b.lane
     var index = 0
-    for v in t.play.b.lane.points {
-        if index*10 >= t.play.b.lane.length { break }
-        if index % 4 == 0 {
-            out.Push(v.x as I32)
-            out.Push(v.y as I32)
-        }
-        index += 1
+    for index < lane.count-1 {
+        out.Push(lane.points[index].x as I32)
+        out.Push(lane.points[index].y as I32)
+        index += 4
     }
-    let end = field.At(t.play.b.lane, t.play.b.lane.length)
+    let end = lane.points[lane.count-1]
     out.Push(end.x as I32)
     out.Push(end.y as I32)
 }

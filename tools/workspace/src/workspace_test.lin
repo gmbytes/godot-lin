@@ -136,6 +136,10 @@ fun TestOptions(t: ^testing.Test) {
 
 	t.Assert(Parse("device", ["demo","-p","wechat","--fresh"]).fresh,"fresh WeChat import")
 	t.Assert(!Parse("device", ["demo","-p","wechat"]).fresh,"regular export keeps settings")
+	let run = Parse("run",["demo","--skip-build","--","--scene-map","--watch"])
+	t.Assert(run.skip && !run.watch && run.gameArgs.Len() == 2,"game arguments stay after the separator")
+	t.Equal(run.gameArgs[0],"--scene-map")
+	t.Equal(run.gameArgs[1],"--watch")
 	let opts = Parse("test", ["demo", "--skip-build", "--repeat", "2"])
 	t.Equal(opts.platform, "windows")
 	t.Equal(Parse("check", ["--starter","-p","web"]).platform, "web")

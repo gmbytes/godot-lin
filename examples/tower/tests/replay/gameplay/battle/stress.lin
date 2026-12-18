@@ -1,6 +1,5 @@
 //! Access to internals is restricted to this test build.
 @file:NoGC
-import src.gameplay.field
 
 pub fun Stress(b:^Battle) -> I32 {
     // A spawn at capacity must fail before consuming the next monster.
@@ -12,7 +11,7 @@ pub fun Stress(b:^Battle) -> I32 {
     b.fault = 0
     b.mobCount = 0
     Spawn(b)
-    let p = field.Plot(0)
+    let p = b.lane.plots[0]
     b.mobs[0].pos = p
     b.shotCount = b.shots.Len()
     Fire(b)

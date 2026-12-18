@@ -48,12 +48,13 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 		info += "fun EditorStopped() -> Bool { false }\nfun EditorRelease() {}\nfun EditorCommand(op: I64) {}\nfun EditorInput(input: services.Input) -> Bool { false }\nfun EditorBreak(g: ^Game) -> Bool { false }\n"
 	}
 	if g.suite != "" {
-		Require(Has(["services","live","updates","bindings"],g.suite), "Unknown Lin test suite")
+		Require(Has(["services","live","updates","bindings","fixture"],g.suite), "Unknown Lin test suite")
 		if g.suite == "bindings" {
 			for probe in ["common","scenes"] { Copy(BINDING + "/tests/probe/src/" + probe + ".lin",work + "/src/_probe_" + probe + ".lin") }
 		}
 		Copy("tests/runtime/common.lin",work + "/src/_qa.lin")
-		Copy("tests/runtime/" + g.suite + ".lin",work + "/src/_case.lin")
+		let test = if g.suite == "fixture" { g.path + "/tests/fixture.lin" } else { "tests/runtime/" + g.suite + ".lin" }
+		Copy(test,work + "/src/_case.lin")
 		info += "fun SuiteBuild() -> Bool { true }\n"
 	} else {
 		info += "fun SuiteBuild() -> Bool { false }\nfun RunSuite(g: ^Game) {}\n"

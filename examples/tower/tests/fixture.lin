@@ -1,0 +1,79 @@
+//! 仅在隔离测试工程中编译。导出已校验的整数快照，离线检查不链接引擎。
+import services
+import godot
+import src.gameplay.field
+import src.view
+import std.strings
+
+fun PointLiteral(p: field.Point) -> String {
+    "field.Point{x:"+N(p.x)+";y:"+N(p.y)+"}"
+}
+
+fun Rejected(data: godot.V) -> Bool {
+    if let .Some(_) = DecodeMap(data) { return false }
+    true
+}
+
+fun CheckFormat(t: ^Suite,lane: ^field.Lane) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let data = MapData(lane)
+    let road = data.Get("road")
+    let plots = data.Get("plots")
+    let frame = data.Get("bounds")
+    Probe(t,!Rejected(data),"complete map")
+    _ = road.Call("resize",godot.Int(2))
+    Probe(t,Rejected(data),"one road point")
+    AppendPoint(road,lane.points[1])
+    Probe(t,!Rejected(data),"shortest valid road")
+    _ = road.Call("resize",godot.Int((lane.points.Len()+1)*2))
+    Probe(t,Rejected(data),"road over capacity")
+    _ = road.Call("resize",godot.Int(4))
+    _ = plots.Call("set",godot.Int(0),godot.Real(1.25))
+    Probe(t,Rejected(data),"fractional plot")
+    _ = plots.Call("set",godot.Int(0),godot.Int(lane.plots[0].x))
+    _ = frame.Call("set",godot.Int(2),godot.Int(0))
+    Probe(t,Rejected(data),"empty world bounds")
+    _ = frame.Call("set",godot.Int(2),godot.Int(lane.bounds.w))
+    _ = plots.Call("set",godot.Int(0),godot.Int(lane.bounds.x+lane.bounds.w))
+    Probe(t,Rejected(data),"plot outside right edge")
+    _ = plots.Call("set",godot.Int(0),godot.Int(lane.plots[0].x))
+    Probe(t,!Rejected(data),"restored map")
+    _ = plots.Call("pop_back")
+    Probe(t,Rejected(data),"missing plot coordinate")
+}
+
+fun CheckParentTransforms(t: ^Suite,g: ^Game) {
+    let root = g.roster.fieldNode
+    let lane = g.play.b.lane
+    let a = view.World(lane)
+    let dx = if a.x+a.w+7.0 > field.LIMIT as F64 { -7.0 } else { 7.0 }
+    for path in ["Road","Plots"] {
+        let node = godot.Obj(root.GetNode(path).id)
+        let origin = node.Call("get_position").Position()
+        _ = node.Call("set_position",godot.XY(origin.x as F64+dx,origin.y as F64))
+    }
+    let moved = box field.Lane{}
+    let b = services.BoxAt(a.x+dx,a.y,a.w,a.h)
+    Probe(t,services.PlaceControl(root.GetNode("WorldBounds"),b) && view.ReadMap(g.roster,moved) &&
+        moved.bounds.x == b.x as I64 && moved.points[0].x == lane.points[0].x+dx as I64 &&
+        moved.plots[0].x == lane.plots[0].x+dx as I64,"scene transforms use Battlefield coordinates")
+    Probe(t,view.ApplyMap(g.roster,lane) && MatchesMap(g.roster,lane),"reposition under translated parents")
+}
+
+fun SuiteStep(t: ^Suite,g: ^Game) {
+    CheckFormat(t,g.play.b.lane)
+    CheckParentTransforms(t,g)
+    let lane = g.play.b.lane
+    let b = lane.bounds
+    let src = StringBuilder.New()
+    src.Append("@file:NoGC\nimport src.gameplay.field\nfun FixtureMap() -> field.Lane {\n")
+    src.Append("    var m = field.Lane{count:"+N(lane.count)+"}\n")
+    src.Append("    m.bounds = field.Frame{x:"+N(b.x)+";y:"+N(b.y)+";w:"+N(b.w)+";h:"+N(b.h)+"}\n")
+    for i in 0..field.PLOTS { src.Append("    m.plots["+N(i)+"] = "+PointLiteral(lane.plots[i])+"\n") }
+    for i in 0..lane.count { src.Append("    m.points["+N(i)+"] = "+PointLiteral(lane.points[i])+"\n") }
+    src.Append("    m\n}\n")
+    let bytes = godot.Str(src.Build()).Call("to_utf8_buffer")
+    Probe(t,field.Valid(lane) && services.WriteChecked(godot.Str("res://_fixture.lin"),bytes),"export scene fixture")
+    TestDone(t,"FIXTURE")
+}

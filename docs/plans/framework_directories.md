@@ -120,14 +120,14 @@ examples/tower/
 │   │   ├── smoke.lin                  对局回归入口
 │   │   ├── ui/                        battle_hud.lin、battle_report.lin、arrange.lin、settings_entry.lin
 │   │   ├── input/                     plot_hit.lin，仅处理战场地块
-│   │   ├── view/                      battlefield.lin、actors.lin、effects.lin
+│   │   ├── view/                      battlefield.lin、map.lin、actors.lin、effects.lin
 │   │   ├── events/                    battle_events.lin
 │   │   └── flow/                      scene_flow.lin，进场与离场
 │   ├── gameplay/
 │   │   ├── battle/                    round.lin、action.lin，波次、攻击和胜负
 │   │   ├── building/                  build.lin、upgrade.lin，建造、升级与出售
-│   │   └── field/                     meadow.lin，保存从场景载入的路径和地块数据
-│   ├── game_state/                    state.lin、progress.lin
+│   │   └── field/                     meadow.lin，统一校验场景与存档的关卡数据
+│   ├── game_state/                    state.lin、progress.lin、map.lin
 │   └── game_rules_base/               game_logic.lin、game_battle.lin、game_ui.lin
 ├── godot/
 │   ├── main.tscn                      挂载 Runtime、战场和 UI 层
@@ -137,7 +137,7 @@ examples/tower/
 │   └── fonts/                         游戏字体及其许可
 ├── hot/                               保留已有演示版本和约定的六个模块目录
 ├── resources/                         config/、textures/、audio/、localization/
-├── tests/                             八波期望、触控、设备和版本兼容样本
+├── tests/                             场景快照入口、八波期望、触控、设备和版本兼容样本
 └── tools/                             Tower 专用字体与回放检查
 ```
 
@@ -153,7 +153,7 @@ examples/tower/
 | [game/round.lin](../../examples/tower/fixed/gameplay/battle/round.lin) 和 [game/action.lin](../../examples/tower/fixed/gameplay/battle/action.lin) | 战斗迁至 `../gameplay/battle/`。建造、升级、出售迁至 `../gameplay/building/`，只接收操作所需的塔位与经济数据 | 战斗调用建造，建造不反向依赖整局战斗。金币不足不扣费，满级升级失败，出售只返还一次 |
 | `screen.lin` 的 `Popup`、`OnInput`、`Pointer` | 卡牌和操作由 Godot 按钮信号处理，`input/` 判定战场塔位 | 删除手工弹窗栈和重复点击坐标。弹窗内点击不造塔，旋转或后台切换取消拖动 |
 | `hud.lin` 的 `Header`、`Footer`、`Dialog` | HUD 和战报归 `ui/`，通用设置与确认交给框架 | 清除重复绘制的通用对话框。HUD 的排版和点击取自同一批控件，战报只显示本局数据 |
-| 关卡几何与角色绘制 | `godot/view/battlefield.tscn` 维护道路、地块和可见框。`../gameplay/field/` 保存数值快照，`view/` 同步状态和场景池 | Godot 绘制与播放动画，重开后无重复敌人或失效句柄 |
+| 关卡几何与角色绘制 | [地图](../tower_maps.md)来自 `godot/view/battlefield.tscn` 或 Lin 存档。`gameplay/field/` 保存数值快照，`view/` 同步状态和场景池 | Godot 绘制与播放动画，重开后无重复敌人或失效句柄 |
 | `../game_state/progress.lin` | 继续维护 `results` 槽、胜场和最高击杀，存储与迁移执行交给共享服务 | v1 的 `best` 可迁移至 v2 的 `best_kills`。同一场胜利只结算一次，设备测试数据单独存放 |
 | `smoke.lin` 和 `tests/` | 保存 Tower 的业务断言。公共 UI、事件、存档及网络断言归 `tests/runtime/` | 删除重复的公共服务测试，保留平台真实触控、音频、存档与后台恢复验收 |
 

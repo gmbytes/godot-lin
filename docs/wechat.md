@@ -71,7 +71,7 @@ just wechat-targets tower --simulate
 
 ### Lin 0.13.1 模拟验收
 
-在 Chrome 中运行 `just test tower -p wechat`，Tower 通过 121 项检查、18 个 WASM 场景、WebGL 首帧、10 项触控、尺寸变化及暂停恢复。触控回放从实际控件获取坐标，包含拖动卡片至空地、升级、切换规则和设置页。窗口变化覆盖 DPR 2、安全区和菜单胶囊。独立工程的 `just test-sdk tower --wechat` 另测四次启动与备份恢复。开发者工具和手机需要分别验收。
+在 Chrome 中运行 `just test tower -p wechat`，Tower 通过 130 项检查、18 个 WASM 场景、WebGL 首帧、10 项触控、尺寸变化及暂停恢复。触控回放从实际控件获取坐标，包含拖动卡片至空地、升级、切换规则和设置页。窗口变化覆盖 DPR 2、安全区和菜单胶囊。独立工程的 `just test-sdk tower --wechat` 另测四次启动与备份恢复。开发者工具和手机需要分别验收。
 
 ### Lin 0.12.0 普通预览历史记录
 

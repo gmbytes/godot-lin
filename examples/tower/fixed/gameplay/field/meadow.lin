@@ -1,19 +1,55 @@
-//! 场景适配层在开局时交入地块和路点。模拟只读取整数坐标，与 Godot 无关。
+//! 编辑场景和 Lin 存档共用的整数关卡。固定步长模拟只依赖这份数据。
+@file:NoGC
+
 pub const PLOTS = 8
+pub const STEP = 10
+// 给单精度场景坐标的转换和取整留出余量，同时限制距离平方的范围。
+pub const LIMIT = 1000000
 
 pub struct Point {
 	pub x: I64
 	pub y: I64
 }
 
-pub struct Lane {
-	pub plots: Array[Point,8] = Array.Zero()
-	pub finish: Point = Point{x:0;y:0}
-	pub points: Array[Point,540] = Array.Zero()
-	pub length: I64
+pub struct Frame {
+	pub x: I64 = 0
+	pub y: I64 = 0
+	pub w: I64 = 0
+	pub h: I64 = 0
 }
 
-@NoGC
+pub struct Lane {
+	pub bounds: Frame = Frame{}
+	pub plots: Array[Point,8] = Array.Zero()
+	pub points: Array[Point,541] = Array.Zero()
+	pub count: I64 = 0
+}
+
+pub fun Length(lane: ^Lane) -> I64 { (lane.count-1)*STEP }
+
+fun Inside(b: Frame,p: Point) -> Bool {
+	p.x >= b.x && p.y >= b.y && p.x < b.x+b.w && p.y < b.y+b.h
+}
+
+fun Same(a: Point,b: Point) -> Bool { a.x == b.x && a.y == b.y }
+
+pub fun Valid(lane: ^Lane) -> Bool {
+	let b = lane.bounds
+	if b.x < -LIMIT || b.x > LIMIT || b.y < -LIMIT || b.y > LIMIT ||
+		b.w <= 0 || b.w > LIMIT || b.h <= 0 || b.h > LIMIT ||
+		b.x+b.w > LIMIT || b.y+b.h > LIMIT { return false }
+	if lane.count < 2 || lane.count > lane.points.Len() { return false }
+	for i in 0..lane.count {
+		let p = lane.points[i]
+		if !Inside(b,p) || (i > 0 && Same(p,lane.points[i-1])) { return false }
+	}
+	for i in 0..PLOTS {
+		if !Inside(b,lane.plots[i]) { return false }
+		for j in 0..i { if Same(lane.plots[i],lane.plots[j]) { return false } }
+	}
+	true
+}
+
 pub fun Mix(a: Point, b: Point, progress: F64) -> Point {
 	Point{
 		x: a.x + ((b.x - a.x) as F64 * progress) as I64
@@ -21,13 +57,11 @@ pub fun Mix(a: Point, b: Point, progress: F64) -> Point {
 	}
 }
 
-@NoGC
 pub fun At(lane: ^Lane, distance: I64) -> Point {
-	if distance >= lane.length { return lane.finish }
-	lane.points[distance / 10]
+	if distance >= Length(lane) { return lane.points[lane.count-1] }
+	lane.points[distance / STEP]
 }
 
-@NoGC
 pub fun Near(a: Point, b: Point, r: I64) -> Bool {
 	let dx = a.x - b.x
 	let dy = a.y - b.y

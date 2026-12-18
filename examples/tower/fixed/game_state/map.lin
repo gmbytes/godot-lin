@@ -1,0 +1,94 @@
+//! 地图存档只保存可玩的关卡几何。槽位校验、备份和平台目录由框架统一管理。
+import godot
+import services
+import src.gameplay.field
+import src.view
+
+const MAP_SLOT = "battlefield"
+const MAP_SCHEMA = 1
+
+@NoGC
+fun AppendPoint(data: godot.V,p: field.Point) {
+    let mark = godot.Mark()
+    _ = data.Call("append",godot.Int(p.x))
+    _ = data.Call("append",godot.Int(p.y))
+    godot.ReleaseTo(mark)
+}
+
+@NoGC
+fun MapData(lane: ^field.Lane) -> godot.V {
+    if !field.Valid(lane) { return godot.V{} }
+    let data = services.Parse(godot.Str("{\"bounds\":[],\"plots\":[],\"road\":[]}"))
+    let bounds = data.Get("bounds")
+    let plots = data.Get("plots")
+    let road = data.Get("road")
+    let b = lane.bounds
+    let frame: Array[I64,4] = [b.x,b.y,b.w,b.h]
+    for n in frame { _ = bounds.Call("append",godot.Int(n)) }
+    for p in lane.plots { AppendPoint(plots,p) }
+    for i in 0..lane.count { AppendPoint(road,lane.points[i]) }
+    data
+}
+
+@NoGC
+fun SaveMap(lane: ^field.Lane) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    services.SaveState(MAP_SLOT,MapData(lane),MAP_SCHEMA)
+}
+
+@NoGC
+fun MapNumber(values: godot.V,index: I64) -> I64 {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let v = values.At(index)
+    if !services.IntRange(v,-field.LIMIT,field.LIMIT) { return field.LIMIT+1 }
+    v.Number() as I64
+}
+
+@NoGC
+fun MapPoint(values: godot.V,index: I64) -> field.Point {
+    field.Point{x:MapNumber(values,index*2);y:MapNumber(values,index*2+1)}
+}
+
+// 校验目标是尚未发布的新对象，任何字段错误都会丢弃整张地图。
+fun DecodeMap(data: godot.V) -> ?^field.Lane {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if data.Type() != 27 { return .None }
+    let b = data.Get("bounds")
+    let plots = data.Get("plots")
+    let road = data.Get("road")
+    if b.Type() != 28 || b.Size() != 4 || plots.Type() != 28 || plots.Size() != field.PLOTS*2 || road.Type() != 28 { return .None }
+    let size = road.Size()
+    let lane = box field.Lane{count:size/2}
+    if size%2 != 0 || lane.count < 2 || lane.count > lane.points.Len() { return .None }
+    lane.bounds = field.Frame{x:MapNumber(b,0);y:MapNumber(b,1);w:MapNumber(b,2);h:MapNumber(b,3)}
+    for i in 0..field.PLOTS { lane.plots[i] = MapPoint(plots,i) }
+    for i in 0..lane.count { lane.points[i] = MapPoint(road,i) }
+    if !field.Valid(lane) { return .None }
+    .Some(lane)
+}
+
+fun SavedMap() -> ?^field.Lane {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let data = services.LoadState(MAP_SLOT,MAP_SCHEMA)
+    if let .Some(saved) = DecodeMap(data) { return .Some(saved) }
+    if data.Valid() { Trace("TOWER_MAP rejected=invalid_geometry") }
+    .None
+}
+
+fun LoadMap(t: ^view.Roster,useSave: Bool) -> ?^field.Lane {
+    if useSave {
+        if let .Some(saved) = SavedMap() {
+            if !view.ApplyMap(t,saved) { return .None }
+            Trace("TOWER_MAP source=storage points="+N(saved.count))
+            return .Some(saved)
+        }
+    }
+    let scene = box field.Lane{}
+    if !view.ReadMap(t,scene) || !view.Endpoints(t,scene) { return .None }
+    Trace("TOWER_MAP source=scene points="+N(scene.count))
+    .Some(scene)
+}

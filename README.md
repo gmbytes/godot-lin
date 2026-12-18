@@ -64,6 +64,7 @@ just run tower
 | 查看编译器版本 | `just lin version` | 显示项目使用的 Lin 版本 |
 | 用 Godot 编辑场景 | `just build tower` | 编译 Lin 并同步 Godot 工程 |
 | 运行修改后的游戏 | `just run tower` | 重新构建并打开游戏窗口 |
+| 忽略本次地图存档 | `just run tower -- --scene-map` | 直接预览 Godot 编辑场景，保留 Lin 保存的地图 |
 | 直接启动上次构建 | `just run tower --skip-build` | 跳过编译，适合源码未变更时使用 |
 | 运行自动测试 | `just test tower` | 检查战斗、规则切换和结算，成功时输出 `TOWER_RESULT PASS` |
 | 导出 Windows 版 | `just export tower` | 直接运行 `bin/dist/tower_windows_x86_64/tower.exe` |
@@ -149,9 +150,11 @@ Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置�
 | 要改的内容 | 打开的位置 |
 |---|---|
 | 状态栏、卡片、设置按钮、战报 | [HUD](examples/tower/godot/ui/hud.tscn)、[战报](examples/tower/godot/ui/report.tscn) 和 [主题](examples/tower/godot/ui/themes/meadow.tres) |
-| 道路、建造位、战场可见范围 | [战场](examples/tower/godot/view/battlefield.tscn) 中的 `Road`、`Plots`、`WorldBounds` |
+| 道路、建造位、战场可见范围 | 编辑[默认战场](examples/tower/godot/view/battlefield.tscn)的 `Road`、`Plots`、`WorldBounds`，或从 [Lin 存档](examples/tower/fixed/game_state/map.lin)加载整张地图 |
 | 敌人、投射物、飘字动画 | [敌人](examples/tower/godot/view/enemy.tscn)、[投射物](examples/tower/godot/view/projectile.tscn)、[飘字](examples/tower/godot/view/effect.tscn) |
 | 伤害、弹道、建造费用 | [战斗](examples/tower/fixed/gameplay/battle/) 和 [建造](examples/tower/fixed/gameplay/building/) 中的纯 Lin 规则 |
+
+Tower 默认优先读取已保存的地图，没有有效存档时使用场景。`SaveMap` 保存关卡，`OpenSavedMap` 在运行中换图并开始新局，沿用同一套 Godot 节点。详见[地图编辑器输出约定和验收命令](docs/tower_maps.md)。
 
 新游戏默认使用 Godot 原生 `Control`、容器和按钮信号。Godot 管理绘制、排版和控件命中，Lin 计算玩法状态并同步到节点。详见[添加 HUD 按钮](docs/framework.md#添加-hud-按钮)和[分辨率适配](docs/plans/adaptive_ui.md)。
 

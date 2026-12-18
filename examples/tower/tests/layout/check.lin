@@ -5,18 +5,11 @@ import src.input
 import src.gameplay.field
 
 fun GameLayout(a:services.LayoutSnapshot,portrait:Bool) -> I64 {
-    let world = services.FitWorld(a.field,services.BoxAt(0.0,100.0,1440.0,640.0))
+    let lane = FixtureMap()
+    let b = lane.bounds
+    let world = services.FitWorld(a.field,services.BoxAt(b.x as F64,b.y as F64,b.w as F64,b.h as F64))
     if world.scale <= 0.0 { return -8 }
-    let plots: Array[field.Point,8] = [
-        field.Point{x:195;y:320},
-        field.Point{x:370;y:555},
-        field.Point{x:493;y:343},
-        field.Point{x:566;y:531},
-        field.Point{x:843;y:281},
-        field.Point{x:846;y:496},
-        field.Point{x:1112;y:422},
-        field.Point{x:1090;y:620}
-    ]
+    let plots = lane.plots
     var assisted: I64 = 0
     for i in 0..field.PLOTS {
         let p = plots[i]

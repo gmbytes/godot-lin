@@ -182,7 +182,7 @@ pub fun Step(b: ^Battle) {
 			mob.slow -= 1
 		}
 		mob.pos = field.At(b.lane, mob.distance)
-		if mob.distance >= b.lane.length {
+		if mob.distance >= field.Length(b.lane) {
 			let loss = if mob.kind == 3 { 5 } else { 1 }
 			b.leaks += 1
 			b.life -= loss

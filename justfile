@@ -22,12 +22,12 @@ _tools: install _binding (_native-tool 'tools/workspace' 'workspace')
 _editor: _tools (_native-tool 'tools/editor' 'lin_editor')
 
 # 用纯 Lin 回放游戏输入并比对原生和 WASM 的每个检查点
-replay *$LIN_ARGS: install
-    node tests/gameplay/replay.mjs {{lin}}
+replay *$LIN_ARGS: _tools
+    {{tool}} replay
 
 # 在本机和 WASM 验证横竖屏布局、触点与建造位
-test-layout *$LIN_ARGS: install
-    node tests/layout/run.mjs {{lin}}
+test-layout *$LIN_ARGS: _tools
+    {{tool}} test-layout
 
 # 查看版本或调用本地编译器
 lin *$LIN_ARGS="version": install
@@ -129,7 +129,7 @@ dev *$LIN_ARGS: _tools
 bench-editor $LIN_ARGS: _editor
     {{tool}} bench-editor
 
-# 启动游戏，可加 --watch 或 --skip-build
+# 启动游戏，可加 --watch、--skip-build，使用 -- 分隔游戏参数
 run *$LIN_ARGS: _tools
     {{tool}} run
 

@@ -139,6 +139,36 @@ fun CheckScenes() {
 	RemoveTree(tmp)
 }
 
+// 游戏可提供 tests/fixture.lin，从真正实例化的场景导出纯 Lin 测试输入。
+// 每次使用隔离的副本和测试密钥，不复用上次生成的数据，也不修改编辑器工程。
+fun LogicChecks(cmd: String,id: String) {
+	Require(ValidID(id) || (id == "" && cmd == "test-layout"), "just replay <game> | just test-layout [game]")
+	let script = if cmd == "replay" { "tests/gameplay/replay.mjs" } else { "tests/layout/run.mjs" }
+	let args = [script,Compiler()]
+	if id == "" || !fs.Exists(GamePath(id)+"/tests/fixture.lin") {
+		Run("node",args,"","")
+		return
+	}
+	let tmp = Temp("bin/games/"+id)
+	defer { RemoveTree(tmp) }
+	process.Set("APPDATA",Absolute(tmp+"/appdata"))
+	var g = LoadGame(id,GamePath(id),tmp+"/out","keys/tests/"+id,"windows")
+	g.suite = "fixture"
+	Compile(g)
+	let project = Materialize(g,false)
+	let fixture = project+"/_fixture.lin"
+	Require(!fs.Exists(fixture),"Reserved test path "+fixture)
+	ImportProject(project,g.root+"/import.log")
+	let log = g.root+"/fixture.log"
+	Run(Engine(),["--headless","--path",project,"--quit-after","180"],"",log)
+	let output = Read(log)
+	Require(output.Contains("FIXTURE_RESULT PASS") && output.Contains("LIN_HANDLES 0") &&
+		!output.Contains("ERROR:") && !output.Contains("CHECK_FAILED") && fs.Exists(fixture),output)
+	Println("PASS "+id+" scene fixture "+Digest(fixture))
+	args.Push(fixture)
+	Run("node",args,"","")
+}
+
 fun RuntimeChecks(g: Game,cmd: String) {
 	var probe = LoadGame(g.id,g.path,g.output + "/suites",g.keys,"windows")
 	probe.suite = cmd

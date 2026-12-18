@@ -210,10 +210,12 @@ fun CheckGestures(c: ^Checks,g: ^Game) {
 fun RunSmoke(g: ^Game) {
     let c = box Checks{}
     Check(c,services.Host().GetParent().id != 0,"live host")
-    Check(c,ReadView(g,1).Len() == 288,"map shape")
+    let sampleCount = (g.play.b.lane.count-1+3)/4+1
+    Check(c,ReadView(g,1).Len() == (field.PLOTS+sampleCount)*2,"map shape")
     Check(c,godot.LabelApi.GetText(godot.Obj(g.coins.id)).Is("180") && godot.LabelApi.GetText(godot.Obj(g.life.id)).Is("12"),"HUD")
     Check(c,g.play.b.guards[2].rank == 1 && g.play.b.guards[0].rank == 0,"initial guard")
     Security(c,g)
+    CheckMaps(c,g)
     Check(c,Command(g,30) == -6,"no implicit purchase")
     let layout = g.layout
     Check(c,layout.ready && layout.width >= 1919.0 && layout.height >= 1079.0,"expanded canvas contains the design")

@@ -65,8 +65,17 @@ try {
     run(['test'])
     assert(!fs.existsSync(dir+'/examples'))
     run(['test-layout'])
-    if(fs.existsSync(src+'/tests/layout.json')) run(['test-layout',id])
-    if(fs.existsSync(src+'/tests/replay.json')) run(['replay'])
+    const layout=fs.existsSync(src+'/tests/layout.json')
+    const replay=fs.existsSync(src+'/tests/replay.json')
+    if(layout) run(['test-layout',id])
+    if(replay) run(['replay'])
+    if(layout && replay && fs.existsSync(src+'/tests/fixture.lin')) {
+        const report=dir+'/bin/reports/'+id
+        const snapshot=json(report+'_layout.json').fixture_sha256
+        assert.match(snapshot,/^[a-f0-9]{64}$/)
+        assert.equal(json(report+'_replay.json').fixture_sha256,snapshot,'replay and layout must use the same scene')
+        console.log('PASS matching scene fixtures',snapshot)
+    }
     if(opts.includes('--wechat')) {
         // Do not touch the developer's imported project, AppID or QA state.
         const engine='bin/deps/templates/lin_compact_2d'

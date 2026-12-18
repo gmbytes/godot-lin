@@ -1,9 +1,9 @@
-// No project or Godot runtime. Compile production Lin files for two independent targets.
+// 两个目标只链接纯 Lin 源码。需要场景输入时，工作区工具已在隔离工程导出快照。
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {paths} from '../../tools/editor/preview.mjs'
-import {read,write,save,run,temporary,inside,json} from '../../tools/shared/host.mjs'
+import {read,write,save,run,temporary,inside,json,digest} from '../../tools/shared/host.mjs'
 import {resolveTap} from '../platforms/touch.mjs'
 
 const id=(process.env.LIN_ARGS||'').trim()
@@ -24,6 +24,7 @@ try {
     let points=0, expected=0
     if (id) {
         const game=paths(id)
+        if(process.argv[3]) source(process.argv[3],'src/_fixture.lin')
         const recipe=json(inside(game,game+'/tests/layout.json'))
         for (const file of recipe.sources) {
             assert(/^(?:game_bootstrap|gameplay)\/(?:[a-z0-9_]+\/)*[a-z0-9_]+\.lin$/.test(file))
@@ -52,6 +53,7 @@ try {
     assert.equal(native.shift(),transitions,'Native layout transitions')
     assert.equal(native.length,samples*4)
     const report={game:id||null,bare:!id,samples,transitions,landscape:0,portrait:0,rotated:0,points:0,gamePoints:0,assisted:0,mode:{1:0,2:0,3:0}}
+    if(process.argv[3]) report.fixture_sha256=digest(out+'/src/_fixture.lin')
     const failures=new Map()
     for(let k=0;k<samples;k++) {
         const [w,h]=sizes[Math.floor(k/24)]

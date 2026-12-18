@@ -15,6 +15,7 @@ struct Options {
 	starter: Bool = false
 	emulator: Bool = false
 	watch: Bool = false
+	gameArgs: List[String] = []
 	packaged: Bool = false
 	resources: Bool = false
 	feed: Bool = false
@@ -42,6 +43,11 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		let arg = args[i]
 		i += 1
 		if arg == "" { continue }
+		if arg == "--" && cmd == "run" {
+			Require(opt.id != "", "just run <game> [--watch] [--skip-build] -- <game args>")
+			for j in i..args.Len() { if args[j] != "" { opt.gameArgs.Push(args[j]) } }
+			break
+		}
 		if arg == "--help" || arg == "-h" {
 			Println("just setup [--core | game] | just check [--api] [--starter [--orientation landscape|portrait]]")
 			Println("just new|migrate <game> [--orientation landscape|portrait]")
@@ -185,6 +191,10 @@ pub fun Main() -> I64 {
 	}
 	if cmd == "test-editor" || cmd == "bench-editor" {
 		EditorTests(os.Env("LIN_ARGS").Trim(), cmd == "bench-editor")
+		return 0
+	}
+	if cmd == "replay" || cmd == "test-layout" {
+		LogicChecks(cmd,os.Env("LIN_ARGS").Trim())
 		return 0
 	}
 	if cmd == "test-sdk" { TestSdk(); return 0 }
@@ -439,10 +449,9 @@ pub fun Main() -> I64 {
 		}
 		if cmd == "run" {
 			let flags = ["--path", g.editor]
-			if opt.watch {
-				flags.Push("--")
-				flags.Push("--watch=" + Absolute(g.root + "/feed"))
-			}
+			if opt.watch || opt.gameArgs.Len() > 0 { flags.Push("--") }
+			if opt.watch { flags.Push("--watch=" + Absolute(g.root + "/feed")) }
+			for arg in opt.gameArgs { flags.Push(arg) }
 			Run(Engine(), flags, "", "")
 		}
 		if cmd == "test" {

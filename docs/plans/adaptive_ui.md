@@ -35,7 +35,7 @@ Godot 等比缩放整个设计区域，沿剩余空间扩展画布。下表为�
 
 1. 在 [battlefield.tscn](../../examples/tower/godot/view/battlefield.tscn) 中用直接子节点 `WorldBounds` 框出要完整显示的范围。它是仅编辑器显示的 `ReferenceRect`，保持左上锚点、无旋转和缩放。装饰可以延伸到框外。起步模板的 `Field` 使用相同约定。
 2. `WorldBounds`、`FitWorld` 和 `PlaceWorld` 负责将关卡等比居中到 `field`。只移动和缩放战场根节点。敌人和子弹直接使用 Lin 的关卡局部坐标，HUD 保持独立。
-3. [开局读取](../../examples/tower/fixed/game_bootstrap/view/battlefield.lin) 将 `Road` 的采样点和 `Plots/Plot0` 到 `Plot7` 的位置转换到关卡局部坐标。道路当前支持 2 到 541 个点，模拟距离按每段 10 单位累计。编辑时应保持采样间距均匀。改动地图后需复核[离线回放基准](../../examples/tower/tests/replay/gameplay/field/fixture.lin)、[布局测试地块](../../examples/tower/tests/layout/check.lin)和波次结果。
+3. Tower 的[地图适配层](../../examples/tower/fixed/game_bootstrap/view/map.lin)读取 Godot 场景或写入 Lin 保存的完整地图，统一使用 `Battlefield` 局部坐标。运行中换图会重新适配屏幕并撤销手势。布局和回放测试从实际场景导出临时快照，八波期望独立校验。节点、采样、存档格式见[地图编辑器约定](../tower_maps.md)。
 4. LinHost 的 `_input` 在 GUI 之前只记录输入快照。按钮用 `pressed`、`button_down` 和 `button_up` 触发命令。只有剩余事件经 `_unhandled_input` 进入游戏 `OnInput`。输入的 `px`、`py` 是带小数的画布坐标。不要再次除以屏幕比例。
 5. 选择地块时用 `world.LocalX` 和 `world.LocalY` 转回关卡坐标。卡片拖放用 Godot 的按钮捕获和释放快照，检查指针编号、取消状态和布局版本。地块过密时由原生候选按钮消歧。
 
