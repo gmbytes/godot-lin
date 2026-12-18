@@ -8,7 +8,7 @@
 
 ### 1. 在 Windows 上运行 Tower
 
-在 Windows x64 上准备 Git、[just](https://github.com/casey/just) 和 [Node.js 24](https://nodejs.org/dist/latest-v24.x/)。使用 WinGet 安装 Git 和 just 后，重新打开终端。Node.js 用于编辑器集成与自动化测试。
+在 Windows x64 上准备 Git、[just](https://github.com/casey/just) 和 [Node.js 24](https://nodejs.org/dist/latest-v24.x/)。根目录使用 just 1.46.0 引入的[命名选项](https://just.systems/man/en/attributes.html)，请使用该版本或更新版本。使用 WinGet 安装 Git 和 just 后，重新打开终端。Node.js 用于编辑器集成与自动化测试。
 
 ```text
 winget install --exact --id Git.Git
@@ -104,7 +104,19 @@ just wechat-targets tower
 
 ## 创建自己的游戏
 
-下面以 `my_game` 为项目 ID，按[命名规范](docs/naming.md)使用小写字母、数字和下划线。默认横屏画布为 1920 × 1080。添加 `--orientation portrait` 可创建 1080 × 1920 的竖屏项目。两者都由 Godot 等比缩放，在较长的一边扩展可见画布。
+**独立游戏**　在框架根目录执行第一条命令，直接在同级目录创建 1080 × 1920 的竖屏工程。进入新目录后，Just 命令自动使用该游戏的 ID。
+
+```text
+just new my_game --orientation portrait --output ../my_game
+cd ../my_game
+just setup
+just test
+just run
+```
+
+`--output` 指定独立工程的根目录。相对路径以框架仓库根目录为准，也可指定本地盘符绝对路径。请使用尚不存在的目录，含空格的路径加双引号。工程自带 `justfile`、`framework.lock.json` 和 `vendor/` 下的 SDK 快照。游戏源码在新工程的 `games/my_game/`，在其中编辑 `godot/project.godot` 和 `fixed/`。原仓库不会新增游戏。详见[独立仓库与升级](docs/framework.md#独立仓库)。
+
+**同仓游戏**　省略 `--output` 就会在当前仓库的 `games/my_game/` 建项，后续命令带上游戏 ID。按[命名规范](docs/naming.md)使用小写字母、数字和下划线。两种方式都默认横屏 1920 × 1080，可用 `--orientation portrait` 切换为竖屏。Godot 等比缩放，在较长的一边扩展可见画布。
 
 ```text
 just new my_game

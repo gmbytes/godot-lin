@@ -15,6 +15,7 @@
 | 操作 | Lin 实现 | 输出 |
 |---|---|---|
 | 下载、校验和安装依赖 | [dependencies.lin](workspace/src/dependencies.lin) | `bin/deps/` |
+| 创建独立游戏 | [new_project.lin](workspace/src/new_project.lin)、[sdk.lin](workspace/src/sdk.lin) | `just new <id> --output <目录>` 指定的工程根目录 |
 | 生成绑定与编译 | [api.lin](workspace/src/api.lin)、[pipeline.lin](workspace/src/pipeline.lin) | `bin/games/` |
 | 构建 LinHost 引擎 | [web_engine.lin](workspace/src/web_engine.lin)、[Web 构建配方](../framework/platforms/web/build_engine.just) | `bin/deps/templates/` |
 | 导出各平台 | [platforms.lin](workspace/src/platforms.lin)、[mini.lin](workspace/src/mini.lin)、[wechat.lin](workspace/src/wechat.lin)、[dist.lin](workspace/src/dist.lin) | `bin/dist/` 下可运行或可导入的工程 |

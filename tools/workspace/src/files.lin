@@ -168,6 +168,11 @@ fun SafePath(p: String) {
 fun TryRename(src: String, dst: String, replace: Bool) -> Bool {
 	SafePath(src)
 	SafePath(dst)
+	MoveOnDisk(src,dst,replace)
+}
+
+// Callers must validate both paths. Only standalone project creation accepts an external destination.
+fun MoveOnDisk(src: String, dst: String, replace: Bool) -> Bool {
 	unsafe {
 		let a = process.Wide(Disk(src))
 		let b = process.Wide(Disk(dst))

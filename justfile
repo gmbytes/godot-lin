@@ -109,8 +109,11 @@ list: _tools
 paths *$LIN_ARGS: _tools
     {{tool}} paths
 
-# 从模板新建独立游戏
-new *$LIN_ARGS: _tools
+# 从模板新建游戏，--output <目录> 直接创建带 SDK 版本锁的独立工程
+[arg('LIN_NEW_ORIENTATION', long='orientation')]
+[arg('LIN_NEW_OUTPUT', long='output')]
+[arg('LIN_NEW_HELP', long='help', short='h', value='1')]
+new $LIN_NEW_ORIENTATION='landscape' $LIN_NEW_OUTPUT=':workspace:' $LIN_NEW_HELP='' *$LIN_ARGS: _tools
     {{tool}} new
 
 # 只预览现有工程的迁移差异，保留包名、存档和业务代码

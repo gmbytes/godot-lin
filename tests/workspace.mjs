@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import {readZip,writeZip} from '../tools/shared/archive.mjs'
 import path from 'node:path'
 import {spawnSync} from 'node:child_process'
-import {save,write,read,inside,temporary,exists,spec,files,root} from '../tools/shared/host.mjs'
+import {save,write,read,inside,temporary,exists,spec,files,root,json,digest} from '../tools/shared/host.mjs'
 import {fingerprints,pluginVersion} from './platforms/wechat_check.mjs'
 
 function sandbox(t) {
@@ -12,6 +12,63 @@ function sandbox(t) {
     t.after(()=>work.close())
     return work.dir
 }
+
+test('just new --output creates an isolated, locked game without overwriting a destination',
+    {skip:process.env.LIN_TEST_SOURCE==='standalone'},t=>{
+    const temp=sandbox(t), checkout=temp+'/checkout', game=temp+'/my_game'
+    const source=process.env.LIN_TEST_SOURCE || 'bin/dist/lin_game_'+spec.lin.version.replaceAll('.','_')+'.zip'
+    for(const [name,entry] of readZip(source)) write(inside(checkout,checkout+'/'+name),entry.read())
+    // Use the installed compiler so the test never needs a network download.
+    const lin='/bin/deps/toolchains/lin-'+spec.lin.version+'-windows-x86_64'
+    fs.cpSync(root+lin,checkout+lin,{recursive:true})
+    const create=(args,error)=>{
+        const child=spawnSync('just',['new','my_game',...args],{cwd:checkout,windowsHide:true,encoding:'utf8',timeout:90000})
+        if(child.error) throw child.error
+        const log=child.stdout+child.stderr
+        if(!error) assert.equal(child.status,0,log)
+        else {
+            assert.notEqual(child.status,0,log)
+            assert.match(log,error)
+        }
+    }
+    const args=['--orientation','portrait','--output','../my_game']
+    create(args)
+    const project=game+'/games/my_game', config=json(project+'/game.json')
+    assert.equal(config.product,'my_game')
+    assert.equal(config.display.orientation,'portrait')
+    assert.match(read(project+'/godot/project.godot'),/viewport_width=1080\r?\nwindow\/size\/viewport_height=1920/)
+    assert.match(read(project+'/godot/project.godot'),/window\/handheld\/orientation=1/)
+    assert.match(read(game+'/justfile'),/exec test my_game/)
+    for(const file of ['bootstrap/workspace/src/main.lin','.gitignore','games/my_game/hot/game_logic/.keep'])
+        assert(exists(game+'/'+file),file)
+    const lock=json(game+'/framework.lock.json'), sdk=game+'/vendor/framework-'+lock.version
+    assert.equal(digest(sdk+'.zip'),lock.sha256)
+    assert.deepEqual(json(sdk+'.json'),lock)
+    const kit=readZip(sdk+'.zip')
+    assert(kit.has('sdk.just') && kit.has('plugins/godot-lin-binding/src/scene.lin'))
+    for(const name of kit.keys()) assert(!/^(keys|bin|games|examples|data)\//.test(name),name)
+    for(const file of ['games/my_game','bin/editor/projects.json','bin/dist','keys'])
+        assert(!exists(checkout+'/'+file),file)
+    write(project+'/game.json','keep my edits')
+    create(args,/Output already exists/)
+    assert.equal(read(project+'/game.json'),'keep my edits')
+    create(['--output'],/missing value/)
+    create(['--output','..','--output','../other'],/cannot be passed more than once/)
+    create(['--output','../wrong','extra'],/extra argument/)
+    create(['--output',''],/Specify --output/)
+    assert(!exists(temp+'/wrong') && !exists(temp+'/wrong extra'))
+    create(['--output','../NUL.txt'],/Invalid --output/)
+    create(['--output','../my_game/justfile'],/Output already exists/)
+    const alias=temp+'/alias'
+    fs.symlinkSync(game,alias,'junction')
+    try { create(['--output','../alias/hidden'],/Refusing link/) }
+    finally { fs.unlinkSync(alias) }
+    assert(!exists(game+'/hidden'))
+    const landscape=temp+'/目录/second game - desktop'
+    create(['--output',path.resolve(landscape)])
+    assert.equal(json(landscape+'/games/my_game/game.json').display.orientation,'landscape')
+    assert.deepEqual(json(landscape+'/framework.lock.json'),lock)
+})
 
 test('source package excludes credentials, generated files and SDKs',{skip:process.env.LIN_TEST_SOURCE==='standalone'},()=>{
     const entries = readZip(process.env.LIN_TEST_SOURCE || 'bin/dist/lin_game_'+spec.lin.version.replaceAll('.','_')+'.zip')

@@ -96,6 +96,10 @@ let chapter = services.Row("chapters",godot.Int(1))
 
 ## 独立仓库
 
+新游戏直接用 `just new my_game --orientation portrait --output ../my_game` 创建。进入 `../my_game` 后依次运行 `just setup`、`just test`、`just run`。该目录可以单独纳入版本控制。命令不会初始化 Git、配置远端或复制原仓库的密钥。
+
+工程按当前工作区的框架源码生成 SDK，使用 `0.0.0-local` 加压缩包 SHA-256 的前 12 位作为快照版本。锁文件校验完整摘要。请将 `framework.lock.json`、`vendor/` 内的 ZIP 与 JSON、`bootstrap/`、`justfile` 和游戏源码一起提交。首次运行 `just setup` 会恢复受管目录，准备编译器、Godot 和编辑索引。
+
 工作区根目录可使用以下命令生成本地 SDK 和单个游戏的源码归档。示例版本号用于标记框架交付物，与 Lin 版本和游戏补丁版本各自独立。
 
 ```powershell

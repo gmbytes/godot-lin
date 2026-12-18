@@ -1,0 +1,78 @@
+//! Only the final publication of a new standalone project may leave the workspace.
+import std.fs
+import std.ffi
+import std.strings
+import std.time
+import process
+
+// Resolve relative to the justfile. Do not weaken SafePath for build inputs or cleanup.
+fun StandalonePath(output: String) -> String {
+	let raw = output.Replace("\\","/")
+	Require(raw.Trim() != "" && !raw.StartsWith("/"),"Expected a relative path or local drive path for --output")
+	let full = if raw.Contains(":") { raw } else { Absolute(raw) }
+	Require(full.Len() >= 3 && full.ByteAt(0).IsAsciiAlpha() && full.Slice(1,3) == ":/","Invalid --output path: " + output)
+	var dest = full.Slice(0,2)
+	for part in full.Slice(3,full.Len()).Split("/") {
+		if part == "" || part == "." { continue }
+		if part == ".." {
+			Require(dest.Len() > 2,"Path goes above drive root: " + output)
+			dest = Parent(dest)
+			continue
+		}
+		Require(ArchiveName(part) && part.ToLower() != ".git","Invalid --output path: " + output)
+		dest += "/" + part
+		CheckLink(dest)
+	}
+	Require(dest.Len() > 2 && !fs.Exists(Disk(dest)), "Output already exists: " + dest)
+	dest
+}
+
+@Extern("CreateDirectoryW", lib: "kernel32")
+unsafe fun CreateProjectDirectory(path: *U16, attributes: I64) -> I32
+
+// A directory cannot be renamed across drives. Only copy into a freshly reserved
+// sibling on the destination drive, then publish with the same no-replace move.
+fun PublishAcrossDrives(src: String, dest: String) -> Bool {
+	let stage = Parent(dest) + "/.lin_new_" + time.NowNanos().ToString()
+	unsafe {
+		let path = process.Wide(Disk(stage))
+		defer { ffi.Free(path as *ffi.CVoid) }
+		if CreateProjectDirectory(path,0) == 0 { return false }
+	}
+	let names = Files(src,[])
+	for file in names {
+		let path = stage + file.Slice(src.Len(),file.Len())
+		if !fs.EnsureDir(Disk(Parent(path))) || !fs.WriteText(Disk(path),Read(file)) || Digest(file) != Digest(path) {
+			RemoveTree(stage)
+			return false
+		}
+	}
+	if MoveOnDisk(stage,dest,false) { return true }
+	RemoveTree(stage)
+	false
+}
+
+fun CreateStandalone(id: String, orientation: String, output: String) {
+	Require(ValidID(id),"Invalid game ID: " + id)
+	let dest = StandalonePath(output)
+	let tmp = Temp(CACHE)
+	let game = tmp + "/template"
+	let source = tmp + "/source"
+	PrepareStarter(game,id,orientation)
+	let sdk = StageSdk(tmp,"")
+	StandaloneSource(id,game,source,sdk)
+	CheckGameLayout(source+"/games/"+id)
+	let parent = Parent(dest)
+	Require(parent.Len() == 2 || fs.EnsureDir(Disk(parent)), "Cannot create output parent: " + parent)
+	_ = StandalonePath(dest)
+	SafePath(source)
+	let sameDrive = Absolute(source).Slice(0,2).ToLower() == dest.Slice(0,2).ToLower()
+	let ok = if sameDrive { MoveOnDisk(source,dest,false) } else { PublishAcrossDrives(source,dest) }
+	RemoveTree(tmp)
+	Require(ok, "Cannot create standalone project. Choose a new writable directory: " + dest)
+	Println(dest + " · " + orientation + " · " + Base(sdk))
+	Println("cd " + Quote(dest))
+	Println("just setup")
+	Println("just test")
+	Println("just run")
+}

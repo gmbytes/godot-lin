@@ -115,6 +115,13 @@ fun TestTargetLayout(t: ^testing.Test) {
 @Test
 fun TestOptions(t: ^testing.Test) {
 	t.Equal(Parse("new",["demo"]).orientation,"landscape")
+	t.Equal(Parse("new",["demo"]).output,"")
+	let external = Parse("new",["my_game","--orientation","portrait","--output","../my_game"])
+	t.Equal(external.id,"my_game")
+	t.Equal(external.orientation,"portrait")
+	t.Equal(external.output,"../my_game")
+	t.Equal(Parse("new",["demo","--output","..\\my game"]).orientation,"landscape")
+	t.Equal(Parse("new",["demo","--output","..\\my game","--orientation","portrait"]).output,"..\\my game")
 	t.Equal(Parse("new",["demo","--orientation","landscape"]).orientation,"landscape")
 	t.Equal(Parse("new",["demo","--orientation","portrait"]).orientation,"portrait")
 	t.Assert(DisplaySettings("portrait").Contains("viewport_height=1920"),"portrait")
@@ -148,6 +155,26 @@ fun TestOptions(t: ^testing.Test) {
 	t.Assert(opts.skip, "Skip build")
 	t.Equal(Parse("packages", ["demo"]).platform, "all")
 	t.Equal(Parse("patch", ["demo", "--version", "0"]).version, 0)
+}
+
+@Test
+fun TestStandalonePublication(t: ^testing.Test) {
+	let dir = Temp(CACHE)
+	defer { RemoveTree(dir) }
+	let src = dir+"/source"
+	let dst = Absolute(dir+"/own game")
+	t.Equal(StandalonePath(dir+"/nested/../own game"),dst)
+	t.Equal(StandalonePath(dst.Replace("/","\\")),dst)
+	Write(src+"/games/demo/.keep","")
+	Write(src+"/vendor/kit.zip","package\0bytes")
+	// Exercise the cross-drive copy even on machines with a single volume.
+	t.Assert(PublishAcrossDrives(src,dst),"copy and publish a new directory")
+	t.Equal(Read(dst+"/vendor/kit.zip"),"package\0bytes")
+	t.Equal(Read(dst+"/games/demo/.keep"),"")
+	Write(src+"/vendor/kit.zip","changed")
+	t.Assert(!PublishAcrossDrives(src,dst),"never replace an existing directory")
+	t.Equal(Read(dst+"/vendor/kit.zip"),"package\0bytes")
+	t.Equal(Entries(dir).Len(),2)
 }
 
 @Test

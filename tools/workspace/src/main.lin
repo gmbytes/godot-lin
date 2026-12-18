@@ -5,6 +5,7 @@ import std.strings
 
 struct Options {
 	orientation: String = ""
+	output: String = ""
 	id: String = ""
 	platform: String = ""
 	core: Bool = false
@@ -50,7 +51,8 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		}
 		if arg == "--help" || arg == "-h" {
 			Println("just setup [--core | game] | just check [--api] [--starter [--orientation landscape|portrait]]")
-			Println("just new|migrate <game> [--orientation landscape|portrait]")
+			Println("just new <game> [--orientation landscape|portrait] [--output <directory>]")
+			Println("just migrate <game> [--orientation landscape|portrait]")
 			Println("just build|run|test|export|preview|patch|bench|probe <game> [-p platform]")
 			Println("just --list")
 			os.Exit(0)
@@ -108,6 +110,11 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 				opt.orientation = value
 				continue
 			}
+			if arg == "--output" && cmd == "new" {
+				Require(opt.output == "" && value != "" && !value.StartsWith("-"), "Specify --output <directory> once")
+				opt.output = value
+				continue
+			}
 			if (arg == "-p" || arg == "--platform") && Has(["paths", "test", "device", "export", "bench", "preview", "probe", "patch", "updates", "stage-update", "bundle", "packages", "check"], cmd) {
 				opt.platform = value
 				continue
@@ -142,7 +149,10 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		Require(opt.id == "" && ValidID(arg), "Invalid game ID or extra argument: " + arg)
 		opt.id = arg
 	}
-	if cmd == "new" && opt.orientation == "" { opt.orientation = "landscape" }
+	if cmd == "new" {
+		Require(opt.id != "", "just new <game> [--orientation landscape|portrait] [--output <directory>]")
+		if opt.orientation == "" { opt.orientation = "landscape" }
+	}
 	if cmd == "setup" {
 		Require(!opt.core || opt.id == "", "just setup [--core | game]")
 	}
@@ -235,7 +245,22 @@ pub fun Main() -> I64 {
 		Run("node", ["tests/empty_sizes/measure.mjs", cmd], "", "")
 		return 0
 	}
-	let opt = Parse(cmd, os.Env("LIN_ARGS").Split(" "))
+	let input = os.Env("LIN_ARGS").Split(" ")
+	if cmd == "new" {
+		// Just exports named options separately so a quoted path is always one argument.
+		if os.Env("LIN_NEW_HELP") == "1" { input.Push("--help") }
+		let output = os.Env("LIN_NEW_OUTPUT")
+		let direction = os.Env("LIN_NEW_ORIENTATION")
+		if output != "" || direction != "" {
+			input.Push("--orientation")
+			input.Push(direction)
+			if output != ":workspace:" {
+				input.Push("--output")
+				input.Push(output)
+			}
+		}
+	}
+	let opt = Parse(cmd, input)
 	if cmd == "updates" && opt.platform != "windows" {
 		Require(opt.id != "" && Target(opt.platform) == WEB && Channel() == "local","Use just updates <game> [-p windows|web|web-2d|wechat]")
 		ProbeResourceUpdates(LocalProject(opt.id,opt.platform))
@@ -272,7 +297,11 @@ pub fun Main() -> I64 {
 		return 0
 	}
 	if cmd == "new" {
-		Create(opt.id, GamePath(opt.id), opt.orientation)
+		if opt.output != "" {
+			CreateStandalone(opt.id, opt.orientation, opt.output)
+		} else {
+			Create(opt.id, GamePath(opt.id), opt.orientation)
+		}
 		return 0
 	}
 	if cmd == "validate" {

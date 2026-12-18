@@ -181,11 +181,19 @@ fun RenderStarter(temp: String,id: String,orientation: String) {
 	CheckDisplay(temp+"/godot",orientation)
 }
 
-fun Create(id: String, path: String, orientation: String) {
-	Require(ValidID(id) && !fs.Exists(path), "Game already exists or invalid name: " + id)
+// Prepare in an isolated directory. Only a workspace game needs a local editor index.
+fun PrepareStarter(temp: String, id: String, orientation: String) {
 	CheckGame(STARTER)
 	_ = ServiceSources()
 	_ = GameSources(STARTER)
+	RenderStarter(temp,id,orientation)
+	let g = LoadGame(id,temp,temp + "/check","keys/tests/" + id,"windows")
+	Require(g.orientation == orientation, "Starter display mismatch")
+	_ = Collect(g,temp)
+}
+
+fun Create(id: String, path: String, orientation: String) {
+	Require(ValidID(id) && !fs.Exists(path), "Game already exists or invalid name: " + id)
 	let pkg = "org.godotengine.lin." + id
 	for root in ["examples","games"] {
 		for entry in Entries(root) {
@@ -196,10 +204,7 @@ fun Create(id: String, path: String, orientation: String) {
 		}
 	}
 	let temp = Temp("bin/games")
-	RenderStarter(temp,id,orientation)
-	let g = LoadGame(id,temp,temp + "/check","keys/tests/" + id,"windows")
-	Require(g.orientation == orientation, "Starter display mismatch")
-	_ = Collect(g,temp)
+	PrepareStarter(temp,id,orientation)
 	Dir(Parent(path))
 	if path == "games/" + id { PublishGame(id,temp,path) } else { Rename(temp,path,false) }
 	Println(Absolute(path) + " · " + orientation)

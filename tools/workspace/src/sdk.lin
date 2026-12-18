@@ -18,12 +18,10 @@ fun PublishSdk(tmp: String, names: List[String]) {
 	}
 }
 
-fun StandaloneSource(id: String, dir: String, archive: String, lock: String) {
-	let game = GamePath(id)
+fun StandaloneSource(id: String, game: String, dir: String, sdk: String) {
 	Require(fs.Exists(game+"/game.json"),"Missing game " + id)
-	Copy(archive,dir+"/vendor/"+Base(archive))
-	Write(dir+"/vendor/"+Base(archive).Replace(".zip",".json"),lock)
-	Write(dir+"/"+SDK_LOCK,lock)
+	for ext in [".zip",".json"] { Copy(sdk+ext,dir+"/vendor/"+Base(sdk)+ext) }
+	Copy(sdk+".json",dir+"/"+SDK_LOCK)
 	Write(dir+"/justfile",Read("tools/sdk/standalone.just").Replace("@GAME@",id))
 	Copy("tools/just/lin.just",dir+"/bootstrap/lin.just")
 	Copy(DEPENDENCIES,dir+"/bootstrap/dependencies.json")
@@ -66,21 +64,29 @@ fun TestSdk() {
 	RemoveTree(tmp)
 }
 
-fun PrepareSdk(tmp: String, version: String, game: String) -> List[String] {
-	let base = "framework-"+version
+// 新工程锁定当前工作区的内容快照。显式发布 SDK 时仍使用调用者给出的版本号。
+fun StageSdk(tmp: String, requested: String) -> String {
 	let kit = tmp+"/sdk"
-	let archive = tmp+"/"+base+".zip"
 	StageSources(kit,true)
 	let files = SdkHashes(kit)
+	let archive = tmp+"/framework.zip"
 	_ = PackZip(kit,archive)
-	let lock = DescribeSdk(kit,version,Digest(archive),files)
+	let sum = Digest(archive)
+	let version = if requested == "" { "0.0.0-local"+sum.Slice(0,12) } else { requested }
+	let sdk = tmp+"/framework-"+version
+	Write(sdk+".json",DescribeSdk(kit,version,sum,files))
+	Rename(archive,sdk+".zip",false)
+	sdk
+}
+
+fun PrepareSdk(tmp: String, version: String, game: String) -> List[String] {
+	let sdk = StageSdk(tmp,version)
 	if game != "" {
 		let name = game+"_source_"+version+".zip"
-		StandaloneSource(game,tmp+"/source",archive,lock)
+		StandaloneSource(game,GamePath(game),tmp+"/source",sdk)
 		_ = PackZip(tmp+"/source",tmp+"/"+name)
 		return [name]
 	} else {
-		Write(tmp+"/"+base+".json",lock)
-		return [base+".zip",base+".json"]
+		return [Base(sdk)+".zip",Base(sdk)+".json"]
 	}
 }

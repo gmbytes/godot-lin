@@ -2,6 +2,21 @@
 
 在根目录执行 `just setup`。`just check --api --starter` 独立验证绑定和模板，不向 `games/` 写入游戏。下文的 `my_game` 代表自己的[项目 ID](naming.md)。
 
+**独立目录**　要把游戏作为单独的项目维护，指定一个尚不存在的目录。下面的命令会生成带[SDK 版本锁](framework.md#独立仓库)的竖屏工程。
+
+```text
+just new my_game --orientation portrait --output ../my_game
+cd ../my_game
+just setup
+just build
+just test
+just run
+```
+
+在新目录用 Godot 打开 `games/my_game/godot/project.godot`。本页后续命令中的游戏 ID 在独立工程中可以省略。
+
+**同一工作区**　希望与框架共用源码时，在框架根目录执行以下命令。
+
 ```text
 just new my_game
 just build my_game
