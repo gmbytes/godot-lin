@@ -9,6 +9,20 @@ pub fun World(lane: ^field.Lane) -> services.Bounds {
     services.BoxAt(b.x as F64,b.y as F64,b.w as F64,b.h as F64)
 }
 
+// The road keeps its aspect ratio. Tile the grass beyond it to cover the
+// whole viewport even when the usable play area is shifted by a notch.
+pub fun CoverBackground(fieldNode:godot.Node,a:services.LayoutSnapshot,tr:services.CanvasTransform) {
+    if tr.scale <= 0.0 { return }
+    let ground = godot.Obj(fieldNode.GetNode("Backdrop/Ground").id)
+    let center = ground.Call("get_position").Position()
+    let x = tr.X(center.x as F64)
+    let y = tr.Y(center.y as F64)
+    let w = services.Larger(5120.0,(services.Larger(x,a.width-x)+2.0)*2.0/tr.scale)
+    let h = services.Larger(3200.0,(services.Larger(y,a.height-y)+2.0)*2.0/tr.scale)
+    let origin = godot.Vector2.New(((5120.0-w)*0.5) as F32,((3200.0-h)*0.5) as F32)
+    _ = ground.Call("set_region_rect",godot.BoxRect2(godot.Rect2.New(origin,godot.Vector2.New(w as F32,h as F32))))
+}
+
 fun Coordinate(n: F64) -> I64 {
     if n >= -field.LIMIT as F64 && n <= field.LIMIT as F64 {
         return (if n < 0.0 { n-0.5 } else { n+0.5 }) as I64

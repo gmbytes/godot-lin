@@ -1,0 +1,71 @@
+//! Both roots use a single design space. The Godot viewport may be larger due to expand.
+@file:NoGC
+
+pub const DOCK_GRID = 4
+
+fun UsableRect(m: ScreenMetrics,k:F64,dp:F64) -> Bounds {
+    let safe = SafeBounds(m,k,k)
+    let cap = m.capsule
+    if cap.w <= 0.0 || cap.h <= 0.0 || safe.w <= 0.0 || safe.h <= 0.0 { return safe }
+    let l = cap.x/k
+    let r = (cap.x+cap.w)/k
+    let t = cap.y/k
+    let b = (cap.y+cap.h)/k
+    let x2 = safe.x+safe.w
+    let y2 = safe.y+safe.h
+    if r <= safe.x || b <= safe.y || l >= x2 || t >= y2 { return safe }
+    // Keep the largest continuous usable rectangle. A capsule already hidden by the
+    // safe inset costs no additional space. Do not stretch the game to a smaller scale.
+    let gap = 4.0*dp
+    var rect = BoxAt(safe.x,b+gap,safe.w,Larger(0.0,y2-b-gap))
+    let upper = Larger(0.0,t-gap-safe.y)
+    if upper > rect.h { rect = BoxAt(safe.x,safe.y,safe.w,upper) }
+    let left = Larger(0.0,l-gap-safe.x)
+    let right = Larger(0.0,x2-r-gap)
+    if left*safe.h > rect.w*rect.h { rect = BoxAt(safe.x,safe.y,left,safe.h) }
+    if right*safe.h > rect.w*rect.h { rect = BoxAt(r+gap,safe.y,right,safe.h) }
+    rect
+}
+
+pub fun ComputeMountLayout(m:ScreenMetrics,portrait:Bool,version:I64) -> LayoutSnapshot {
+    var a = LayoutSnapshot{portrait:portrait;version:version;mode:DOCK_GRID}
+    if !(m.width > 0.0 && m.height > 0.0 && m.density > 0.0) { return a }
+    let k = (if portrait { m.height } else { m.width })/1920.0
+    let dp = m.density/k
+    a.scale = k
+    a.scaleY = k
+    a.width = m.width/k
+    a.height = m.height/k
+    let ratio = if portrait { Smaller(m.width/1080.0,m.height/1920.0) } else { Smaller(m.width/1920.0,m.height/1080.0) }
+    a.rootX = if m.canvasWidth > 0.0 { m.canvasWidth/a.width } else { k/ratio }
+    a.rootY = if m.canvasHeight > 0.0 { m.canvasHeight/a.height } else { k/ratio }
+    a.rotated = if portrait { m.width > m.height } else { m.height > m.width }
+    a.fontScale = Larger(1.0,Smaller(m.fontScale,1.6))
+    a.touch = 44.0*dp
+    a.safe = UsableRect(m,k,dp)
+    let r = a.safe
+    if a.rotated || r.w <= 0.0 || r.h <= 0.0 { return a }
+    // Use physical bounds divided by density once, avoiding drift at profile thresholds.
+    a.grid = SolveSlots(r.w*k/m.density+0.0000001,r.h*k/m.density+0.0000001)
+    if a.grid.preset == 0 { return a }
+    a.gap = Larger(4.0,a.grid.gap)*dp
+    a.header = SlotRow(a,TOP)
+    a.dock = SlotRow(a,BOTTOM)
+    a.field = if a.grid.collapsed { SlotRow(a,CENTER) } else { SlotRect(a,CENTER) }
+    let scale = Larger(1.0,dp*0.62)
+    let w = Smaller(r.w-2.0*a.gap,640.0*scale)
+    let h = Smaller(r.h-2.0*a.gap,388.0*scale)
+    a.dialog = BoxAt(r.x+(r.w-w)*0.5,r.y+(r.h-h)*0.5,Larger(0.0,w),Larger(0.0,h))
+    a.ready = a.field.w > 0.0 && a.field.h > 0.0
+    a
+}
+
+// Position a dropdown within the same safe rectangle as its trigger. If the
+// requested minimum cannot fit, the caller must use a compact or scrolling view.
+pub fun FitPopup(a:LayoutSnapshot,preferred:Bounds,minWidth:F64,minHeight:F64) -> Bounds {
+    let r = a.safe.Inset(a.gap)
+    if !a.ready || minWidth < 0.0 || minHeight < 0.0 || r.w < minWidth || r.h < minHeight { return Bounds{} }
+    let w = Smaller(r.w,Larger(preferred.w,minWidth))
+    let h = Smaller(r.h,Larger(preferred.h,minHeight))
+    BoxAt(Larger(r.x,Smaller(preferred.x,r.x+r.w-w)),Larger(r.y,Smaller(preferred.y,r.y+r.h-h)),w,h)
+}

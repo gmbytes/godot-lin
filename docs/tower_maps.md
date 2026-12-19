@@ -30,11 +30,11 @@ fun PlayEditedMap(g: ^Game,edited: ^field.Lane) -> Bool {
 
 ## 编辑器输出 Godot 场景
 
-在 [main.tscn](../examples/tower/godot/main.tscn) 中保留与 `Runtime` 同级的 `Battlefield` 实例。编辑器可以直接产出兼容的 `.tscn`。建议从现有战场模板复制节点结构，替换几何和主题资源。
+在 [main.tscn](../examples/tower/godot/main.tscn) 中保留 `SceneRoot/Battlefield`。世界根 `SceneRoot`、屏幕根 `UIRoot` 和宿主 `Runtime` 为平级节点。编辑器可以直接产出兼容的 `.tscn`。建议从现有战场模板复制节点结构，替换几何和主题资源。
 
 | 节点 | 约定 |
 |---|---|
-| `Battlefield` | `Node2D` 根节点。位置和缩放由屏幕适配接管，HUD 位于独立的 `CanvasLayer` |
+| `Battlefield` | `SceneRoot` 下的 `Node2D`。位置和缩放由 `FitWorld` 接管。HUD 位于 `UIRoot/UIMain`，守卫等级标记由 `Projected` 显示 |
 | `WorldBounds` | 直接子节点 `ReferenceRect`，左上锚点、无旋转缩放、忽略鼠标，仅编辑器显示。框内为需要完整显示的区域 |
 | `Road` | `Line2D`，点序从入口到终点。每段固定 10 个模拟距离单位。按近似等距采样，避免速度突变 |
 | `Plots/Plot0` 至 `Plot7` | 八个 [plot.tscn](../examples/tower/godot/view/plot.tscn) 实例。编号决定建造位 ID，树中顺序可变。保留守卫、等级、选择和攻击范围节点 |

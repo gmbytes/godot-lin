@@ -36,15 +36,34 @@ pub fun RefreshScreen(portrait: Bool,force: Bool) -> Bool {
         w = config.Call("get_setting",godot.Str("display/window/size/window_width_override")).Integer() as F64
         h = config.Call("get_setting",godot.Str("display/window/size/window_height_override")).Integer() as F64
     }
-    if !force && w == ctx.metrics.width && h == ctx.metrics.height && cw == ctx.metrics.canvasWidth && ch == ctx.metrics.canvasHeight && ctx.ticks%12 != 0 { return false }
+    let period = if AutoRotate() { 6 } else { 12 }
+    if !force && w == ctx.metrics.width && h == ctx.metrics.height && cw == ctx.metrics.canvasWidth && ch == ctx.metrics.canvasHeight && ctx.ticks%period != 0 { return false }
     var m = MeasureWindow(w,h)
     m.canvasWidth = cw
     m.canvasHeight = ch
     m.fontScale = Larger(m.fontScale,ctx.fontPercent as F64/100.0)
-    if !force && SameMetrics(m,ctx.metrics) && ctx.layout.portrait == portrait { return false }
+    let upright = if AutoRotate() { IsPortraitWindow(m) } else { portrait }
+    if !force && SameMetrics(m,ctx.metrics) && ctx.layout.portrait == upright { return false }
+    if HasUIMount() {
+        var next = WindowLayout(m,upright,ctx.layout.version+1)
+        if m.turn != 0 || ctx.layout.turn != 0 {
+            // Godot applies this transform to all canvas layers and its inverse
+            // to incoming GUI and gameplay events, including touch drags.
+            let x = if m.turn == 0 { godot.Vector2.New(1.0,0.0) } else { godot.Vector2.New(0.0,(m.turn as F64*CanvasZoom(m)) as F32) }
+            let y = godot.Vector2.New(-x.y,x.x)
+            let origin = godot.Vector2.New(if m.turn == 1 { cw as F32 } else { 0.0 },if m.turn == -1 { ch as F32 } else { 0.0 })
+            _ = host.Call("get_viewport").Call("set_global_canvas_transform",godot.BoxTransform2D(godot.Transform2D.New(x,y,origin)))
+        }
+        if !CommitUIRoots(next) {
+            next.ready = false
+            _ = WriteLog(3,"UI","Invalid viewport roots during layout")
+        }
+        ctx.layout = next
+    } else {
+        ctx.layout = ComputeLayout(m,portrait,ctx.layout.version+1,ctx.layout.mode)
+    }
     ctx.metrics = m
-    ctx.layout = ComputeLayout(m,portrait,ctx.layout.version+1,ctx.layout.mode)
-    ctx.pointer = -1
+    CancelPointer()
     LayoutPages()
     _ = Host().AsNode2D().QueueRedraw()
     true

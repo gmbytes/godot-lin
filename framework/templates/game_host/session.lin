@@ -34,6 +34,8 @@ fun CommandVM(vm: ^GameVM, op: I64, first: I64, second: I64) -> I64 {
         let mark = godot.Mark()
         let previous = services.SwapServices(vm.token)
         defer { godot.ReleaseTo(mark); _ = services.SwapServices(previous) }
+        // A synthetic cancelled release only resets the native GUI capture.
+        if services.CancellingPointer() { return 0 }
         if services.PageCommand(op) { return 0 }
         return OnCommand(game,op,first,second)
     }
@@ -138,6 +140,11 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
         if DebugBuild() { services.EnableTimings(true) }
         let mounted = services.Mount(GameId(),TargetId(),RuleMode(),Fingerprint())
         if mounted != 0 { Trace("ERROR: Signed package rejected at check " + I64ToString(mounted)); services.Quit(1); return }
+        if services.HasUIMount() && !services.BindUIRoots() {
+            Trace("ERROR: UI mount contract failed at " + VmString(services.MountFailure()))
+            services.Quit(1)
+            return
+        }
         if Adaptive() { _ = services.RefreshScreen(Portrait(),true) }
         if !services.InitializePages() { Trace("ERROR: Shared page initialization failed"); services.Quit(1); return }
         let game = NewGame(vm.node)
@@ -155,6 +162,7 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
         Trace("LIN_GAME_READY game="+GameId()+" target="+TargetId()+" mode="+RuleMode())
         _ = vm.node.AsNode2D().QueueRedraw()
     } else if let .Some(game) = vm.game {
+        if (what == -3 || what == -1) && services.CancellingPointer() { return }
         if (what == 16 && EditorBreak(game)) || (what == -1 && EditorStopped()) { return }
         // 第一轮物理回调可能早于 Container 的首次排序，在首帧之后再注入测试事件。
         if what == 16 && services.IsTesting() && !vm.presented { return }
@@ -164,6 +172,8 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
                 _ = services.RefreshScreen(Portrait(),false)
                 services.TimingEnd(services.TIME_LAYOUT,start)
             }
+            let cancel = services.TakeCancellation()
+            if cancel.cancelled { OnInput(game,cancel) }
             if SuiteBuild() { RunSuite(game); return }
             ServiceTick(game)
             if services.IsTesting() {
@@ -178,6 +188,8 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
             OnDraw(game)
             if services.FirstDraw() { Trace("LIN_GAME_DRAWN game="+GameId()+" target="+TargetId()+" time_ms="+I64ToString(services.Milliseconds())) }
         } else if what == -3 {
+            let cancel = services.TakeCancellation()
+            if cancel.cancelled { OnInput(game,cancel) }
             services.ObserveInput(event)
         } else if what == -1 {
             let input = services.UnhandledInput(event)

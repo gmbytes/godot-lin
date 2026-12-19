@@ -196,7 +196,7 @@ fun CheckStarter(platform: String,orientation: String) {
 			Write(g.root + "/page.html", WebPage(g))
 			Run("node", ["tests/platforms/wechat.mjs", "test", g.id, g.root, g.path], "", "")
 		} else {
-			Run("node", ["tests/platforms/web.mjs", "fixture", g.id, g.path, "web", g.root], "", "")
+			Run("node", ["tests/platforms/web.mjs", "fixture", g.id, g.path, g.platform, g.root], "", "")
 		}
 	} else {
 		Compile(g)
@@ -374,8 +374,7 @@ fun CheckWorkspace() {
 			Require(!seen.Has(file.ToLower()), "Case conflict: " + file)
 			seen.Add(file.ToLower())
             let ext = path.Path.New(file.ToLower()).Ext()
-            // The official GDScript comparison is only loaded by the isolated benchmark.
-            Require(file == BENCH_GD || (!Has([".gd",".gdc",".gde"], ext) && !file.EndsWith(".gd.uid")), "GDScript is outside the Lin runtime contract: " + file)
+            Require(!Has([".gd",".gdc",".gde"], ext) && !file.EndsWith(".gd.uid"), "GDScript is outside the Lin runtime contract: " + file)
             if file.EndsWith(".lin") && (file.StartsWith("framework/bindings/") || file.StartsWith("framework/fixed/") || file.StartsWith("framework/platforms/")) {
                 Require(Has(Read(file).Replace("\r","").Split("\n"),"@file:NoGC"),"Framework file requires @file:NoGC: "+file)
             }

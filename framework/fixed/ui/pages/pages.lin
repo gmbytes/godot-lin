@@ -8,6 +8,7 @@ const PAGE_PRIMARY = 2147483646
 const PAGE_BACK = 2147483647
 
 fun DialogLayer() -> godot.Node {
+    if HasUIMount() { return UILayer(UI_MODAL) }
     let nav = &Current().navigation
     if nav.layer != 0 { return godot.Node{id:nav.layer} }
     let layer = godot.NewObject("CanvasLayer")
@@ -27,8 +28,9 @@ fun RegisterPage(name: String,path: String) -> Bool {
     let panel = scene.Call("instantiate")
     let root = godot.Node{id:panel.Id()}
     if !root.IsValid() { return false }
-    if !root.GetButton("Card/Primary").Pressed().Connect(godot.Callable.New(Host(),PAGE_PRIMARY)) ||
-        !root.GetButton("Card/Back").Pressed().Connect(godot.Callable.New(Host(),PAGE_BACK)) ||
+    if HasUIMount() { _ = panel.Call("set_z_index",godot.Int(0)) }
+    if !root.GetButton("Card/Primary").Pressed().Connect(godot.Callable.New(Host(),PAGE_PRIMARY as I32)) ||
+        !root.GetButton("Card/Back").Pressed().Connect(godot.Callable.New(Host(),PAGE_BACK as I32)) ||
         !DialogLayer().AddChild(root) { _ = root.FreeDetached(); return false }
     if !RegisterUI(name,root) || !Set(Store("shared_pages"),name,godot.Flag(true)) {
         _ = root.QueueFree()
@@ -73,6 +75,7 @@ fun LayoutPages() {
     let nav = &Current().navigation
     let key = TopUI()
     nav.modal = key.Valid() && Store("shared_pages").Call("has",key).Boolean()
+    if HasUIMount() { UpdateInputGuard(if key.Valid() { View(key) } else { godot.V{} }) }
     if !nav.modal { return }
     let a = Screen()
     let page = View(key)
@@ -105,7 +108,7 @@ fun PageAction(key: godot.V) {
 pub fun PageCommand(op: I64) -> Bool {
     if op != PAGE_PRIMARY && op != PAGE_BACK { return false }
     let nav = &Current().navigation
-    if nav.modal && nav.pending == 0 && Screen().ready {
+    if nav.modal && nav.pending == 0 && Screen().ready && !ExclusiveActive() {
         if op == PAGE_BACK { _ = BackUI() } else { PageAction(TopUI()) }
     }
     true
@@ -113,6 +116,7 @@ pub fun PageCommand(op: I64) -> Bool {
 
 // 开窗请求入队即阻断战场。Enter / Space 交给获得焦点的 Button。
 pub fun PageInput(event: Input) -> Bool {
+    if ExclusiveActive() { return true }
     if !PageActive() { return false }
     if Current().navigation.modal && event.kind == 2 && event.pressed && event.key == 4194305 { _ = BackUI() }
     true

@@ -1,0 +1,43 @@
+//! One call into Lin per timed batch. All individual calls go to Godot.
+@file:Unsafe
+@file:NoGC
+import std.ffi
+import godot
+
+fun Create(id: I64) -> USize { id as USize }
+fun Release(handle: USize) {}
+fun Dispatch(data: USize, obj: USize, args: *USize, argc: I64, out: USize, err: *godot.CallError) {
+    err.error = 0
+    var score: I64 = -1
+    if argc == 3 && godot.Kind(args[0]) == 2 && godot.Kind(args[1]) == 2 && godot.Kind(args[2]) == 2 {
+        score = godot.MeasureBatch(godot.IntValue(args[0]),godot.IntValue(args[1]),godot.IntValue(args[2]))
+    }
+    godot.ReturnInt(out,score)
+}
+
+fun Empty(data: USize, obj: USize, args: *USize, argc: I64, out: USize, err: *godot.CallError) {
+    err.error = 0
+    var zero: I32 = 0
+    godot.ReturnWords(out,&zero,0)
+}
+
+fun Initialize(data: USize, level: I32) {
+    if level == 2 {
+        _ = godot.Register(ffi.CFunc.Of(Dispatch).Addr() as USize,ffi.CFunc.Of(Empty).Addr() as USize,
+                           ffi.CFunc.Of(Create).Addr() as USize,ffi.CFunc.Of(Release).Addr() as USize)
+    }
+}
+
+fun Finalize(data: USize, level: I32) {
+    if level == 2 { godot.Stop() }
+}
+
+@Export("lin_godot_init")
+pub fun Init(proc: USize, lib: USize, init: *godot.InitInfo) -> U8 {
+    if !godot.Start(proc,lib) { return 0 }
+    init.minimum_initialization_level = 2
+    init.userdata = 0
+    init.initialize = ffi.CFunc.Of(Initialize).Addr() as USize
+    init.deinitialize = ffi.CFunc.Of(Finalize).Addr() as USize
+    1
+}

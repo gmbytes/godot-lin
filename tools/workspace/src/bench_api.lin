@@ -1,0 +1,179 @@
+//! Developer-only CPU benchmark. No example, project template or export calls this command.
+import std.fs
+import std.time
+import std.json
+import process
+
+const BENCH = "tests/bench_api"
+const BENCH_DEPS = "bin/deps/bench_api"
+const BENCH_REPORTS = "bin/reports/perf/bindings"
+
+fun BenchInstall(id: String) -> String {
+	let spec = Json(BENCH + "/dotnet.json").Get(id)
+	let url = Field(spec, "url")
+	let path = BENCH_DEPS + "/" + id + "_" + Field(spec,"version")
+	let program = path + "/" + Field(spec, "executable")
+	SafePath(program)
+	let lock = BuildLock("bench_" + id)
+	defer { ReleaseBuildLock(lock) }
+	if !fs.Exists(program) {
+		let zip = DEPS + "/downloads/" + Base(url)
+		Download(url, zip, Field(spec, "sha512"))
+		let tmp = Temp(BENCH_DEPS)
+		Run("tar.exe", ["-xf",zip,"-C",tmp],"","")
+		Require(fs.Exists(tmp + "/" + Field(spec,"executable")), "Unexpected benchmark archive " + zip)
+		// Windows can keep files open briefly after extracting the SDK.
+		for _ in 0..100 {
+			if TryRename(tmp,path,false) { break }
+			time.SleepMillis(100)
+		}
+		Require(fs.Exists(program),"Cannot install benchmark tool " + tmp + " to " + path)
+	}
+	Checksum(program,Field(spec,"sha256"))
+	if id == "godot" { Checksum(program.Replace("_console.exe",".exe"),Field(spec,"engine_sha256")) }
+	program
+}
+
+fun BenchApi(args: String) {
+	Require(fs.Exists(BENCH + "/runner.gd.in"), "Run just bench-api in the framework source checkout")
+	if args == "--verify" {
+		Require(fs.Exists(BENCH_REPORTS + "/index.html"),"Run just bench-api or just bench-api --dotnet first")
+		Run("node",[BENCH + "/verify.mjs",BENCH_REPORTS,"--latest"],"","")
+		return
+	}
+	let flags = args.Split(" ")
+	for flag in flags { Require(Has(["","--dotnet","--quick","--prepare"],flag),"just bench-api [--dotnet] [--quick | --prepare] or just bench-api --verify") }
+	Require(!Has(flags,"--quick") || !Has(flags,"--prepare"),"Choose either --quick or --prepare")
+	let managed = Has(flags, "--dotnet")
+	InstallEngine()
+	var engine = Engine()
+	var sdk = ""
+	if managed {
+		engine = BenchInstall("godot")
+		Write(Parent(engine) + "/_sc_","")
+		sdk = BenchInstall("sdk")
+		process.Set("DOTNET_ROOT",Absolute(Parent(sdk)))
+		process.Set("DOTNET_CLI_HOME",Absolute(BENCH_DEPS + "/home"))
+		process.Set("NUGET_PACKAGES",Absolute(BENCH_DEPS + "/packages"))
+		process.Set("DOTNET_CLI_TELEMETRY_OPTOUT","1")
+		process.Set("DOTNET_NOLOGO","1")
+		process.Set("DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE","1")
+		Run(sdk,["--version"],"","")
+	}
+	if managed { Run(engine,["--version"],"","") }
+	if Has(flags,"--prepare") { return }
+	let quick = Has(flags,"--quick")
+	let destination = BENCH_REPORTS + "/object_glue/" + time.NowNanos().ToString()
+	Require(!fs.Exists(destination),destination)
+	Dir(destination)
+	Println("Benchmark directory " + destination)
+	let work = Temp(CACHE + "/bench_api")
+	let project = work + "/standard"
+	let source = work + "/source"
+	process.Set("APPDATA",Absolute(work + "/appdata"))
+	let version = destination + "/engine.txt"
+	Run(engine,["--version"],"",version)
+	Require(Read(version).Contains(Field(Spec("godot"),"commit").Slice(0,9)),"Benchmark engine revision mismatch")
+	StageBinding(source,false,["Node"],false)
+	Copy(BENCH + "/lin.toml",source + "/lin.toml")
+	Copy(BENCH + "/host.lin",source + "/src/host.lin")
+	Copy(BENCH + "/batch.lin",source + "/godot/src/bench_batch.lin")
+	Dir(project)
+	Run(Absolute(Compiler()),["build","--no-cache","--shared","--target",WINDOWS,"-o",Absolute(project + "/api.dll")],source,destination + "/lin.log")
+	Write(project + "/.godot/extension_list.cfg","res://api.gdextension\n")
+	Write(project + "/api.gdextension",Read(PLATFORMS + "/native/game.gdextension").Replace("res://addons/godot_lin/bin/game.dll","res://api.dll"))
+	Copy(BENCH + "/runner.gd.in",project + "/runner.gd")
+	Copy(BENCH + "/cases.json",project + "/cases.json")
+	let comparison = work + "/managed"
+	Copy(BENCH + "/project.godot.in",project + "/project.godot")
+	if managed {
+		Tree(project,comparison,[])
+		let config = Read(project + "/project.godot").Replace("PackedStringArray(\"4.8\")","PackedStringArray(\"4.8\", \"C#\")")
+		Write(comparison + "/project.godot",config + "\n[dotnet]\nproject/assembly_name=\"ApiBench\"\n")
+		Copy(BENCH + "/probe.csproj.in",comparison + "/ApiBench.csproj")
+		Copy(BENCH + "/managed_probe.cs.in",comparison + "/ManagedProbe.cs")
+		let feed = Absolute(Parent(engine) + "/GodotSharp/Tools/nupkgs").Replace("&","&amp;")
+		Write(comparison + "/NuGet.Config","<configuration><packageSources><clear/><add key=\"Godot\" value=\"" + feed + "\" /></packageSources></configuration>\n")
+		Run(Absolute(sdk),["build","ApiBench.csproj","-c","Debug","--disable-build-servers","--nologo"],comparison,destination + "/managed.log")
+		Require(Digest(comparison + "/api.dll") == Digest(project + "/api.dll"),"Lin DLL changed across hosts")
+	}
+	let inputs = ["\"api.dll\":" + Quote(Digest(project + "/api.dll"))]
+	if managed { inputs.Push("\"ApiBench.dll\":" + Quote(Digest(comparison + "/.godot/mono/temp/bin/Debug/ApiBench.dll"))) }
+	for file in ["host.lin","batch.lin","cases.json","project.godot.in","runner.gd.in","lin.toml","probe.csproj.in","managed_probe.cs.in","dotnet.json"] {
+		if !managed && Has(["probe.csproj.in","managed_probe.cs.in","dotnet.json"],file) { continue }
+		inputs.Push(Quote(file) + ":" + Quote(Digest(BENCH + "/" + file)))
+	}
+	let mode = if quick { "quick" } else { "full" }
+	let processes = if quick { 1 } else { 3 }
+	let captures: List[String] = []
+	let csv = StringBuilder.New()
+	csv.Append("host,process,round,phase,group,id,case,position,language,iterations,elapsed_us,checksum\n")
+	for i in 0..processes {
+		let order = if managed { if i % 2 == 0 { ["managed","standard"] } else { ["standard","managed"] } } else { ["standard"] }
+		for flavor in order {
+			let cs = flavor == "managed"
+			let cwd = if cs { comparison } else { project }
+			let exe = if cs { engine } else { Engine() }
+			let tag = flavor + "_" + i.ToString()
+			let log = destination + "/" + tag + ".log"
+			Println("Running " + flavor + " " + mode + " " + (i+1).ToString() + "/" + processes.ToString())
+			Run(Absolute(exe),["--headless","--path",".","--quit-after","3000","--script","res://runner.gd","--",flavor,mode,i.ToString()],cwd,log)
+			let output = Read(log)
+			if !output.Contains("BENCH_OK") || output.Contains("ERROR:") || output.Contains("WARNING:") { Println(output); Require(false,"Invalid benchmark " + log) }
+			let file = destination + "/" + tag + ".json"
+			Copy(cwd + "/raw_" + i.ToString() + ".json",file)
+			csv.Append(BenchSamples(Json(file),flavor,i,quick))
+			captures.Push(Read(file))
+		}
+	}
+	Write(destination + "/samples.csv",csv.Build())
+	let data = "{\"id\":" + Quote(Base(destination)) + ",\"lin\":" + Quote(Version()) + ",\"sha256\":{" + String.Join(inputs,",") + "},\"cases\":" + Read(project + "/cases.json") + ",\"runs\":[" + String.Join(captures,",") + "]}"
+	Write(destination + "/data.json",data)
+	Write(destination + "/report.html",Read(BENCH + "/report.html").Replace("/*BENCH_STATS*/",Read(BENCH + "/stats.mjs")).Replace("BENCH_DATA",data.Replace("<","\\u003c")))
+	Run("node",[BENCH + "/verify.mjs",destination],"",destination + "/verify.log")
+	Println(Read(destination + "/verify.log").Trim())
+	// Publish the verified full report in one move. Quick checks never replace it.
+	if !quick {
+		Copy(destination + "/report.html",work + "/index.html")
+		Rename(work + "/index.html",BENCH_REPORTS + "/index.html",true)
+		Println("Latest " + Absolute(BENCH_REPORTS + "/index.html"))
+	}
+	RemoveTree(work)
+	Println("PASS " + destination + "/report.html")
+}
+
+fun BenchSamples(run: ^json.JsonValue, flavor: String, part: I64, quick: Bool) -> String {
+	let rounds = if quick { 1 } else { 6 }
+	let warm = if quick { 1 } else { 3 }
+	let langs = if flavor == "managed" { ["gd","lin","cs"] } else { ["gd","lin"] }
+	let cases = Items(Json(BENCH + "/cases.json"))
+	Require(Field(run,"commit") == Field(Spec("godot"),"commit") && Field(run,"flavor") == flavor && Number(run,"process") == part,"Unexpected benchmark identity")
+	let total = cases.Len() * (rounds+warm)
+	Require(cases.Len() == 46 && Items(run.Get("rows")).Len() == total && Number(run,"checks") == total*langs.Len(),"Incomplete benchmark")
+	let csv = StringBuilder.New()
+	let seen: Set[String] = Set.New()
+	for row in Items(run.Get("rows")) {
+		let id = Number(row,"id")
+		let turn = Number(row,"round")
+		let n = Number(row,"n")
+		let token = id.ToString() + "/" + turn.ToString()
+		Require(id >= 0 && id < cases.Len() && turn >= -warm && turn < rounds && !seen.Has(token),"Duplicate or invalid benchmark " + token)
+		seen.Add(token)
+		let item = cases[id]
+		let count = if quick { if id == 45 { 16 } else { 4096 } } else { Number(item,"count") }
+		Require(id == Number(item,"id") && count == n && n > 0 && Items(row.Get("order")).Len() == langs.Len(),token)
+		let order: List[String] = []
+		for entry in Items(row.Get("order")) {
+			let language = Text(entry)
+			Require(Has(langs,language) && !Has(order,language),"Unexpected language " + token)
+			order.Push(language)
+			let sample = row.Get("samples").Get(language)
+			let elapsed = Number(sample,"us")
+			let checksum = Number(sample,"score")
+			Require(elapsed > 0 && checksum >= 0 && checksum == Number(row.Get("samples").Get("gd"),"score"),"Bad timing or checksum " + token)
+			let phase = if turn < 0 { "warmup" } else { "sample" }
+			csv.Append(String.Join([flavor,part.ToString(),turn.ToString(),phase,Field(item,"group"),id.ToString(),Quote(Field(item,"name")),order.Len().ToString(),language,n.ToString(),elapsed.ToString(),checksum.ToString()],",") + "\n")
+		}
+	}
+	csv.Build()
+}

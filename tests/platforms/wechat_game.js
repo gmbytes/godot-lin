@@ -51,12 +51,67 @@ WXWebAssembly.instantiate = async (name,imports) => {
     return WebAssembly.instantiate(await (await request(file)).arrayBuffer(),imports)
 }
 
-async function waitFor(text) {
-    for (let i=0;i<400;i++) {
-        if (messages.some(line=>line.includes(text))) return
+async function waitFor(text,start=0) {
+    for (let i=0;i<(start ? 120 : 400);i++) {
+        if (messages.slice(start).some(line=>line.includes(text))) return
         await delay(100)
     }
     throw Error('Missing '+text)
+}
+
+// The physical WeChat window never changes orientation. Emit only gravity
+// samples, so the production Lin layout and the engine's inverse input
+// transform are both exercised. Never rotate the synthetic touch points.
+let held = 0, listener, timer, sampling=false
+function phone(w,h,dpr) {
+    windowWidth=w
+    windowHeight=h
+    pixelRatio=dpr
+    safeArea={left:0,top:44,right:w,bottom:h-20}
+    capsule={left:w-108,top:50,width:96,height:32}
+}
+function accelerometer() {
+    Object.assign(wx,{
+        startAccelerometer({success}) {
+            if (timer) throw Error('Duplicate accelerometer listener')
+            timer=setInterval(()=>{if (sampling) listener?.({x:-held*0.97,y:held ? 0.03 : -0.98,z:0.12})},70)
+            success()
+        },
+        onAccelerometerChange(fn) {listener=fn},
+        offAccelerometerChange(fn) {if (listener===fn) listener=null},
+        stopAccelerometer() {clearInterval(timer); timer=null}
+    })
+}
+async function hold(turn,initial=false) {
+    if (!initial && held===turn) return
+    const start=initial ? 0 : messages.length
+    held=turn
+    await waitFor('turn='+turn+' portrait='+(turn===0),start)
+    await waitFor('UI_TARGET ',start)
+    await delay(200)
+    if (!listener) throw Error('No accelerometer listener')
+    for (const line of messages.slice(start)) {
+        if (!line.startsWith('UI_TARGET ')) continue
+        const [,name,x,y,w,h]=line.split(' ')
+        const px=Number(x)*windowWidth/w,py=Number(y)*windowHeight/h
+        if (!(px>=safeArea.left && px<safeArea.right && py>=safeArea.top && py<safeArea.bottom) ||
+            (px>=capsule.left && px<capsule.left+capsule.width && py>=capsule.top && py<capsule.top+capsule.height))
+            throw Error('Unsafe touch target '+name+' in orientation '+turn)
+    }
+    report('WX_HOLD '+turn)
+}
+async function frame(name) {
+    const out=document.createElement('canvas')
+    out.width=held ? stage.height : stage.width
+    out.height=held ? stage.width : stage.height
+    const ctx=out.getContext('2d')
+    if (held===1) ctx.setTransform(0,-1,1,0,0,stage.width)
+    if (held===-1) ctx.setTransform(0,1,-1,0,stage.height,0)
+    ctx.drawImage(stage,0,0)
+    if (!ctx.getImageData(0,0,out.width,out.height).data.some((n,i)=>i%4!==3 && n>40)) throw Error('Blank frame '+name)
+    const body=await new Promise(resolve=>out.toBlob(resolve))
+    if (!body || !(await request('/__snapshot/'+name,{method:'POST',body})).ok) throw Error('Cannot capture '+name)
+    report('WX_FRAME '+name)
 }
 
 async function tap(step) {
@@ -102,18 +157,38 @@ async function play() {
             return pack
         }})
     }
-    const {steps,wechat_pause:pause,wechat_resize:resize,device,updates} = await (await request('touch.json')).json()
+    const {steps,wechat_pause:pause,wechat_resize:resize,device,updates,auto_rotate,wechat_hold_before:holds} = await (await request('touch.json')).json()
+    if (auto_rotate) {
+        phone(390,844,2)
+        accelerometer()
+        if (!device && !updates) GameGlobal.canvas.getContext=(type,attrs)=>stage.getContext(type,{...attrs,preserveDrawingBuffer:true})
+    }
     const qa = device && (await import('./wechat_device.js')).prepare(window.wx)
     const ota = updates && await (await import('./wechat_updates.js')).prepare(window.wx,request,updates,fail)
     await import('./game.js')
     await waitFor('LIN_GAME_DRAWN')
+    if (auto_rotate) {
+        // DevTools and phones without access can start with no gravity events.
+        // The first usable frame must already match the actual window.
+        await hold(0,true)
+        sampling=true
+        await hold(1)
+    }
     if (ota) {
         await ota({report,messages,waitFor,flush:()=>pending})
         return
     }
     if (qa) {
-        await qa({device, tap, pauseAndResume, report, messages, waitFor, flush:()=>pending})
+        await qa({device, tap, pauseAndResume, report, messages, waitFor, hold:auto_rotate ? hold : null, flush:()=>pending})
         return
+    }
+    if (auto_rotate) {
+        await frame('left')
+        await hold(0)
+        await frame('portrait')
+        await hold(-1)
+        await frame('right')
+        await hold(1)
     }
     if (resize) {
         if (handlers.resize.size !== 1) throw Error('Expected one resize listener')
@@ -122,6 +197,7 @@ async function play() {
         pixelRatio=resize.dpr
         safeArea={left:20,top:8,right:windowWidth-16,bottom:windowHeight-12}
         capsule={left:windowWidth-100,top:12,width:88,height:30}
+        if (auto_rotate) phone(resize.height,resize.width,resize.dpr)
         const start=messages.length
         for (const fn of handlers.resize) fn({size:metrics()})
         const w=windowWidth*pixelRatio,h=windowHeight*pixelRatio
@@ -141,13 +217,16 @@ async function play() {
         report('WX_RESIZED '+w+'x'+h)
     }
     if (!pause) await pauseAndResume()
+    let lastAction=0
     for (const step of steps) {
         if (typeof step === 'string') {
             if (step === pause?.after) await pauseAndResume()
             continue
         }
         if (Number.isInteger(step)) { await delay(step); continue }
-        if (step.wait) { await waitFor(step.wait); continue }
+        if (step.wait) { await waitFor(step.wait,lastAction); continue }
+        if (auto_rotate && Number.isInteger(holds?.[step.target])) await hold(holds[step.target])
+        lastAction=messages.length
         await tap(step)
     }
     await delay(450)

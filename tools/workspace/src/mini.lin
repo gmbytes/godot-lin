@@ -84,7 +84,8 @@ fun MiniExport(g: Game, project: String, dest: String, bare: Bool, probe: Bool) 
 		let settings = Read(project + "/project.godot")
 		let width = Integer(settings.Split("viewport_width=")[1].Split("\n")[0].Trim())
 		let height = Integer(settings.Split("viewport_height=")[1].Split("\n")[0].Trim())
-		let orientation = if !bare && g.orientation != "" { g.orientation } else if width >= height { "landscape" } else { "portrait" }
+		// Leave the WeChat chrome in portrait. Lin turns both game roots inside it.
+		let orientation = if !bare && g.orientation == "auto" { "portrait" } else if !bare && g.orientation != "" { g.orientation } else if width >= height { "landscape" } else { "portrait" }
 		let app = if bare { "touristappid" } else { EnvOr("LIN_GAME_WECHAT_APPID", "touristappid") }
 		let args = ["export", input, dest, app, orientation]
 		if bare {

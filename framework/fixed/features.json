@@ -24,6 +24,12 @@
       "TestPages"
     ]
   },
+  "ui_mount": {
+    "version": 1,
+    "requires": ["layout"],
+    "assets": ["ui/mount/ui_root.tscn"],
+    "checks": ["TestMountTree"]
+  },
   "navigation": {
     "requires": [
       "events",

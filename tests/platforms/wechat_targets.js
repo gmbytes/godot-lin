@@ -98,6 +98,11 @@ if (require.main === module) {
       assert.equal(state.files["lin_host.js"],hash("framework/platforms/web/lin_host.js"),"WASM 宿主已更新，请重新导出");
       assert.equal(state.files["adapter.js"],hash("plugins/godot-lin-for-mini-game/runtime/adapter.js"),"微信适配器已更新，请重新导出");
       console.log("当前工程",local.projectname || shared.projectname || name,"Lin WASM",state.files["lin.wasm"].slice(0,12));
+      const project = ["examples","games"].map(root=>path.join(root,id,"game.json")).find(file=>fs.existsSync(file));
+      if (project && JSON.parse(fs.readFileSync(project,"utf8")).display?.orientation === "auto") {
+        assert.equal(config("game.json").deviceOrientation,"portrait","自动布局要求微信竖屏容器，请重新导出。");
+        console.log("自动横竖屏 · 竖握按高度排版，机顶朝左横握时菜单在左。没有重力读数时沿用窗口方向。");
+      }
       const dev = path.join("bin/games",id,"device/wechat_wasm32/identity.json");
       if (fs.existsSync(dev) && JSON.parse(fs.readFileSync(dev)).build === state.files["lin.wasm"])
         console.log("当前为真机验收包，可在 QA 栏检查读档和恢复次数。");

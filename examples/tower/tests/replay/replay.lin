@@ -8,7 +8,7 @@ unsafe var history: Array[I64,40] = Array.Zero()
 
 @Export("read_checkpoint")
 pub fun ReadCheckpoint(i:I32) -> I64 {
-    if i < 0 || i >= history.Len() { return -1 }
+    if i < 0 || i as I64 >= history.Len() { return -1 }
     history[i]
 }
 

@@ -51,7 +51,7 @@ index a94baf7..5681646 100644
  		if !lk.isShared {
  			elf.EmitCStr(interpStr)
 diff --git a/compiler/backend/native_arm64.lin b/compiler/backend/native_arm64.lin
-index cc10f7f..b257340 100644
+index 0c1bd69..d64d936 100644
 --- a/compiler/backend/native_arm64.lin
 +++ b/compiler/backend/native_arm64.lin
 @@ -1338,7 +1338,7 @@ def Arm64Linker {
@@ -84,7 +84,7 @@ index cc10f7f..b257340 100644
  			self.asm.PopPair(ARM64_FP, ARM64_LR)
  			self.asm.Ret()
 diff --git a/compiler/backend/native_x64.lin b/compiler/backend/native_x64.lin
-index 19b603c..61cc5f8 100644
+index ccc3e73..5c5dbb5 100644
 --- a/compiler/backend/native_x64.lin
 +++ b/compiler/backend/native_x64.lin
 @@ -4302,7 +4302,7 @@ def NatLinker {

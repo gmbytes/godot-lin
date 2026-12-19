@@ -1,0 +1,17 @@
+{
+  "godot": {
+    "version": "4.8-stable",
+    "url": "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_mono_win64.zip",
+    "sha512": "949d5e8cb5c6e59d6c62ba925e41eb944500a11f5bf3f1959bfc6adf7b416b61229814de9a9ab6f834f40db6324c7a7dd76c16bdd631a7829d1e128c234fca79",
+    "executable": "Godot_v4.8-stable_mono_win64/Godot_v4.8-stable_mono_win64_console.exe",
+    "sha256": "84314ffe87f20aee95ced4eaccbccec95bdb42abe7ffd86a3bfa35708bf0cbf5",
+    "engine_sha256": "b45bd9f010538baf3247b50a3fda0d44de868101aab7042ae191c3321d504296"
+  },
+  "sdk": {
+    "version": "10.0.201",
+    "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.201/dotnet-sdk-10.0.201-win-x64.zip",
+    "sha512": "15f511296c0ea28a61bafcc2efbc66cd4d22d15a2db44597b9b2254a9eafb57047bbe2feca8106a17ba7ae8af19a3a6847a375b6740e0bf6ab0874ade8af0bca",
+    "executable": "dotnet.exe",
+    "sha256": "b3cc37e128b832146ec3a8dd467476ffa84021c4f92684261ab035afeff2de7e"
+  }
+}

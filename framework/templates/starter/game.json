@@ -3,7 +3,7 @@
   "product": "@ID@",
   "android_id": "org.godotengine.lin.@ID@",
   "internet": false,
-  "features": ["settings", "confirm", "loading", "retry"],
+  "features": ["ui_mount", "settings", "confirm", "loading", "retry"],
   "display": {"orientation": "landscape"},
   "debug_view": ["x", "y", "radius", "score", "streak", "tick"],
   "api_classes": ["Image", "ImageTexture", "Sprite2D"],

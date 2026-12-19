@@ -1,4 +1,5 @@
 @file:NoGC
+@file:Unsafe
 @file:When(BuildTarget.ARCH != .Wasm32)
 import godot
 
@@ -6,6 +7,18 @@ fun MeasureWindow(w: F64,h: F64) -> ScreenMetrics {
     var m = ScreenMetrics{width:w;height:h}
     let os = godot.Singleton("OS")
     if !os.Call("has_feature",godot.Str("android")).Boolean() && !os.Call("has_feature",godot.Str("ios")).Boolean() { return m }
+    if AutoRotate() && w > 0.0 && h > 0.0 {
+        let ctx = Current()
+        let input = godot.Singleton("Input")
+        var sample = input.Call("get_gravity").AsVector3() ?? godot.Vector3{}
+        if sample.x == 0.0 && sample.y == 0.0 && sample.z == 0.0 {
+            sample = input.Call("get_accelerometer").AsVector3() ?? godot.Vector3{}
+        }
+        let old = ctx.metrics
+        let changed = old.width <= 0.0 || old.height <= 0.0 || (w > h) != (old.width > old.height)
+        ctx.gravity = NativeGravity(ctx.gravity,changed,Milliseconds() as F64,sample.x as F64,sample.y as F64)
+        m.turn = ctx.gravity.turn
+    }
     let display = godot.Singleton("DisplayServer")
     let bounds = display.Call("get_display_safe_area").AsRect2i() ?? godot.Rect2i{}
     let pos = display.Call("window_get_position").AsVector2i() ?? godot.Vector2i{}

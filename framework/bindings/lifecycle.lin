@@ -46,6 +46,8 @@ fun InstallLifecycle(info: *ClassInfo) {
 
 fun RemoveLifecycle() {
     DropSlots()
+    ClearNameCache()
+    for i in 1..apiTags.Len() { apiTags[i] = 0 }
     if inputName != 0 { Destroy(21,&inputName) }
     if unhandledName != 0 { Destroy(21,&unhandledName) }
     inputName = 0

@@ -11,7 +11,7 @@ index 50d0d67..26261a1 100644
  	let extGotOffs: List[I64] = []
  	for sym in lk.usedExterns {
 diff --git a/compiler/backend/native_arm64.lin b/compiler/backend/native_arm64.lin
-index cc10f7f..5b51916 100644
+index 0c1bd69..13f00de 100644
 --- a/compiler/backend/native_arm64.lin
 +++ b/compiler/backend/native_arm64.lin
 @@ -1592,6 +1592,32 @@ def Arm64Linker {
@@ -47,7 +47,7 @@ index cc10f7f..5b51916 100644
  		} else if isMacOS {
  			self.fnAddrs.Set("_start", self.asm.Pos())
  			self.definedSyms.Add("_start")
-@@ -4736,6 +4762,9 @@ fun CompileNativeArm64FullImpl(files: List[syntax.FileNode], rtFilesIn: List[syn
+@@ -4791,6 +4817,9 @@ fun CompileNativeArm64FullImpl(files: List[syntax.FileNode], rtFilesIn: List[syn
  		}
  		if !isStatic {
  			lk.EmitCoreRuntime(entrySym, entryRetNonVoid, spec)
@@ -58,7 +58,7 @@ index cc10f7f..5b51916 100644
  		for fn in userIr.funcs {
  			if !fn.isBodyLowered { continue }
 diff --git a/compiler/main.lin b/compiler/main.lin
-index da5529a..8060e3d 100644
+index bea3f16..33123ef 100644
 --- a/compiler/main.lin
 +++ b/compiler/main.lin
 @@ -2730,7 +2730,7 @@ pub fun Main() -> I64 {

@@ -5,11 +5,20 @@ import std.strings
 fun DisplayDiff(project: String, orientation: String) -> String {
 	let lines = project.Replace("\r","").Split("\n")
 	let changes = StringBuilder.New()
+	var section = "[display]"
 	for expected in DisplaySettings(orientation).Split("\n") {
+		if expected == "" { continue }
+		if expected.StartsWith("[") {
+			section = expected
+			if !Has(lines,section) { changes.Append("+ " + section + "\n") }
+			continue
+		}
 		let key = expected.Split("=")[0] + "="
 		let found: List[String] = []
+		var current = "[display]"
 		for line in lines {
-			if line.StartsWith(key) { found.Push(line) }
+			if line.StartsWith("[") { current = line }
+			if current == section && line.StartsWith(key) { found.Push(line) }
 		}
 		if found.Len() == 1 && found[0] == expected { continue }
 		for line in found { changes.Append("- " + line + "\n") }
@@ -23,7 +32,7 @@ fun PreviewMigration(id: String,requested: String) {
 	let config = path + "/game.json"
 	let cfg = Json(config)
 	let existing = Field(cfg.Get("display"),"orientation")
-	let orientation = if requested != "" { requested } else if Has(["landscape","portrait"],existing) { existing } else { "landscape" }
+	let orientation = if requested != "" { requested } else if ValidOrientation(existing) { existing } else { "landscape" }
 	Println("Preview only. Keep id=" + id + " android_id=" + Field(cfg,"android_id") + " save root=user://lin/" + id + "/")
 	Println(config)
 	var changed = existing != orientation

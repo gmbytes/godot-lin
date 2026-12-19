@@ -1,0 +1,429 @@
+//! This file is copied into a disposable binding module for access to StringName ABI.
+//! The A groups call the workspace's shipped API. Only D1 uses a private ptrcall probe.
+@file:NoGC
+@file:Unsafe
+import std.ffi
+
+@Extern("memset", lib: "msvcrt")
+unsafe fun BenchFill(ptr: *ffi.CVoid, value: I32, bytes: USize) -> *ffi.CVoid
+
+fun BenchText(value: V) -> I64 {
+    var buf: Array[U8,32] = Array.Zero()
+    let n = value.Copy(buf.AsPtr(),buf.Len())
+    if n <= 0 || n > buf.Len() { return -1 }
+    n + buf[0] as I64
+}
+
+// StringName is interned. Read a copy of the handle, compare and release it.
+fun BenchName(value: V, expected: USize) -> I64 {
+    var actual: USize = 0
+    if StackGet(value.slot,21,(&actual) as USize,8) != 8 { return -1 }
+    let equal = actual == expected
+    Destroy(21,&actual)
+    if equal { 1 } else { 0 }
+}
+
+// Node.get_name and Node.set_name from the 4.8 API dump. No CLR icall exists in Lin.
+fun BenchNameMethod(id: I64, n: I64, write: Bool, first: USize, second: USize) -> I64 {
+    var a = first
+    var b = second
+    var arg = (&a) as USize
+    var score: I64 = 0
+    if write {
+        let method = Method(&names[TYPE_NODE],ffi.CStr("set_name"),3304788590)
+        if method == 0 { return -1 }
+        for i in 0..n {
+            let obj = ResolveOwner(id,TYPE_NODE)
+            if obj == 0 { return -1 }
+            arg = if i % 2 == 0 { (&a) as USize } else { (&b) as USize }
+            Invoke(method,obj,(&arg) as USize,0)
+        }
+    } else {
+        let method = Method(&names[TYPE_NODE],ffi.CStr("get_name"),2002593661)
+        if method == 0 { return -1 }
+        for _ in 0..n {
+            let obj = ResolveOwner(id,TYPE_NODE)
+            if obj == 0 { return -1 }
+            var value: USize = 0
+            Invoke(method,obj,0,(&value) as USize)
+            if value == a { score += 1 }
+            Destroy(21,&value)
+        }
+    }
+    score
+}
+
+pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
+    if n < 1 || n > 1000000 || !ValidNode(id,TYPE_NODE3D) { return -1 }
+    let outer = Mark()
+    defer { ReleaseTo(outer) }
+    let obj = Obj(id)
+    let node = Node3D{ id:id }
+    let left = Vector3{x:1.0}
+    let right = Vector3{x:-1.0}
+    var first: USize = 0
+    var second: USize = 0
+    NewName(&first,ffi.CStr("BenchNode"))
+    NewName(&second,ffi.CStr("OtherNode"))
+    defer { Destroy(21,&first); Destroy(21,&second) }
+    var score: I64 = 0
+    if op == 0 {
+        let mark = Mark()
+        for _ in 0..n {
+            score += BenchText(obj.Call("get_class"))
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 1 {
+        let mark = Mark()
+        for _ in 0..n {
+            score += obj.Call("get_child_count").Integer()
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 2 {
+        let mark = Mark()
+        for _ in 0..n {
+            if obj.Call("translate",BoxVector3(left)).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 3 {
+        let mark = Mark()
+        for _ in 0..n {
+            score += (obj.Get("rotation").AsVector3() ?? Vector3{}).x as I64
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 4 {
+        let mark = Mark()
+        for _ in 0..n {
+            if obj.Get("visible").Boolean() { score += 1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 5 {
+        let mark = Mark()
+        for _ in 0..n {
+            score += obj.Get("process_priority").Integer()
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 6 {
+        let mark = Mark()
+        for _ in 0..n {
+            score += BenchText(obj.Get("scene_file_path"))
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 7 {
+        let mark = Mark()
+        for _ in 0..n {
+            let result = obj.Call("has_signal",Key("bench_missing"))
+            if result.Type() != 1 { return -1 }
+            if !result.Boolean() { score += 1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 8 {
+        let mark = Mark()
+        for _ in 0..n {
+            if obj.Call("has_signal",Key("visibility_changed")).Boolean() { score += 1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 9 {
+        let mark = Mark()
+        for i in 0..n {
+            if obj.Call("set",Str("rotation"),BoxVector3(if i % 2 == 0 { left } else { right })).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 10 {
+        let mark = Mark()
+        for i in 0..n {
+            if obj.Call("set",Str("visible"),Flag(i % 2 == 0)).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 11 {
+        let mark = Mark()
+        for i in 0..n {
+            if obj.Call("set",Str("process_priority"),Int(8+i%2)).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 12 {
+        let mark = Mark()
+        for i in 0..n {
+            let text = if i % 2 == 0 { "res://a.tscn" } else { "res://bb.tscn" }
+            if obj.Call("set",Str("scene_file_path"),Str(text)).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 13 {
+        let mark = Mark()
+        for _ in 0..n {
+            if obj.Call("call_deferred",Key("record_call")).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 14 {
+        let mark = Mark()
+        for _ in 0..n {
+            if obj.Call("emit_signal",Key("bench_zero")).Integer() != 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 15 {
+        let mark = Mark()
+        for i in 0..n {
+            if obj.Call("emit_signal",Key("bench_one"),Int(i+1)).Integer() != 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 16 {
+        let mark = Mark()
+        for i in 0..n {
+            if obj.Call("set_deferred",Key("pending"),Int(i+1)).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 17 {
+        for _ in 0..n {
+            if !node.Translate(left) { return -1 }
+        }
+        return score
+    }
+    if op == 18 {
+        let mark = Mark()
+        for _ in 0..n {
+            score += BenchName(NodeApi.GetName(obj),first)
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 19 {
+        for _ in 0..n {
+            score += NodeApi.GetProcessPriority(obj) ?? -1
+        }
+        return score
+    }
+    if op == 20 {
+        for _ in 0..n {
+            score += (node.GetRotation() ?? Vector3{}).x as I64
+        }
+        return score
+    }
+    if op == 21 {
+        for _ in 0..n {
+            if node.IsVisible() ?? false { score += 1 }
+        }
+        return score
+    }
+    if op == 22 {
+        for i in 0..n {
+            if !NodeApi.SetName(obj,if i % 2 == 0 { "BenchNode" } else { "OtherNode" }) { return -1 }
+        }
+        return score
+    }
+    if op == 23 {
+        for i in 0..n {
+            if !NodeApi.SetProcessPriority(obj,8+i%2) { return -1 }
+        }
+        return score
+    }
+    if op == 24 {
+        for i in 0..n {
+            if !node.SetRotation(if i % 2 == 0 { left } else { right }) { return -1 }
+        }
+        return score
+    }
+    if op == 25 {
+        for i in 0..n {
+            if !node.SetVisible(i % 2 == 0) { return -1 }
+        }
+        return score
+    }
+    if op == 26 {
+        let key = Key("get_class")
+        let mark = Mark()
+        for _ in 0..n {
+            score += BenchText(obj.Call("call",key))
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 27 {
+        let key = Key("get_child_count")
+        let mark = Mark()
+        for _ in 0..n {
+            score += obj.Call("call",key).Integer()
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 28 {
+        let key = Key("translate")
+        let mark = Mark()
+        for _ in 0..n {
+            if obj.Call("call",key,BoxVector3(left)).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 29 {
+        let key = Key("bench_zero")
+        let mark = Mark()
+        for _ in 0..n {
+            if obj.Call("emit_signal",key).Integer() != 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 30 {
+        let key = Key("bench_one")
+        let mark = Mark()
+        for i in 0..n {
+            if obj.Call("emit_signal",key,Int(i+1)).Integer() != 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 31 {
+        let key = Key("rotation")
+        let mark = Mark()
+        for _ in 0..n {
+            score += (obj.Call("get",key).AsVector3() ?? Vector3{}).x as I64
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 32 {
+        let key = Key("visible")
+        let mark = Mark()
+        for _ in 0..n {
+            if obj.Call("get",key).Boolean() { score += 1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 33 {
+        let key = Key("process_priority")
+        let mark = Mark()
+        for _ in 0..n {
+            score += obj.Call("get",key).Integer()
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 34 {
+        let key = Key("scene_file_path")
+        let mark = Mark()
+        for _ in 0..n {
+            score += BenchText(obj.Call("get",key))
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 35 {
+        let key = Key("visibility_changed")
+        let mark = Mark()
+        for _ in 0..n {
+            if obj.Call("has_signal",key).Boolean() { score += 1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 36 {
+        let key = Key("rotation")
+        let mark = Mark()
+        for i in 0..n {
+            if obj.Call("set",key,BoxVector3(if i % 2 == 0 { left } else { right })).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 37 {
+        let key = Key("visible")
+        let mark = Mark()
+        for i in 0..n {
+            if obj.Call("set",key,Flag(i % 2 == 0)).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 38 {
+        let key = Key("process_priority")
+        let mark = Mark()
+        for i in 0..n {
+            if obj.Call("set",key,Int(8+i%2)).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 39 {
+        let key = Key("scene_file_path")
+        let mark = Mark()
+        for i in 0..n {
+            let text = if i % 2 == 0 { "res://a.tscn" } else { "res://bb.tscn" }
+            if obj.Call("set",key,Str(text)).slot == 0 { return -1 }
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 40 || op == 41 { return BenchNameMethod(id,n,op == 41,first,second) }
+    if op == 42 {
+        let mark = Mark()
+        for i in 0..n {
+            score += Int(i).Integer()
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 43 {
+        let mark = Mark()
+        for i in 0..n {
+            score += (BoxVector2(Vector2{x:(i%8) as F32; y:1.0}).AsVector2() ?? Vector2{}).x as I64
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 44 {
+        let mark = Mark()
+        for i in 0..n {
+            score += BenchText(Str(if i % 2 == 0 { "Alpha" } else { "Planet" }))
+            ReleaseTo(mark)
+        }
+        return score
+    }
+    if op == 45 {
+        for i in 0..n {
+            let ptr = ffi.AllocBytes(1048576)
+            if ptr as USize == 0 { return -1 }
+            _ = BenchFill(ptr,((i % 251)+1) as I32,1048576)
+            let bytes = ptr as *U8
+            score += bytes[0] as I64 + bytes[1048575] as I64
+            ffi.Free(ptr)
+        }
+        return score
+    }
+    -1
+}

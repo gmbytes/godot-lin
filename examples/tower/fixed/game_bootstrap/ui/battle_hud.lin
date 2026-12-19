@@ -11,6 +11,9 @@ pub const GO = 2003
 pub const AUTO = 2004
 pub const SPEED = 2005
 pub const PAUSE = 2006
+pub const MORE = 2007
+pub const PICK = 2008
+pub const DISMISS = 2009
 pub const RULE = 2010
 pub const CARD = 2020
 pub const DROP = 2030
@@ -31,6 +34,7 @@ pub struct Status {
     pub modal: I64
     pub message: String
     pub device: String
+    pub menu: Bool
 }
 
 fun N(i: I64) -> String { I64ToString(i) }
@@ -52,6 +56,11 @@ pub fun Bind(hud: godot.Node,report: godot.Node) -> Bool {
     // HUD 的密度变化只作用于本实例，弹窗和其他窗口继续使用各自的 Theme。
     let root = godot.Obj(hud.id)
     _ = root.Call("set_theme",root.Call("get_theme").Call("duplicate"))
+    // The game owns all shortcuts. Never register them as framework page commands.
+    let shortcuts:Array[String,9] = ["%QuickInitial","%QuickBloom","%QuickSolar","%QuickHelp","%QuickSpeed","%QuickAuto","%QuickPick","%QuickHistory","%QuickClose"]
+    let actions:Array[I64,9] = [RULE,RULE+1,RULE+2,HELP,SPEED,AUTO,PICK,REPORT,DISMISS]
+    for i in 0..9 { if !Press(hud.GetButton(shortcuts[i]),actions[i]) { return false } }
+    if !Press(hud.GetButton("%More"),MORE) || !Press(hud.GetButton("%History"),REPORT) { return false }
     if !Press(hud.GetButton("%Report"),REPORT) || !Press(hud.GetButton("%Help"),HELP) ||
         !Press(hud.GetButton("%Settings"),SETTINGS) || !Press(hud.GetButton("%Go"),GO) ||
         !Press(hud.GetButton("%Auto"),AUTO) || !Press(hud.GetButton("%Speed"),SPEED) ||
@@ -68,31 +77,69 @@ pub fun Bind(hud: godot.Node,report: godot.Node) -> Bool {
 
 fun Primary(g: Status) -> String {
     let b = g.b
+    let compact = services.SlotRect(g.layout,services.BOTTOM_RIGHT).w < g.layout.touch*1.9
+    if compact {
+        if battle.Finished(b) { return "重开" }
+        if g.paused { return "继续" }
+        if b.state == battle.READY { return "开波" }
+        if b.skill > 0 { return N((b.skill+59)/60)+"s" }
+        return "星落"
+    }
     if battle.Finished(b) { return "重新开局" }
     if g.paused { return "继续战斗" }
     if b.state == battle.READY { return "开始第 "+N(b.wave+1)+" 波" }
-    if b.skill > 0 { return "星落冷却  "+N((b.skill+59)/60)+" s" }
+    if b.skill > 0 { return "星落 "+N((b.skill+59)/60)+" s" }
     "释放星落"
 }
 
 fun CardText(g: Status,i: I64) -> String {
+    let width = services.SlotRect(g.layout,services.BOTTOM).w
+    let tight = g.layout.grid.stacked || width < 6.8*g.layout.touch
     if g.slot >= 0 {
         let unit = g.b.guards[g.slot]
-        if i == 0 { return if unit.rank >= 3 { "已满级" } else { "升级 "+N(building.UpgradeCost(unit))+" 金" } }
-        return if i == 1 { "出售 "+N(building.Refund(unit))+" 金" } else { "取消" }
+        let sep = if tight { "\n" } else { " " }
+        if i == 0 { return if unit.rank >= 3 { "已满级" } else { "升级"+sep+N(building.UpgradeCost(unit))+"金" } }
+        return if i == 1 { "出售"+sep+N(building.Refund(unit))+"金" } else { "取消" }
     }
-    let tight = g.layout.dock.w < 6.5*g.layout.touch && g.layout.mode == services.DOCK_DOUBLE
     let price = N(building.Cost(i))
-    Title(i)+(if tight { " "+price+"金" } else { "   "+price+" 金" })+"\n"+TraitName(i)
+    if g.layout.grid.stacked && g.layout.fontScale <= 1.1 && g.layout.dock.h >= g.layout.touch*3.0 {
+        return Title(i)+"\n"+TraitName(i)+"\n"+price+" 金"
+    }
+    if tight { return Title(i)+"\n"+price+"金" }
+    let detail = width >= 13.0*g.layout.touch && g.layout.grid.preset == services.GRID_LANDSCAPE && g.layout.fontScale <= 1.0
+    Title(i)+"  "+price+" 金"+(if detail { "\n"+TraitName(i) } else { "" })
 }
 
-pub fun Refresh(hud: godot.Node,g: Status) {
+pub fun Refresh(hud: godot.Node,g: Status,marker:PlotMarker,point:services.UIProjection) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let b = g.b
-    _ = hud.GetLabel("%Summary").SetText("波 "+N(b.wave)+"   生命 "+N(b.life)+"   金 "+N(b.coins))
-    _ = hud.GetButton("%Auto").SetText(if g.autoPlay { "接管" } else { "演示" })
-    _ = hud.GetButton("%Speed").SetText(N(g.speed)+"×")
+    let summary = if g.layout.grid.stacked {
+        "苔光防线\n波次 "+N(b.wave)+"/"+N(battle.WAVES)+"   击败 "+N(b.kills)+"\n生命 "+N(b.life)+"   金币 "+N(b.coins)
+    } else { "波 "+N(b.wave)+"  生命 "+N(b.life)+"  金 "+N(b.coins) }
+    _ = hud.GetLabel("%Summary").SetText(summary)
+    let autoLabel = if g.autoPlay { "接管" } else { "演示" }
+    let speed = N(g.speed)+"×"
+    _ = hud.GetButton("%Auto").SetText(autoLabel)
+    _ = hud.GetButton("%Speed").SetText(speed)
+    _ = hud.GetNode("%Menu").AsCanvasItem().SetVisible(g.menu && g.layout.ready && g.modal == 0)
+    if g.menu {
+        _ = hud.GetButton("%QuickAuto").SetText(autoLabel)
+        _ = hud.GetButton("%QuickSpeed").SetText(speed)
+        for i in 0..3 {
+            let path = if i == 0 { "%QuickInitial" } else if i == 1 { "%QuickBloom" } else { "%QuickSolar" }
+            _ = hud.GetButton(path).SetPressedNoSignal(g.profile == i)
+        }
+    }
+    let right = services.SlotRect(g.layout,services.RIGHT)
+    let detail = g.slot >= 0 && g.layout.ready && g.modal == 0 && right.h > g.layout.touch*6.0 &&
+        g.layout.field.w <= services.SlotRect(g.layout,services.CENTER).w
+    _ = hud.GetNode("%Detail").AsCanvasItem().SetVisible(detail)
+    SyncMarker(marker,g,point,detail)
+    if detail {
+        let unit = b.guards[g.slot]
+        _ = hud.GetLabel("%Unit").SetText(Title(unit.kind)+"\nLv. "+N(unit.rank))
+    }
     _ = hud.GetButton("%Pause").SetText(if g.paused { "继续" } else { "暂停" })
     _ = hud.GetButton("%Go").SetText(Primary(g))
     for i in 0..3 {
@@ -104,6 +151,6 @@ pub fun Refresh(hud: godot.Node,g: Status) {
         _ = Rule(hud,i).SetPressedNoSignal(g.profile == i)
     }
     let text = if g.device != "" { g.device } else { g.message }
-    _ = hud.GetNode("Notice").AsCanvasItem().SetVisible(g.layout.ready && text != "")
+    _ = hud.GetNode("%Notice").AsCanvasItem().SetVisible(g.layout.ready && text != "")
     _ = hud.GetLabel("%Message").SetText(text)
 }

@@ -58,7 +58,7 @@ pub fun SetVolume(id: I32, gain: F64) -> Bool {
     let ctx = Current()
     ctx.audio.voices[i].gain = gain
     let v = ctx.audio.voices[i]
-    let level = if (ctx.audio.muted & (1 << v.group)) != 0 { 0.0 } else { gain }
+    let level = if (ctx.audio.muted & ((1 as I32) << v.group)) != 0 { 0.0 } else { gain }
     if v.node == 0 { return MobileVoice(4,id,godot.V{},level) }
     godot.Obj(v.node).Call("set_volume_linear",godot.Real(level)).slot > 0
 }
@@ -66,7 +66,7 @@ pub fun SetVolume(id: I32, gain: F64) -> Bool {
 pub fun MuteGroup(group: I32,muted: Bool) {
     if group < 0 || group > 15 { return }
     let ctx = Current()
-    let flag: I32 = 1 << group
+    let flag: I32 = (1 as I32) << group
     if muted { ctx.audio.muted = ctx.audio.muted | flag } else { ctx.audio.muted = ctx.audio.muted & (~flag) }
     for i in 0..8 {
         let v = ctx.audio.voices[i]
@@ -106,7 +106,7 @@ pub fun PlayWave(data: godot.V,group: I32,gain: F64) -> I32 {
     voiceSerial += 1
     let id = voiceSerial
     var node: I64 = 0
-    let level = if (ctx.audio.muted & (1 << group)) != 0 { 0.0 } else { gain }
+    let level = if (ctx.audio.muted & ((1 as I32) << group)) != 0 { 0.0 } else { gain }
     if Mobile() {
         let payload = godot.Singleton("Marshalls").Call("raw_to_base64",data)
         if !MobileVoice(1,id,payload,level) { return 0 }

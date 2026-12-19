@@ -1,22 +1,64 @@
 # 构建和验证
 
-本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.13.1 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
+本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.14.0 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
+
+## Godot API 调用性能
+
+在 Windows x64 的框架源码工作区运行，需 Node.js 24 执行结果回归。基准不需要游戏、密钥或导出模板。
+
+| 命令 | 执行范围 |
+|---|---|
+| `just bench-api` | Godot 4.8 Standard 空场景，比较类型标注的 GDScript 和 Lin |
+| `just bench-api --dotnet` | 官方 Godot 4.8 .NET 同进程比较 GDScript、Lin、C#，另在 Standard 用同一 Lin DLL 做双组复测 |
+| `just bench-api --dotnet --quick` | 两种宿主各预热一轮、测一轮，仅用于检查 46 项能否跑通 |
+| `just bench-api --dotnet --prepare` | 只准备和校验工具链，不采样 |
+| `just bench-api --verify` | 复核最近一次正式报告、引擎日志和逐轮数据，不启动 Godot 或 .NET |
+
+默认路径不依赖 .NET。显式加 `--dotnet` 才会下载测试专用的官方引擎和 .NET SDK 10.0.201（CoreCLR 10.0.5）。压缩包校验 SHA-512，解压到 `bin/deps/bench_api/`，NuGet 只使用该引擎随附的包。GDScript 和 C# 文件只在 `bin/cache/bench_api/` 的临时场景生效。源码包、独立 SDK 和游戏导出不包含基准夹具。
+
+正式测试每种宿主启动 3 个独立进程。每进程完整预热 3 轮，计入 6 轮，交替语言顺序并轮换起始项目。每批在同一个离树 Node3D 上测量，计时包含循环、批次入口和返回值累加。延迟操作只计入队，下一帧校验执行次数与结果。信号连接一个共享接收器。各轮按总时间除以操作数，逐项取中位数，分组用耗时比的几何平均。整套耗时先按轮求和再取中位数。
+
+Lin 使用现有 GDExtension 和生成接口。A3 的 Translate、Rotation、Visible 走直接绑定，Name、ProcessPriority 走生成的 NodeApi。A4 复用属性、信号或目标方法的 `StringName`，外层仍走 `V.Call`。A1 与 A4 都会经过原生名称缓存，预热轮计入缓存填充，正式轮主要测稳定调用。D1 用测试专用的名称读写操作近似比较，D2 的 1 MiB 任务测各自分配和全量填充成本。它们不用于推断游戏帧率或 GC 停顿。
+
+打开 `bin/reports/perf/bindings/index.html` 查看最近一次校验通过的正式报告。选择宿主后，点击测试项可展开逐轮数据、四分位区间和最小值到最大值，也可导出 46 项中位数。快速校验和失败的运行不会覆盖正式报告。
+
+每次采样按批次保存在 `bin/reports/perf/bindings/object_glue/<批次>/`。报告页脚链接到对应批次的 `data.json` 和 `samples.csv`，其中 `warmup` 不计入排名。批次目录还包含 `report.html`、各进程的日志和原始 JSON，以及 `verify.log`。用 `just bench-api --verify` 单独复核时，会核对首页与归档、用例与引擎版本、每批 CSV 和原始样本，并复算各项中位数、倍率和分组几何平均。比较前请核对硬件和二进制摘要。
+
+### 绑定的内存和调用边界
+
+- 所有生成的 Lin 胶水文件使用 `@file:NoGC`。按需生成的 `*Api` 仍使用宿主的字符串接口。独立的底层绑定另用 `just binding-nogc` 在 Windows 和 WASM 上做 `--bare` 链接。两项检查都无法约束 Godot 内部的分配。
+- 原生端按生成的类序号延迟加载类型标签。每次调用都按实例 ID 找回对象并验证类型。Web 和微信使用宿主的 `is_class`。返回数值或数学类型时，胶水复制结果后释放临时槽。调用方用 `Mark()` 和 `ReleaseTo(mark)` 管理返回的 `V`，跨作用域保留需要 `Keep()` 和配对的 `Release()`。
+- 原生方法名和 `Key()` 参数各有 128 个槽，按 UTF-8 原始字节核对。每项最多 48 字节，最多查找 4 个位置。超长或冲突时使用临时名称。缓存不保存场景对象、普通 `Str()` 参数或借用的 Lin 指针。卸载扩展时销毁驻留名称并清空类标签。
+- `just binding-scenes` 验证返回值生命周期、错误类型和信号重入。Windows 还检查已释放节点、同哈希名称、长名称和调用失败后的栈高度。用 `just test tower --repeat 2` 和 `just services tower` 检查实际调用方。
+
+### 本次原生绑定对照
+
+基线为 `e22fd8d`，Windows x64、Ryzen 9 5950X、Godot 4.8 和 Lin 0.14.0。分别在基线和当前版本运行 `just bench-api --dotnet`。测试代码、场景与迭代次数一致，每种宿主各取 18 个正式轮次。下表为整套中位数，括号内为第 25 至第 75 百分位。
+
+| 宿主 | Lin 修复前（秒） | Lin 修复后（秒） | 耗时降幅 | Lin / GDScript |
+|---|---:|---:|---:|---:|
+| 官方 .NET | 2.306（2.279–2.334） | 0.557（0.547–0.587） | 75.8% | 8.42× → 1.94× |
+| Standard | 2.276（2.216–2.351） | 0.570（0.556–0.598） | 75.0% | 8.40× → 2.07× |
+
+原生端以前用一次动态 `is_class` 校验生成接口的接收者，随后才调用目标方法。校验和调用都要构造临时名称，并登记多次 `defer`。现在每次仍验证存活和类型，改用引擎类标签，并在同步调用返回后直接释放临时值。官方 .NET 宿主中，读取 `ProcessPriority` 从 2.537 降至 0.221 微秒，`CallDeferred` 入队从 1.213 降至 0.310 微秒。同期官方 C# 整套为 0.565 秒，四分位区间与新版 Lin 重叠。
+
+为排查负载差异，另在 Standard 里交替启动修复前后的 DLL。四对进程轮换先后顺序，每个版本各计 24 轮，整套中位数从 2.4101 降至 0.5675 秒，降幅 76.5%。同序号配对后，若新版与旧版的耗时比第 75 百分位低于 1，且四对进程各自的比值中位数均小于 1，记为稳定变快。变慢按相反方向判断。46 项中 38 项稳定变快，8 项未分出，没有稳定变慢的项目。两份 DLL 的 SHA-256 前缀分别为 `a0802942e044`、`1236b8112f45`。这些数据只反映这台机器上的引擎 API 调用。游戏帧耗时、真机触控和 WebAssembly 性能需要另测。
 
 ## Lin 工具链
 
-版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 校验官方压缩包、`lin.exe` 和 VS Code 语言扩展。`just lin version` 应输出 `lin 0.13.1 (x86_64-windows)`。运行 `just setup` 重建工作区工具和[编辑工程](editor.md)。版本变更后重建每个目标的固定包，再按[发布步骤](updates.md)生成新指令。原有存档按游戏自身的 schema 读取与迁移。历史版本补丁随对应提交保存在 Git 中，当前源码仅保留 0.13.1 的适配。
+版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 先核对官方仓库与下载地址。首次解压前校验 SDK 压缩包，每次安装时校验 `lin.exe` 和 VS Code 语言扩展。`just lin version` 应输出 `lin 0.14.0 (x86_64-windows)`。运行 `just setup` 重建工作区工具和[编辑工程](editor.md)。版本变更后重建每个目标的固定包，再按[发布步骤](updates.md)生成新指令。原有存档按游戏自身的 schema 读取与迁移。历史版本补丁随对应提交保存在 Git 中，当前源码仅保留 0.14.0 的适配。
 
 | 目标 | 实际编译器 | 为什么需要这一步 |
 |---|---|---|
 | Windows 和 WASM | 官方 `lin.exe` | 直接生成 DLL 或 WASM。微信复用同一份 WASM 和 API 绑定。 |
-| Linux 和 Android | `lin_elf.exe` | 使用上游动态库入口。[ELF 适配](../framework/platforms/native/lin_0_13_1_elf.patch)处理可执行文件专用符号、初始化线程退出、RELRO 保护和 Android 页对齐。 |
-| iOS 和 macOS | `lin_apple.exe` 构建静态库，官方 `lin.exe` 构建 macOS 动态库 | [Apple 适配](../framework/platforms/apple/lin_0_13_1_apple.patch)只补充静态宿主入口与 ARM64 运行时符号。当前仅验证链接。 |
+| Linux 和 Android | `lin_elf.exe` | 使用上游动态库入口。[ELF 适配](../framework/platforms/native/lin_0_14_0_elf.patch)处理可执行文件专用符号、初始化线程退出、RELRO 保护和 Android 页对齐。 |
+| iOS 和 macOS | `lin_apple.exe` 构建静态库，官方 `lin.exe` 构建 macOS 动态库 | [Apple 适配](../framework/platforms/apple/lin_0_14_0_apple.patch)只补充静态宿主入口与 ARM64 运行时符号。当前仅验证链接。 |
 
-[构建工具](../tools/workspace/src/dependencies.lin)从固定提交 `b1087a5b005be34680284bf238f2fb97e774eeea` 导出临时源码，只应用与当前版本和目标匹配的补丁。官方编译器保持原样。工具链补丁只在构建机使用，与运行时下载的游戏规则分开。升级时先检查官方输出，再逐项移除已合入上游的改动。
+[构建工具](../tools/workspace/src/dependencies.lin)从固定提交 `58fd6312be8c6b906f98de0d215dda082cea1d16` 导出临时源码，只应用与当前版本和目标匹配的补丁。官方编译器保持原样。工具链补丁只在构建机使用，与运行时下载的游戏规则分开。升级时先检查官方输出，再逐项移除已合入上游的改动。
 
 ### 动态库初始化与 Android 页对齐
 
-Lin 0.13.1 已生成 `DT_INIT_ARRAY` 和 `DT_FINI_ARRAY`。项目沿用官方入口，加载线程在初始化完成后释放运行时线程状态。签名前的 [ELF 检查](../tools/workspace/src/elf.lin)验证架构、重定位、入口地址指向的可执行段与 RELRO，并拒绝共享库引入 `__libc_start_main`。无托管运行时的 `--bare` 探针单独验证。
+Lin 0.14.0 已生成 `DT_INIT_ARRAY` 和 `DT_FINI_ARRAY`。项目沿用官方入口，加载线程在初始化完成后释放运行时线程状态。签名前的 [ELF 检查](../tools/workspace/src/elf.lin)验证架构、重定位、入口地址指向的可执行段与 RELRO，并拒绝共享库引入 `__libc_start_main`。无托管运行时的 `--bare` 探针单独验证。
 
 Android 15 开始支持 16 KiB 内存页。[Android 官方指南](https://developer.android.com/guide/practices/page-sizes?hl=zh-cn)要求同时检查 `arm64-v8a` 和 `x86_64`。Google Play 要求以 Android 15（API 35）及以上为目标的应用在 64 位设备上支持 16 KiB。根据 2026-12-18 查阅的指南，从 2027-02-01 起，不符合要求的应用更新将无法发布。
 
@@ -46,8 +88,10 @@ just check --api --starter
 just check --starter --orientation landscape
 just check --starter --orientation portrait
 just check --starter --orientation portrait -p web
+just check --starter --orientation portrait -p web-2d
 just check --starter --orientation portrait -p wechat
 just check --starter -p web
+just check --starter --orientation landscape -p web-2d
 just check --starter -p wechat
 just binding-scenes
 just unit
@@ -64,24 +108,71 @@ just verify-tower
 
 - `just unit` 用热更记录验证 Lin 的嵌套泛型字段布局、复制后追加列表、列表扩容和下标函数调用。还会检查源码包只带当前版本的工具链补丁，并在隔离副本执行 `just new my_game --orientation portrait --output ../my_game`，验证新工程、SDK 摘要、目录保护和原工作区隔离。
 - `just binding` 运行生成器单测，检查无 GC 包并编译 Windows 与 WASM 独立验证工程。`just unit` 还会运行 WASM 测试，并从独立副本移除 `hosted.lin`，强制引用全部生成的场景入口和数学构造器进行 `--bare` 链接。
-- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。`--api` 对照 Godot 4.8 核对 69 个 ABI 字段偏移、32 个 C 接口、296 个 MethodBind 哈希、2 个内置数组方法、39 个类、86 组属性和 26 个信号。它还会检查扩展绑定的 985 个类和 15,214 个方法，编译 4 个故意违反 NoGC 的用例，要求编译器拒绝。`--starter` 直接使用模板在隔离输出中运行 34 项首版检查，覆盖扩展画布、关联表、设置按钮触控尺寸、圆形点击遮罩、计分与重开。追加 `--orientation` 可运行与建项共用的生成流程，仅验证对应方向的首包。完整的 Windows 服务、第一次更新和回退回归由不带方向的命令执行。默认 Windows，也支持 `-p web` 和 `-p wechat`。
-- `just binding-scenes` 需要 `just setup`、Node.js 24、Chrome、微信导出插件和两种 LinHost 引擎。实测 Windows 63 项、Web 62 项、微信模拟 61 项。覆盖 Windows Godot、WebGL 2 和微信入口浏览器模拟，检查 UI、节点与资源释放、信号、物理、动画、3D、输入、音频及一万次移动。还会以 11 份故意破坏的引擎接口描述和托管分配反例验证检查能拦截错误。浏览器日志保存在 `bin/reports/bindings/`。
-- Tower 的 Windows 测试共 132 项，WASM 版 130 项，包含整图存取、换图后建造和移动、损坏数据回退、敌人和投射物实例化、坐标同步、离场和重开清理。输入回归检查真实控件边界、按钮遮挡地块、弹窗拦截、卡片拖动、取消、重排时松手和候选确认只结算一次。演示在第 7726 帧完成八波，生命 11、金币 247、击败 119、漏怪 1。每波守恒条件由示例自行断言。
-- `just live tower` 用 33 项检查覆盖接口兼容、累计代码更新、资源更新、损坏拒绝和回滚。`just updates tower` 用本地回环服务模拟 CDN，检查签名、灰度、过期、缓存复用、异常中断、恢复和降级。`just services tower` 覆盖 112 项服务断言，包含资源依赖、对象池、存档、弹窗结果、固定容量队列、运行耗时、HTTP 和 WebSocket。
+- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。`--api` 对照 Godot 4.8 核对 69 个 ABI 字段偏移、32 个 C 接口、296 个 MethodBind 哈希、2 个内置数组方法、39 个类、86 组属性和 26 个信号。它还会检查扩展绑定的 985 个类和 15,214 个方法，编译 7 个故意违反 NoGC 的用例，要求编译器拒绝。`--starter` 直接使用模板在隔离输出中运行 36 项首版检查，覆盖扩展画布、关联表、设置按钮触控尺寸、圆形点击遮罩、计分与重开。追加 `--orientation` 可运行与建项共用的生成流程，仅验证对应方向的首包。完整的 Windows 服务、第一次更新和回退回归由不带方向的命令执行。默认 Windows，也支持 `-p web` 和 `-p wechat`。
+- `just binding-scenes` 需要 `just setup`、Node.js 24、Chrome、微信导出插件和两种 LinHost 引擎。实测 Windows 70 项、Web 67 项、微信模拟 66 项。覆盖 Windows Godot、WebGL 2 和微信入口浏览器模拟，检查 UI、节点与资源释放、信号、物理、动画、3D、输入、音频及一万次移动。还会以 11 份故意破坏的引擎接口描述和托管分配反例验证检查能拦截错误。浏览器日志保存在 `bin/reports/bindings/`。
+- Tower 的 Windows 测试共 146 项，WASM 版 144 项，包含整图存取、换图后建造和移动、损坏数据回退、敌人和投射物实例化、坐标同步、离场和重开清理。输入回归检查真实控件边界、按钮遮挡地块、弹窗拦截、卡片拖动、取消、重排时松手和候选确认只结算一次。演示在第 7726 帧完成八波，生命 11、金币 247、击败 119、漏怪 1。每波守恒条件由示例自行断言。
+- `just live tower` 用 33 项检查覆盖接口兼容、累计代码更新、资源更新、损坏拒绝和回滚。`just updates tower` 用本地回环服务模拟 CDN，检查签名、灰度、过期、缓存复用、异常中断、恢复和降级。`just services tower` 覆盖 224 项服务断言，包含资源依赖、对象池、存档、弹窗结果、固定容量队列、运行耗时、HTTP 和 WebSocket。
 - 本机验证日志位于 `bin/games/<id>/<目标>/`。使用 `just paths tower -p windows` 定位。测试的用户数据写入独立目录。
 
 ### 共享框架的验收方法
 
 | 范围 | 实际检查 | 不覆盖的部分 |
 |---|---|---|
-| 编译边界 | `just check --api` 检查 100 份 Lin 源文件和 4 个应当失败的分配用例。`just unit` 用 `--bare` 链接场景绑定 | Godot 节点、Variant、游戏 VM 和脚本回调的总体内存分配 |
+| 编译边界 | `just check --api` 检查 110 份 Lin 源文件和 7 个应当失败的分配用例。`just unit` 用 `--bare` 链接场景绑定 | Godot 节点、Variant、游戏 VM 和脚本回调的总体内存分配 |
 | 自适应 | 原生和 WASM 各 744 组布局输入，横、竖各 192 组可布局、360 组方向不匹配。Tower 专项另测每端 3,072 个建造位坐标，HUD 由运行中的 Godot 检查 | 异形屏实物、系统字体与软键盘行为 |
 | 服务与版本 | Windows 实测弹窗、100 次页面和场景开关、监听与资源释放，活动对局更新 33 项，回环下载和故障注入 125 项 | 公网 CDN、商店审核及真实流量 |
 | 编辑和预览 | 入口与帧断点、命令命中、只读监视、LLDB 函数调用栈、配置与规则更新、失败保留原对局 | 原生逐行单步、LBC 单步、WASM 源码断点 |
 
 `just test-layout` 用 `--bare` 链接 Windows 动态库，执行没有宿主导入的 WASM，再把每个样本与 Windows 命令行程序的结果比对。`just test-layout tower` 追加地块坐标往返与消歧检查。两套测试还覆盖 15 项布局变化，包含实测视口取整和关卡参考框偏移。`just test tower` 通过 `Viewport.push_input` 注入触控，临时把设置按钮移到地块上验证不会扣费或造塔。`just replay tower` 和 `just test-layout tower` 先用无窗口 Godot 在独立副本中导出同一份[地图输入](tower_maps.md)，然后脱离引擎执行原生与 WASM 检查。两次 `scene fixture` 摘要可直接比对，玩家存档不参与。没有定义 `tests/fixture.lin` 的游戏和不带游戏名的 `just test-layout` 跳过场景准备。`just verify-tower` 则读取各平台的运行日志，需先完成对应平台的测试。已有手机记录只对当时的包有效。
 
-### Lin 0.13.1 原生 UI 回归记录
+### Lin 0.14.0 回归记录
+
+2026-12-19 在 Windows x64 上以 Godot 4.8 Standard 和 [Lin 0.14.0](https://github.com/linlang-dev/lin/releases/tag/0.14.0) 验证。工作区、绑定、Tower 和起步模板共用同一版工具链。先用官方 SDK 验证原始输出，再从锁定提交生成平台编译器。
+
+- 官方 x86_64 Android 产物的 `LOAD` 对齐为 4096，ARM64 为 16384。Linux 和两种 Android 动态库均引用了 `__libc_start_main`，缺少 `GNU_RELRO`。应用 ELF 适配后，两种 APK 内的库和归档都通过 16 KiB 对齐检查。雷电验证运行和触控，未验证 16 KiB 内核。
+- 官方 `aarch64-ios` 裸静态绑定缺少 `__arm64_memcpy` 和 `__arm64_memset`。应用 Apple 适配后，`just binding-all`、`just probe tower -p ios` 和 `just probe tower -p macos` 通过。Apple 只完成交叉编译和链接。
+
+| 检查 | 实际结果 |
+|---|---|
+| `just verify-tower` | Windows 原生与导出包、Linux 导出包、雷电 x86_64 和 ARM64 各 146 项。Web、Web 2D 和微信模拟各 144 项。8 份日志的 8 波记录一致 |
+| `just replay tower`、`just test-layout tower` | 原生和 WASM 各 3 次回放符合原有 8 个检查点，布局矩阵 744 组。场景输入摘要与 0.13.1 相同 |
+| `just check --api`、`just binding-scenes` | NoGC 检查 107 份文件，4 个分配反例被拒绝。绑定场景在 Windows、Web 和微信模拟中分别通过 63、62 和 61 项 |
+| `just services tower`、`just live tower`、`just updates tower` | 服务 224 项、对局内热更新 33 项、Windows 下载与故障注入 125 项。Web 两个目标和微信模拟另测资源更新、重试和离线恢复 |
+| `just test-editor tower`、`just dev tower --check`、`just native-debug tower --check` | Lin LSP 0.14.0、原始源码零诊断、补全、跳转、帧断点、保存预览和错误恢复通过。LLDB 命中原生 `OnCommand` 并核对调用栈 |
+| `just check --starter`、`just new <id> --output <目录>` | 横竖屏分别覆盖 Windows、Web、Web 2D、微信模拟，8 组各 36 项。独立建项通过 36 项游戏检查和 224 项服务检查 |
+| `just unit`、`just test-sdk tower --wechat` | 校验下载地址、锁定版本与源码归档。隔离工程用 Lin 0.14.0 恢复 SDK，验证共享 UI 更新、游戏源码保护和微信模拟冷启动读档 |
+
+#### Lin 0.14.0 真机验收
+
+2026-12-19 先使用固定横屏的 Tower 独立 QA 包验证。下表中的读写数字是 QA 存档计数，战斗进度只检查切后台与返回的边界。摘要为各次构建的 SHA-256 前 12 位。
+
+| 环境 | 验证结果 |
+|---|---|
+| 小米 14 Pro，Android 16，ARM64，APK `b283110a3d9b` | 覆盖安装后首次读到 3，手动触控写入 4。自动复测两次冷启动，分别读到 4 和 5，开波后分别写入 5 和 6。用户确认双音。切后台与同进程恢复时均为 `tick=99`、180 金币，恢复后点击暂停生效。游戏窗口为 2400 × 1080，系统内存页为 4 KiB。 |
+| 微信小游戏，普通预览，`lin.wasm` 为 `ad18b53f2a69` | 导入目录与本轮 QA 包一致，开发者工具显示战场。用户扫码确认开波、双音、后台恢复和重启后读档加 1。详见[微信验收记录](wechat.md#lin-0140-验收)。 |
+
+Android 自动复测由 `just test-device` 执行。两次进程启动的 `LIN_GAME_DRAWN` 分别为 573 ms 和 294 ms。这是游戏日志记录的时间，不含安装过程。16 KiB 内核、Apple 设备和远端更新服务仍需独立验证。
+
+#### 自动横竖屏验收
+
+2026-12-19，Tower 使用 `display.orientation = "auto"`。本轮独立 QA 包重新构建，和上表的固定横屏包分开记录。
+
+| 环境 | 证据与范围 |
+|---|---|
+| 无引擎布局测试 | `just test-layout` 在原生和 WASM 各跑 744 组固定方向，以及 372 组物理条件 × 3 个方向的 1,116 组自动布局。逐个检查九槽在原始窗口中的边界、44 dp 最小触控尺寸与胶囊避让。 |
+| 小米 14 Pro，Android ARM64，APK `014870b27ca5` | 重装后读档 0，手动触控写入 1。USB 记录同一进程在 1080 × 2400 窗口内完成竖屏 → 横屏 → 竖屏，布局版本 1 → 2 → 3，设计范围在 864 × 1920 和 1920 × 864 间切换。用户另确认左右横握均可继续玩。 |
+| 微信普通预览，`lin.wasm` 为 `13c0feffe0e4` | 开发者工具无重力读数时正向竖排。手机扫码确认竖屏正常，机顶向左、向右横握都能切换，操作正常。 |
+| Windows、雷电 x86_64 和 ARM64 | 各 146 项游戏检查通过。雷电两种架构另测实际触控。 |
+| 微信 Chrome 回放 | 144 项游戏检查、18 个 WASM 场景、10 项触控。注入加速度，验证无读数启动、两侧横握和竖屏重排。同样验证 `just check --starter --orientation auto -p wechat` 生成的独立模板及其触控。 |
+| iOS ARM64 | `just probe tower -p ios` 通过 Mach-O 入口和静态链接检查。未进行 Xcode 签名、安装或 iPhone 转屏验收。 |
+
+模板通过 Windows、Web、Web 2D 和微信模拟的 `just check --starter --orientation auto`，每端各 36 项。微信模拟另测固定横屏和固定竖屏。`just test-sdk tower --wechat` 在独立目录验证共享挂载场景与设置页的升级、重建、回滚和游戏源码保护，微信模拟包含 4 次启动、2 轮触控和备份恢复。
+
+### Lin 0.13.1 双根 UI 和挂载层历史记录
+
+Tower 和起步项目都使用 `SceneRoot`、`UIRoot`。横屏按 1920 的宽度、竖屏按 1920 的高度适配。以[本轮验收](plans/ui_mount_validation.md)为准，其中列出 Windows、Web、Web 2D、微信模拟、雷电、独立建项和 SDK 升降级结果。用 [UI 挂载说明](plans/ui_map_mount.md)核对共享场景、六层和九个槽位。Web 与微信模拟覆盖预置规则，不计入 LBC 动态替换。
+
+### Lin 0.13.1 原生 UI 历史记录（双根迁移前）
 
 2026-12-18 在 Windows x64 主机上运行。构建结果按平台分别验收。另在 Godot 实际窗口中检查宽屏、方屏和平板比例，并复测 240 × 220、300 × 240、360 × 260 三档紧凑窗口中的候选地块确认。横竖屏起步模板在 Windows、Web 和微信模拟环境中分别验证。
 
@@ -123,33 +214,7 @@ Windows 实际窗口另在 240 × 220、300 × 240、360 × 260、960 × 540、1
 | 起步模板 | 横竖屏在 Windows、Web 和微信模拟入口均通过 34 项。默认 Windows 测试另跑服务、活动更新、首次补丁及故障恢复 |
 | 独立仓库与开发工具 | 验证本地 SDK、升级冲突和回退。四种操作各 50 次的结果见[编辑器测量](editor.md#本机实测) |
 
-`just verify-tower` 汇总九次运行的 72 个逐波检查点。纯 Lin 回放在原生和 WASM 另各执行三次，最终均为 `7726 / 11 / 247 / 119 / 1`。新版的 Android 和微信真机验收仍待补充。
-
-## 绑定性能对照
-
-在 Windows x64 工程根目录执行以下命令。运行基准无需指定游戏，也不会打开或改写现有游戏。建议关闭其他高负载任务，使用相同的电源模式复测。
-
-```text
-just bench-bindings
-just verify-bench-bindings
-```
-
-第一条命令在一个官方 Godot 4.8 .NET 无窗口进程中，对比 Lin 0.13.1、静态类型 GDScript 和 GodotSharp C#（.NET 10.0.5，Debug）。首次执行会在 `bin/deps/` 下载并校验 Godot .NET 和便携 .NET SDK 10.0.201，两份压缩包合计约 387 MiB。也可用 `just bench-bindings --setup` 单独准备对照工具。C# 工程只从这个引擎自带的 NuGet 包恢复依赖。普通的 `just setup`、游戏构建和导出均不需要这些工具。[官方语言对照代码](../tests/bench_bindings/) 仅用于独立测试场景。
-
-第二条命令用 Node.js 24 从引擎日志重新计算中位数、每行排名和组内几何平均，检查 HTML、CSV 和 JSON 是否一致。无需重新运行引擎。
-
-结果保存在 `bin/reports/perf/bindings/`。打开 `index.html`，勾选“显示最小值与最大值”检查波动。原始顺序、批次微秒数和迭代次数在 `samples.csv`，运行环境、构建摘要和分项统计在 `results.json`。每次执行的 `run_<编号>/` 保留完整结果、`engine.log` 和 `dotnet.log`。只有完成运行校验后才更新顶层报告。
-
-| 分组 | 项数 | 测量范围 |
-|---|---:|---|
-| A1 | 13 | 按字符串调用方法、读写属性、判断信号是否存在 |
-| A2 | 4 | 延迟调用与延迟写入只计入队，下一帧确认效果。信号包括相同的 Lin 接收回调 |
-| A3 | 9 | Node3D 平移、旋转和可见性使用 Lin 专用绑定。名称和优先级通过生成的 NodeApi 包装，包含类型检查和 Variant 操作 |
-| A4 | 14 | 在计时前构造一次 StringName，复用同一方法名、属性名或信号名 |
-
-三种语言共享场景、目标对象、输入与迭代数。各自读取 Godot 的微秒计时器，调用测试入口、准备对象和最终状态检查都在计时外。Lin 的[计时循环](../tests/bench_bindings/measure.lin)使用 `@file:NoGC`。Lin A1 的方法调用直接使用 `V.Call(name)`，A4 将预构造的名称传入 `Object.call`。两组的调用路径有区别。C# 在字符串组逐次构造并释放名称。文本读回、临时值释放和必要的返回值校验计入耗时。Godot 内部、C# 及测试调度仍可能分配内存。
-
-每种语言的每项操作完整预热 2 轮，默认正式测量 7 轮，逐轮轮换项目起点和语言顺序。可用 `just bench-bindings --repeat 4` 改为四轮，支持 1 至 11 轮。每轮按整批微秒数除以迭代次数换算，取各轮中位数。比值以 Lin 耗时为分子，低于 1 表示本次 Lin 更快。胜负用未舍入中位数判断，组内各项等权取几何平均。标有 ≈ 的项目存在样本区间重叠，单次排名不足以证明稳定差异。结果仅适用于所测 API 和这台机器的运行环境，不直接预测整局帧率。
+`just verify-tower` 汇总九次运行的 72 个逐波检查点。纯 Lin 回放在原生和 WASM 另各执行三次，最终均为 `7726 / 11 / 247 / 119 / 1`。当前版本见 [Lin 0.14.0 真机验收](#lin-0140-真机验收)。
 
 ## 示例字体
 
@@ -204,6 +269,8 @@ just probe tower -p macos
 - 微信见[权限与验收步骤](wechat.md)。开发者工具的模拟器、本地 Chrome 的微信 API 回放和手机扫码分别记录。
 - Android 普通包按设备使用兼容渲染，雷电验收包使用模拟器专用渲染配置。真实手机和雷电 ARM64 QA 分开构建，包名末尾为 `.device`。测试会安装对应 QA 包，开始第一波，检查音频通道和存档，切到桌面再返回，冷启动复查读档。运行前让目标设备保持解锁并留在测试状态，按屏幕提示确认安装权限。播放状态需要配合实际听音。
 - `just device tower -p android-arm64` 后执行 `just test-device tower <USB设备序列号>`。雷电使用 `just device tower -p android-arm64 --emulator` 和 `just test-device tower emulator-5554 --emulator`，按实例调整序列号。结果存放在对应设备构建目录下的 `qa/result.json`。
+- 自动方向另跑 `just test-device tower <USB设备序列号> --rotation`。它安装并启动独立 QA 包，只监听游戏日志，最长等待 150 秒。保持手机解锁，竖握后横握、再竖握，每次停约两秒。脚本检查同一进程和同一次游戏初始化、布局方向及触点范围，不注入点击、不修改系统设置。报告在 `bin/games/tower/device/android_aarch64/qa/rotation/result.json`。另一侧横握、文字朝向和操作手感由人确认。
+- 如果 Android 首帧与系统旋转不同步，测试最多等待 5 秒，直到主屏和当前游戏窗口方向与设计一致。只重读窗口信息，不重复发送触控。失去焦点、点击前窗口切换或等待超时都会停止测试。
 
 ### Lin 0.13.1 升级历史记录（原生 UI 迁移前，2026-12-18）
 

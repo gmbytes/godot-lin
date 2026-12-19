@@ -10,23 +10,25 @@ pub struct AssetGroup {
 
 def AssetGroup {
     pub fun Ready(self) -> Bool {
-        if self.count < 1 || self.count > self.leases.Len() { return false }
+        let count = self.count as I64
+        if count < 1 || count > self.leases.Len() { return false }
         let mark = godot.Mark()
         defer { godot.ReleaseTo(mark) }
-        for i in 0..self.count { if !self.leases[i].Read().Valid() { return false } }
+        for i in 0..count { if !self.leases[i].Read().Valid() { return false } }
         true
     }
 
     pub fun Read(self,index: I32) -> godot.V {
-        if index < 0 || index >= self.count || index >= self.leases.Len() { return godot.V{} }
+        if index < 0 || index >= self.count || index as I64 >= self.leases.Len() { return godot.V{} }
         self.leases[index].Read()
     }
 
     pub fun Release(self) -> Bool {
-        if self.count < 1 || self.count > self.leases.Len() { return false }
+        let count = self.count as I64
+        if count < 1 || count > self.leases.Len() { return false }
         var released = true
-        for i in 0..self.count {
-            if !self.leases[self.count-1-i].Release() { released = false }
+        for i in 0..count {
+            if !self.leases[count-1-i].Release() { released = false }
         }
         released
     }

@@ -4,10 +4,10 @@
     {"target":"settings_toggle"}, {"wait":"TOWER_SETTINGS changed"},
     {"target":"settings_toggle"}, {"target":"settings_back"}, {"wait":"TOWER_SETTINGS closed"},
     {"target":"card","drop":"plot0"}, {"wait":"TOWER_INPUT op=30 result=120"}, {"target":"upgrade"},
-    {"target":"rule1"}, "upgrade",
+    {"target":"more"}, {"wait":"UI_TARGET quick_rule1 "}, {"target":"quick_rule1"}, "upgrade",
     {"target":"go"}, 2000,
-    {"target":"rule2"}, "battle",
-    {"target":"rule0"}, {"target":"pause"}, "rollback"
+    {"target":"more"}, {"wait":"UI_TARGET quick_rule2 "}, {"target":"quick_rule2"}, "battle",
+    {"target":"more"}, {"wait":"UI_TARGET quick_rule0 "}, {"target":"quick_rule0"}, {"target":"pause"}, "rollback"
   ],
   "expect": [
     "TOWER_SETTINGS open", "TOWER_SETTINGS changed", "TOWER_SETTINGS closed",
@@ -20,6 +20,7 @@
     "paused=1"
   ],
   "wechat_resize": {"width": 800, "height": 360, "dpr": 2},
+  "wechat_hold_before": {"settings_toggle":0, "upgrade":-1, "go":1, "pause":0},
   "wechat_pause": {
     "after": "battle",
     "pattern": "DEVICE_LIFECYCLE hidden=(true|false) resumes=(\\d+) tick=(\\d+) coins=(\\d+)"

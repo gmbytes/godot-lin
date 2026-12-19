@@ -1,0 +1,154 @@
+//! Opt-in viewport contract. Bind names once and keep only validated node IDs per LinHost.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub const UI_MAIN = 0
+pub const UI_PANEL = 1
+pub const UI_POPUP = 2
+pub const UI_MODAL = 3
+pub const UI_FEEDBACK = 4
+pub const UI_EXCLUSIVE = 5
+
+struct UIMounts {
+    scene: I64 = 0
+    root: I64 = 0
+    safe: I64 = 0
+    layers: Array[I64,6] = Array.Zero()
+    targets: Array[I64,11] = Array.Zero()
+}
+
+pub fun MountFailure() -> godot.V { Store("ui_errors").Get("contract") }
+
+fun RejectMount(path:String) -> Bool {
+    _ = Set(Store("ui_errors"),"contract",godot.Str(path))
+    false
+}
+
+fun ValidContainer(node:godot.Node) -> Bool {
+    node.AsControl().IsValid() && godot.Obj(node.id).Call("get_mouse_filter").Integer() == 2
+}
+
+fun DisplayOnly(node:godot.Node) -> Bool {
+    let target = godot.Obj(node.id)
+    target.Call("get_mouse_behavior_recursive").Integer() == 1 && target.Call("get_focus_behavior_recursive").Integer() == 1
+}
+
+pub fun BindUIRoots() -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if !HasUIMount() || scope == 0 { return false }
+    let parent = Host().GetParent()
+    let scene = parent.GetNode("SceneRoot")
+    let root = parent.GetNode("UIRoot")
+    if !scene.AsNode2D().IsValid() { return RejectMount("SceneRoot (Node2D)") }
+    if !root.IsValid() || !godot.Obj(root.id).Call("is_class",godot.Str("CanvasLayer")).Boolean() ||
+        (root.GetChildCount() ?? 0) != 6 { return RejectMount("UIRoot (CanvasLayer, 6 children)") }
+    var ids = UIMounts{scene:scene.id;root:root.id}
+    let layers:Array[String,6] = ["UIMain","UIPanel","UIPopup","UIModal","UIFeedback","UIExclusive"]
+    for i in 0..6 {
+        let child = root.GetChild(i)
+        if child.id != root.GetNode(layers[i]).id || !ValidContainer(child) { return RejectMount(layers[i]) }
+        if i == UI_FEEDBACK && !DisplayOnly(child) { return RejectMount("UIFeedback (input must be disabled)") }
+        ids.layers[i] = child.id
+    }
+    let main = root.GetChild(UI_MAIN)
+    if (main.GetChildCount() ?? 0) != 3 { return RejectMount("UIRoot/UIMain (3 children)") }
+    let zones:Array[String,3] = ["Full","Projected","SafeArea"]
+    for i in 0..3 {
+        let child = main.GetChild(i)
+        if child.id != main.GetNode(zones[i]).id || !ValidContainer(child) { return RejectMount(zones[i]) }
+        if i == 1 && !DisplayOnly(child) { return RejectMount("UIMain/Projected (input must be disabled)") }
+        if i < 2 { ids.targets[FULL+i] = child.id } else { ids.safe = child.id }
+    }
+    let safe = godot.Node{id:ids.safe}
+    if (safe.GetChildCount() ?? 0) != 9 { return RejectMount("UIRoot/UIMain/SafeArea (9 children)") }
+    let names:Array[String,9] = ["TopLeft","Top","TopRight","Left","Center","Right","BottomLeft","Bottom","BottomRight"]
+    for i in 0..9 {
+        let child = safe.GetChild(i)
+        if child.id != safe.GetNode(names[i]).id || !ValidContainer(child) { return RejectMount(names[i]) }
+        ids.targets[i] = child.id
+    }
+    // Rebinding a different tree would invalidate the current page owners.
+    let ctx = Current()
+    if ctx.mounts.root != 0 {
+        if ctx.mounts.scene != ids.scene || ctx.mounts.root != ids.root || ctx.mounts.safe != ids.safe { return RejectMount("viewport changed") }
+        for i in 0..6 { if ctx.mounts.layers[i] != ids.layers[i] { return RejectMount(layers[i]) } }
+        for i in 0..11 { if ctx.mounts.targets[i] != ids.targets[i] { return RejectMount("UIMain slot changed") } }
+    }
+    ctx.mounts = ids
+    _ = Store("ui_errors").Call("erase",godot.Str("contract"))
+    true
+}
+
+pub fun SceneRoot() -> godot.Node { godot.Node{id:Current().mounts.scene} }
+pub fun UIRoot() -> godot.Node { godot.Node{id:Current().mounts.root} }
+
+pub fun UILayer(layer:I64) -> godot.Node {
+    if layer < UI_MAIN || layer > UI_EXCLUSIVE { return godot.Node{} }
+    godot.Node{id:Current().mounts.layers[layer]}
+}
+
+pub fun MountTarget(layer:I64,slot:I64) -> godot.Node {
+    if layer == UI_MAIN {
+        if slot < TOP_LEFT || slot > PROJECTED { return godot.Node{} }
+        return godot.Node{id:Current().mounts.targets[slot]}
+    }
+    if slot != NO_SLOT { return godot.Node{} }
+    UILayer(layer)
+}
+
+pub fun UISlot(slot:I64) -> godot.Node { MountTarget(UI_MAIN,slot) }
+
+// Games may give the middle row to a single surface. Hide the unused siblings
+// before enabling its full hit area. A fresh measurement starts from the grid.
+pub fun SpanMiddleRow(expand:Bool) -> Bool {
+    let ctx = Current()
+    let a = ctx.layout
+    if !HasUIMount() || !a.ready || a.grid.stacked || !UISlot(CENTER).IsValid() { return false }
+    let span = expand || a.grid.collapsed || a.grid.centerOnly
+    let area = if span { SlotRow(a,CENTER) } else { SlotRect(a,CENTER) }
+    if !UISlot(LEFT).AsCanvasItem().SetVisible(!span) || !UISlot(RIGHT).AsCanvasItem().SetVisible(!span) ||
+        !PlaceControl(UISlot(CENTER),BoxAt(area.x-a.safe.x,area.y-a.safe.y,area.w,area.h)) { return false }
+    ctx.layout.field = area
+    true
+}
+
+// Call once per new screen version, before arranging page-specific content.
+// A compact window keeps the original slots and can still use SpanMiddleRow.
+pub fun StackPortraitRows() -> Bool {
+    let ctx = Current()
+    if !HasUIMount() || !ctx.layout.portrait { return false }
+    if ctx.layout.grid.stacked { return true }
+    let next = PortraitRows(ctx.layout)
+    if !next.grid.stacked || !CommitUIRoots(next) { return false }
+    ctx.layout = next
+    true
+}
+
+// Screen() and pointer events share design coordinates. A slot's Control is local
+// to SafeArea, overlays are full-screen siblings independent of the HUD.
+fun CommitUIRoots(a:LayoutSnapshot) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let safe = godot.Node{id:Current().mounts.safe}
+    if !UIRoot().IsValid() || !SceneRoot().IsValid() || !safe.IsValid() { return false }
+    for i in 0..6 { if !UILayer(i).IsValid() { return false } }
+    for i in 0..11 { if !UISlot(i).IsValid() { return false } }
+    let scale = godot.XY(a.rootX,a.rootY)
+    _ = godot.Obj(SceneRoot().id).Call("set_scale",scale)
+    _ = godot.Obj(UIRoot().id).Call("set_scale",scale)
+    let full = BoxAt(0.0,0.0,a.width,a.height)
+    for i in 0..6 { if !PlaceControl(UILayer(i),full) { return false } }
+    if !PlaceControl(UISlot(FULL),full) || !PlaceControl(UISlot(PROJECTED),full) ||
+        !PlaceControl(safe,a.safe) || !safe.AsCanvasItem().SetVisible(a.ready) { return false }
+    for i in 0..9 {
+        let r = if i == CENTER { a.field } else { SlotRect(a,i) }
+        let node = UISlot(i)
+        let visible = a.ready && r.w > 0.0 && r.h > 0.0 && !(a.grid.collapsed && (i == LEFT || i == RIGHT))
+        if !node.AsCanvasItem().SetVisible(visible) { return false }
+        let placed = if r.w <= 0.0 || r.h <= 0.0 { Bounds{} } else { BoxAt(r.x-a.safe.x,r.y-a.safe.y,r.w,r.h) }
+        if !PlaceControl(node,placed) { return false }
+    }
+    true
+}

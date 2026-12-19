@@ -1,0 +1,72 @@
+//! Only a committed modal or exclusive surface can take input away from a layer.
+//! The hierarchy still decides which actual child receives a press.
+@file:NoGC
+@file:Unsafe
+import godot
+
+// World-space TextureButtons can emit signals too. Gate their commands on the
+// same committed owner as the unhandled world input.
+pub fun SceneInputAllowed() -> Bool {
+    !IsPaused() && !PageActive() && !ExclusiveActive() &&
+        (!HasUIMount() || (Screen().ready && Current().navigation.front == 0))
+}
+
+fun RestoreControl(id:I64) {
+    if id == 0 { return }
+    let n = godot.Node{id:id}
+    if !n.AsControl().IsValid() { return }
+    let item = godot.Obj(id)
+    if !item.Call("is_visible_in_tree").Boolean() || item.Call("get_focus_mode_with_override").Integer() == 0 { return }
+    if item.Call("is_class",godot.Str("BaseButton")).Boolean() && item.Call("is_disabled").Boolean() { return }
+    _ = item.Call("grab_focus")
+}
+
+fun UpdateInputGuard(top:godot.V) {
+    if !HasUIMount() { return }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let nav = &Current().navigation
+    let modal = top.Valid() && top.Call("get_parent").Id() == UILayer(UI_MODAL).id
+    let next = if nav.exclusive != 0 || !Screen().ready { UI_EXCLUSIVE } else if modal { UI_MODAL } else { UI_MAIN }
+    let front = if modal { top.Id() } else { 0 }
+    if nav.guard == next && nav.front == front { return }
+    CancelPointer()
+    nav.guard = next
+    nav.front = front
+    for rank in UI_MAIN..UI_FEEDBACK {
+        let layer = godot.Obj(UILayer(rank).id)
+        if !layer.Valid() { continue }
+        let mode = godot.Int(if rank < next { 1 } else { 0 })
+        _ = layer.Call("set_mouse_behavior_recursive",mode)
+        _ = layer.Call("set_focus_behavior_recursive",mode)
+    }
+}
+
+// An exclusive surface is released explicitly by its owner. Back never closes
+// a page underneath it. Lost native Controls cannot leave the viewport locked.
+pub fun ExclusiveActive() -> Bool {
+    let nav = &Current().navigation
+    if nav.exclusive == 0 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let n = godot.Node{id:nav.exclusive}
+    if n.IsValid() && n.GetParent().id == UILayer(UI_EXCLUSIVE).id && godot.Obj(n.id).Call("is_visible").Boolean() { return true }
+    SetExclusive(0)
+    false
+}
+
+fun SetExclusive(id:I64) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let nav = &Current().navigation
+    if nav.exclusive == id { return }
+    if id != 0 {
+        nav.priorFocus = godot.Obj(Host().id).Call("get_viewport").Call("gui_get_focus_owner").Id()
+    }
+    nav.exclusive = id
+    UpdateInputGuard(View(TopUI()))
+    if id == 0 {
+        RestoreControl(nav.priorFocus)
+        nav.priorFocus = 0
+    }
+}

@@ -137,12 +137,56 @@
       update, close() { active = false; api.offWindowResize?.(update); }
     };
   }
+  // Only an opted-in Lin client reads the accelerometer. Keep one transient
+  // sample, never send it to storage, diagnostics or the network.
+  function miniGravity(api) {
+    const sample = {time:0, x:0, y:0};
+    let listener, requested = false, suspended = false;
+    function stop() {
+      const previous = listener;
+      listener = null;
+      sample.time = sample.x = sample.y = 0;
+      if (!previous) return;
+      try { api.offAccelerometerChange(previous); } catch (_) {}
+      try { api.stopAccelerometer({fail() {}}); } catch (_) {}
+    }
+    function start() {
+      if (suspended || listener || !api.startAccelerometer || !api.stopAccelerometer ||
+          !api.onAccelerometerChange || !api.offAccelerometerChange) return;
+      const receive = event => {
+        if (listener !== receive || !Number.isFinite(event?.x) || !Number.isFinite(event?.y)) return;
+        sample.x = event.x;
+        sample.y = event.y;
+        sample.time = Date.now();
+      };
+      listener = receive;
+      try {
+        api.startAccelerometer({
+          interval:"ui",
+          success() {
+            if (listener !== receive) return;
+            try { api.onAccelerometerChange(receive); } catch (_) { stop(); }
+          },
+          fail() { if (listener === receive) stop(); }
+        });
+      } catch (_) { stop(); }
+    }
+    return {
+      read() {
+        if (!requested) { requested = true; start(); }
+        return sample;
+      },
+      suspend() { suspended = true; stop(); },
+      resume() { suspended = false; if (requested) start(); }
+    };
+  }
   function mobileServices(api, io, visibility) {
     if (!api) return null;
     const players = new Map();
+    const gravity = miniGravity(api);
     const key = (slot, backup) => "godot-lin/" + slot + (backup ? ".bak" : "");
     const service = {
-      io, hidden: false, lifecycle: !!(api.onHide && api.onShow),
+      io, gravity, hidden: false, lifecycle: !!(api.onHide && api.onShow),
       read(slot, backup) {
         try {
           const data = api.getStorageSync(key(slot, backup));
@@ -202,6 +246,8 @@
     function change(hidden) {
       if (service.hidden === hidden) return;
       service.hidden = hidden;
+      if (hidden) gravity.suspend();
+      else gravity.resume();
       visibility(hidden);
     }
     const hide = () => change(true);
@@ -217,6 +263,7 @@
         api.offShow?.(show);
       }
       viewport?.close();
+      gravity.suspend();
       io.close();
       for (const id of players.keys()) service.stop(id);
     };
@@ -273,8 +320,14 @@
       return engine.put(4,p,bytes.length);
     }
     // One coherent reading in CSS / mini-game units per Lin measurement.
-    const screenValues = new Float64Array(11);
+    const screenValues = new Float64Array(14);
     function screenValue(index) {
+      if (index === 11) {
+        const sample = game.mobile?.gravity.read();
+        screenValues[11] = sample?.time || 0;
+        screenValues[12] = sample?.x || 0;
+        screenValues[13] = sample?.y || 0;
+      }
       if (index === 0) {
         screenValues.fill(0);
         if (typeof wx !== "undefined") {

@@ -13,7 +13,11 @@ window/size/window_width_override=960
 window/size/window_height_override=540
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation=0
+window/handheld/orientation=6
+
+[input_devices]
+sensors/enable_gravity=true
+sensors/enable_accelerometer=true
 
 [rendering]
 renderer/rendering_method="gl_compatibility"

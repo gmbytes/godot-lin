@@ -1,4 +1,5 @@
 import { resolveTap } from './touch.mjs'
+import { targetReady } from './android_window.mjs'
 // Run against the explicitly selected LDPlayer instance with no ADB bridge.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -89,8 +90,11 @@ async function play() {
     if (!exists(src+'/tests/touch.json')) return
     const settings = read(src+'/godot/project.godot')
     const w = +settings.match(/viewport_width=(\d+)/)[1], h = +settings.match(/viewport_height=(\d+)/)[1]
-    assert.equal(width>height,w>h)
     const recipe = json(src+'/tests/touch.json')
+    if (json(src+'/game.json').display?.orientation==='auto') {
+        const first=recipe.steps.find(step=>step.target)
+        if (first) await wait(()=>targetReady(logs(),first.target,width>height),'Missing coordinates for current window')
+    } else assert.equal(width>height,w>h)
     for (const step of recipe.steps) {
         if (typeof step==='string') {assert(/^\w+$/.test(step)); capture(step)}
         else if (Number.isInteger(step)) await delay(step)

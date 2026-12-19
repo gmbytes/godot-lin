@@ -10,6 +10,7 @@ code godot_lin.code-workspace
 
 ## 改动源码
 
+- 在框架工作区运行「新建游戏」，可选固定横屏 `landscape`、固定竖屏 `portrait` 和[自动横竖屏](framework.md#自动横竖屏) `auto`。默认选中横屏。该任务调用 `just new`。
 - 在 `examples/tower/` 或 `games/<id>/` 编辑原始 Lin 文件。`bin/editor/` 的内容由工具生成。改动单个源码文件时，语言服务会接收尚未保存的内容。
 - 在工作区安装调试扩展后，增删或重命名 Lin 文件、修改 `game.json` 或共享功能清单会触发编辑索引刷新。只刷新一个游戏用 `just index <id>`。其他游戏映射和当前未保存的文本会保留。
 - 打开游戏内文件后执行工作区任务，扩展按文件选择游戏。编辑公共文件时用“Godot + Lin · 选择共享源码与规则版本”切换，选择保存在 `bin/editor/selection.json`。没有预选项目时从已有游戏中选择。

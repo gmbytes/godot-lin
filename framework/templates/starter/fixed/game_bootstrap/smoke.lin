@@ -16,14 +16,23 @@ fun RunSmoke(g: ^Game) {
     let t = box Probes{}
     let a = [2,1,42,0,3,9999]
     let layout = g.layout
-    Expect(t,layout.ready && layout.portrait == Portrait() && layout.width >= (if Portrait() { 1079.0 } else { 1919.0 }) &&
-        layout.height >= (if Portrait() { 1919.0 } else { 1079.0 }),"expanded canvas contains design resolution")
+    let edge = if layout.portrait { layout.height } else { layout.width }
+    let portrait = if services.AutoRotate() { services.IsPortraitWindow(services.Metrics()) } else { Portrait() }
+    Expect(t,layout.ready && layout.portrait == portrait && edge >= 1919.99 && edge <= 1920.01 &&
+        layout.mode == services.DOCK_GRID,"orientation locks the long design axis")
+    let scene = services.SceneRoot()
+    Expect(t,g.hud.id == services.UILayer(services.UI_MAIN).id &&
+        scene.GetNode("Field/Target").id == g.target.id &&
+        g.hud.GetNode("%Score").GetParent().id == services.UISlot(services.TOP).id &&
+        layout.field.w == services.SlotRow(layout,services.CENTER).w,"mounted HUD and full-width playing field")
     if services.HasPage("settings") {
         let settings = g.hud.GetButton("%Settings")
         let r = godot.Obj(settings.id).Call("get_global_rect").AsRect2() ?? godot.Rect2{}
         _ = TestButton(settings)
         services.Pump()
         Expect(t,r.size.x as F64 >= layout.touch-1.0 && r.size.y as F64 >= layout.touch-1.0 &&
+            g.hud.GetNode("%Settings").GetParent().id == services.UISlot(services.TOP_RIGHT).id &&
+            services.PageRoot("settings").GetParent().id == services.UILayer(services.UI_MODAL).id &&
             services.TopUI().Is("settings") && services.BackUI(),"shared settings entry and touch size")
     }
     Expect(t,ProfileValues(g,a),"baseline rules")
@@ -61,17 +70,25 @@ fun RunSmoke(g: ^Game) {
     let missing = services.Parse(godot.Str("{\"a\":{\"dependencies\":[\"missing\"]}}"))
     Expect(t,!services.ValidDependencies(missing),"reject missing dependency")
     let root = services.Host()
-    Expect(t,godot.Obj(root.GetNode("../Field/Target/Core").id).Call("get_texture").Id() != 0,"texture")
+    Expect(t,godot.Obj(scene.GetNode("Field/Target/Core").id).Call("get_texture").Id() != 0,"texture")
     let audio = services.PlayWave(services.Asset(godot.Str("audio/point")),1,0.5)
     Expect(t,audio != 0 && services.StopSound(audio),"sound")
     let profiles = services.Manifest().Get("profiles")
     Expect(t,profiles.Get("0").Get("patch").Integer() == 0,"v0 has no patch")
     Expect(t,!ApplyProfile(g,2147483648) && ProfileValues(g,a),"undeclared profile rejected")
-    let hit = root.GetNode("../Field/Target/Hit").AsBaseButton()
+    let hit = scene.GetNode("Field/Target/Hit").AsBaseButton()
     let action = godot.Callable.New(root,3)
     Expect(t,g.connected && hit.Pressed().IsConnected(action) && !hit.Pressed().Connect(action),"one listener")
     let pos = g.target.GetPosition() ?? godot.Vector2{}
     Expect(t,pos.x as I64 == g.round.x && pos.y as I64 == g.round.y,"position")
+    // Even a modal with no backdrop must prevent a world button from scoring.
+    let overlay = godot.Node{id:godot.NewObject("Control").Id()}
+    let page = services.MountUI("test_overlay",overlay,services.MountSpec{layer:services.UI_MODAL})
+    let shield = page.Show() && !services.SceneInputAllowed()
+    TestTap(g.world.X(g.round.x as F64),g.world.Y(g.round.y as F64))
+    page.Close()
+    Expect(t,shield && g.round.score == 0 && services.SceneInputAllowed() && overlay.FreeDetached(),
+        "modal blocks the world and releases it on close")
     TestTap(g.world.X(g.round.x as F64),g.world.Y(g.round.y as F64))
     Expect(t,g.round.score == 2,"signal delivery")
     Expect(t,OnCommand(g,1,g.round.x,g.round.y) == 4,"second hit")

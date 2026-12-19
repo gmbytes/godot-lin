@@ -1,6 +1,6 @@
 # Godot Lin
 
-用 [Lin](https://github.com/mogud/lin) 写游戏逻辑，用 Godot 4.8 Standard 做场景、输入和渲染。通过同一套 Godot.Lin 接口连接原生 C API 或 WebAssembly 宿主，无需 .NET。
+用 [Lin](https://linlang-dev.github.io/lin/) 写游戏逻辑，用 Godot 4.8 Standard 做场景、输入和渲染。通过同一套 Godot.Lin 接口连接原生 C API 或 WebAssembly 宿主，无需 .NET。
 
 仓库只带一个可玩示例 [Tower · 苔光防线](examples/tower/)。在同一场战斗中切换「初始」「花期」「盛放」，可以观察伤害、奖励与界面的变化，同时保留当前波次、金币和场上单位。
 
@@ -29,7 +29,7 @@ just setup
 just run tower
 ```
 
-`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.13.1** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
+`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.14.0** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
 
 **构建约定**　项目脚本统一使用 Just，复杂逻辑使用编译后的 Lin。项目不引入 Python 或 Shell 构建脚本。第三方库和 Godot 源码构建可使用上游自己的工具链。详见[工程约定](AGENTS.md)和[工具目录](tools/readme.md)。
 
@@ -42,15 +42,17 @@ just run tower
 <details>
 <summary>查看 Windows 和 Android 运行截图</summary>
 
-![Tower 横屏战场，状态栏在顶部，操作栏靠右](docs/images/tower_windows.png)
+![Tower 横屏战场，顶部显示波次与资源，底部放置卡片与开波按钮](docs/images/tower_windows.png)
+
+宽屏提供左右操作区，选中守卫后可看到右侧详情。窗口缩到 480 × 320 时，两侧功能收进「更多」，等级标记跟随守卫。设置页使用共享弹窗和游戏自己的主题。
+
+![小窗口合并中行，等级提示显示在守卫旁](docs/images/tower_compact.png)
 
 ![共用设置页在 Tower 中使用游戏自有主题](docs/images/tower_settings.png)
 
-宽屏时操作栏靠右，较窄的窗口改为底部单排或双排。打开设置可以切换音效，返回后继续原来的战斗。
+雷电模拟器的 1920 × 1080 窗口采用紧凑布局。下图是在战斗中通过「更多」切换规则后的画面。详见[分平台记录](docs/plans/ui_mount_validation.md)。
 
-![Tower 在雷电 Android x86_64 模拟器中运行，1280 × 720 横屏使用底部单排操作栏](docs/images/tower_android.png)
-
-![Tower 在 480 × 320 小窗口中显示精简顶栏和双排操作栏](docs/images/tower_compact.png)
+![雷电 Android x86_64 显示规则切换提示和选中守卫的等级](docs/images/tower_android.png)
 
 </details>
 
@@ -116,7 +118,9 @@ just run
 
 `--output` 指定独立工程的根目录。相对路径以框架仓库根目录为准，也可指定本地盘符绝对路径。请使用尚不存在的目录，含空格的路径加双引号。工程自带 `justfile`、`framework.lock.json` 和 `vendor/` 下的 SDK 快照。游戏源码在新工程的 `games/my_game/`，在其中编辑 `godot/project.godot` 和 `fixed/`。原仓库不会新增游戏。详见[独立仓库与升级](docs/framework.md#独立仓库)。
 
-**同仓游戏**　省略 `--output` 就会在当前仓库的 `games/my_game/` 建项，后续命令带上游戏 ID。按[命名规范](docs/naming.md)使用小写字母、数字和下划线。两种方式都默认横屏 1920 × 1080，可用 `--orientation portrait` 切换为竖屏。Godot 等比缩放，在较长的一边扩展可见画布。
+**同仓游戏**　省略 `--output` 时在 `games/my_game/` 建项，后续命令带上游戏 ID。按[命名规范](docs/naming.md)使用小写字母、数字和下划线。两种方式默认横屏 1920 × 1080，按宽度适配。指定 `--orientation portrait` 时使用竖屏 1080 × 1920，按高度适配。
+
+**自动横竖屏**　用 `just new my_game --orientation auto` 启用[框架方向适配](docs/framework.md#自动横竖屏)。横握按宽度、竖握按高度重排。Tower 通过这套接口把两侧按钮移到竖屏战场的上方和下方。新项目保留自己的场景、按钮和玩法。可先用 `just check --starter --orientation auto -p wechat` 在隔离目录验证模板。
 
 ```text
 just new my_game
@@ -125,7 +129,9 @@ just test my_game
 just run my_game
 ```
 
-[起步模板](framework/templates/starter/)提供点击星星的首版玩法和设置入口。游戏写入 `games/<id>/`，业务放到 `fixed/gameplay/`，界面放到 `fixed/game_bootstrap/ui/`，场景放到 `godot/`。初始版本为 v0，六个 `hot/` 目录仅有占位文件。已有游戏先运行 `just migrate <id>` 查看差异，保留原工程与存档。
+[起步模板](framework/templates/starter/)提供点击星星的首版玩法和设置入口。`SceneRoot` 管世界，`UIRoot` 继承[共享场景](framework/fixed/ui/mount/ui_root.tscn)，包括常驻主界面 `UIMain` 和五个按用途命名的叠加层。Tower 的按钮、资源和业务命令只留在示例。详见[层级、挂载和输入规则](docs/plans/ui_map_mount.md)。
+
+游戏写入 `games/<id>/`，业务放到 `fixed/gameplay/`，界面放到 `fixed/game_bootstrap/ui/`，场景放到 `godot/`。初始版本为 v0，六个 `hot/` 目录仅有占位文件。已有游戏先运行 `just migrate <id>` 查看差异，保留原工程与存档。
 
 Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置、弹窗、输入、事件、存档、资源和网络。修改共享源码后重新构建即可同步。游戏自己的主题、页面和规则保留在项目内。独立仓库可以[锁定版本并验证升级](docs/framework.md#独立仓库)。
 
@@ -133,7 +139,7 @@ Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置�
 |---|---|
 | 运行时预览配置或规则修改 | `just dev tower`，详见[编辑与调试](docs/editor.md) |
 | 验证 UI 和资源 | `just test-layout tower`、`just validate tower`、`just services tower` |
-| 对比 Lin、官方 GDScript 与 C# 的 API 调用耗时 | `just bench-bindings` 生成 [40 项同进程基准](docs/validation.md#绑定性能对照)，在 `bin/reports/perf/bindings/index.html` 查看 |
+| 对比 Lin、官方 GDScript 与 C# 的 API 调用耗时 | 用 `just bench-api --dotnet` 运行 [46 项基准](docs/validation.md#godot-api-调用性能)，在 `bin/reports/perf/bindings/index.html` 查看，`just bench-api --verify` 复核结果 |
 | 回放八波并核对每一波 | `just replay tower` |
 | 验证模板 v0 及首次更新 | `just check --starter` |
 | 接入自己的玩法 | [移植指南](docs/porting.md) · [目录规划](docs/plans/framework_directories.md) · [适配策略](docs/plans/adaptive_ui.md) |
@@ -193,9 +199,9 @@ just check --starter -p web  # 隔离验证起步模板，另支持 windows、we
 | 平台 | 验证范围 | 规则更新 |
 |---|---|---|
 | Windows x86_64、Linux x86_64 | Windows 已验证，Linux 使用 WSL | 累计 Lin 字节码补丁 |
-| Android x86_64、ARM64 | 雷电两种 ABI 通过，ARM64 手机通过触控、双音、后台恢复和冷启动读档 | 开发包支持字节码补丁 |
+| Android x86_64、ARM64 | 雷电两种 ABI 通过，[ARM64 手机](docs/validation.md#lin-0140-真机验收)通过触控、双音、后台恢复和冷启动读档 | 开发包支持字节码补丁 |
 | Web、Web 2D | 两种引擎均通过 Chrome WebGL 2 测试 | 包内预置规则 |
-| 微信小游戏 | 开发者工具、Chrome 回放和微信普通预览真机均通过 | 包内预置规则 |
+| 微信小游戏 | 开发者工具、Chrome 回放和[微信普通预览真机](docs/wechat.md#lin-0140-验收)均通过 | 包内预置规则 |
 | iOS、macOS ARM64 | 已交叉链接，未完成 Xcode 导出和设备验证 | 包内预置规则 |
 
 原生开发包可以在运行中应用签名的 `game.lbc`。Web、微信和 Apple 目标只接收资源更新，新增规则需重新导出固定包。平台工具、实测范围和限制见[验证手册](docs/validation.md)。

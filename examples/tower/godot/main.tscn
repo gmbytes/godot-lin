@@ -2,20 +2,15 @@
 
 [ext_resource type="PackedScene" path="res://view/battlefield.tscn" id="field"]
 [ext_resource type="PackedScene" path="res://ui/hud.tscn" id="hud"]
-[ext_resource type="PackedScene" path="res://ui/report.tscn" id="report"]
 
 [node name="Tower" type="Node2D"]
 
-[node name="Battlefield" parent="." instance=ExtResource("field")]
-position = Vector2(12, -13)
-scale = Vector2(1.316667, 1.316667)
+[node name="SceneRoot" type="Node2D" parent="."]
 
-[node name="Interface" type="CanvasLayer" parent="."]
-layer = 10
+[node name="Battlefield" parent="SceneRoot" instance=ExtResource("field")]
+position = Vector2(196, 94.33333)
+scale = Vector2(1.061111, 1.061111)
 
-[node name="HUD" parent="Interface" instance=ExtResource("hud")]
-
-[node name="Report" parent="Interface" instance=ExtResource("report")]
-visible = false
+[node name="UIRoot" parent="." instance=ExtResource("hud")]
 
 [node name="Runtime" type="LinHost" parent="."]

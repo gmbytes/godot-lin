@@ -4,10 +4,13 @@ import services
 import src.input
 import src.gameplay.field
 
-fun GameLayout(a:services.LayoutSnapshot,portrait:Bool) -> I64 {
+fun GameLayout(layout:services.LayoutSnapshot,portrait:Bool) -> I64 {
     let lane = FixtureMap()
     let b = lane.bounds
-    let world = services.FitWorld(a.field,services.BoxAt(b.x as F64,b.y as F64,b.w as F64,b.h as F64))
+    var a = layout
+    let reference = services.BoxAt(b.x as F64,b.y as F64,b.w as F64,b.h as F64)
+    if input.ExpandBattle(a,reference,lane.plots) { a.field = services.SlotRow(a,services.CENTER) }
+    let world = services.FitWorld(a.field,reference)
     if world.scale <= 0.0 { return -8 }
     let plots = lane.plots
     var assisted: I64 = 0

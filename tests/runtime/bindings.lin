@@ -20,7 +20,13 @@ fun RunSmoke(g: ^Game) {}
 fun ReadView(g: ^Game,kind: I64) -> List[I32] { [rules.Radius(0) as I32,-1,2026] }
 fun OnCommand(g: ^Game,op: I64,a: I64,b: I64) -> I64 {
     if op == 0 { return 0 }
-    if op == 43 { g.observed += 1; return g.observed }
+    if op == 43 {
+        // Re-enter the generated API while the setter is still dispatching.
+        let mark = godot.Mark()
+        if godot.NodeApi.GetName(godot.Obj(g.root.id)).Type() == 21 { g.observed += 1 }
+        godot.ReleaseTo(mark)
+        return g.observed
+    }
     Check(op as I32,a) as I64
 }
 
@@ -65,6 +71,46 @@ fun CheckMath(t: ^Suite) {
     if let .Some(_) = godot.Int(7).AsVector2() { Probe(t,false,"wrong math type") } else { Probe(t,true,"wrong math type") }
 }
 
+fun CheckNodeCalls(t: ^Suite, button: godot.V) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let node = godot.NodeApi.New()
+    let invalid = godot.Int(1)
+    let start = godot.Mark()
+    Probe(t,godot.NodeApi.SetProcessPriority(node,-77) &&
+        (godot.NodeApi.GetProcessPriority(node) ?? 0) == -77 &&
+        godot.NodeApi.SetName(node,"节点_A") && godot.Mark() == start,"typed results restore slots")
+    Probe(t,!godot.NodeApi.SetProcessPriority(invalid,8) &&
+        (godot.NodeApi.GetProcessPriority(invalid) ?? -1) == -1 &&
+        godot.NodeApi.GetName(invalid).slot == 0 && godot.Mark() == start,"non-object receiver rejected")
+    let first = godot.NodeApi.GetName(node)
+    Probe(t,first.Type() == 21 && godot.NodeApi.SetName(node,"B") &&
+        first.Call("length").Integer() == 4 && godot.NodeApi.GetName(node).Call("length").Integer() == 1,
+        "borrowed StringName survives a typed setter")
+    Probe(t,godot.NodeApi.GetName(button).Type() == 21 && !godot.ControlApi.SetPosition(node,godot.Vector2{},false),
+        "base class accepted and unrelated type rejected")
+    if TargetId() != "wasm32-none" {
+        // These absent names collide with get_name in the short-name cache.
+        // Exercise a full bucket, the long-name fallback and a subsequent hit.
+        let base = godot.Mark()
+        var ok = true
+        let collisions: Array[String,6] = ["get_0001","get_7989","get_8799","get_8997","get_9888",
+            "unknown_method_with_a_name_longer_than_the_native_cache_entry"]
+        for key in collisions {
+            if node.Call(key).slot != 0 || godot.Mark() != base { ok = false }
+            if !godot.Key(key).Call("begins_with",godot.Str(key)).Boolean() { ok = false }
+            godot.ReleaseTo(base)
+        }
+        Probe(t,ok && node.Call("get_name").Type() == 21,"method and key collisions plus long-name fallback")
+    }
+    Probe(t,godot.Node{id:node.Id()}.FreeDetached(),"release cached receiver")
+    if TargetId() != "wasm32-none" {
+        let base = godot.Mark()
+        Probe(t,!godot.NodeApi.SetProcessPriority(node,1) && godot.NodeApi.GetName(node).slot == 0 &&
+            godot.Mark() == base,"cached class tag cannot revive a freed receiver")
+    }
+}
+
 fun CheckGenerated(t: ^Suite, g: ^Game) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
@@ -81,6 +127,7 @@ fun CheckGenerated(t: ^Suite, g: ^Game) {
     Probe(t,godot.GradientApi.SetColor(gradient,0,color) && (godot.GradientApi.GetColor(gradient,0) ?? godot.Color{}) == color,"gradient color")
     Probe(t,!godot.AnimationApi.SetLength(gradient,1.0) && (godot.AnimationApi.GetLength(gradient) ?? -1.0) == -1.0,"wrong receiver rejected")
     let button = godot.Obj(g.root.GetButton("../Button").id)
+    CheckNodeCalls(t,button)
     let pos = godot.Vector2.New(31.5,8.75)
     Probe(t,godot.ControlApi.SetPosition(button,pos,false) && (godot.ControlApi.GetPosition(button) ?? godot.Vector2{}) == pos,"derived control and defaults")
     let layer = godot.TileMapLayerApi.New()

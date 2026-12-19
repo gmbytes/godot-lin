@@ -1,0 +1,11 @@
+config_version=5
+
+[application]
+config/name="Engine API benchmark"
+config/features=PackedStringArray("4.8")
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+
+[memory]
+limits/message_queue/max_size_kb=16384

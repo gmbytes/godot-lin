@@ -1,0 +1,53 @@
+//! The four image borders are in source pixels. Padding is in design units.
+//! Neither edge extrusion nor the clear gutter belongs to the sampled region.
+@file:NoGC
+
+pub struct SliceFrame {
+    pub widthPx:I64
+    pub heightPx:I64
+    pub density:I64
+    // left, top, right, bottom
+    pub borderPx:Array[I64,4]
+    pub padding:Array[F64,4]
+    pub extrudePx:I64 = 2
+    pub clearPx:I64 = 2
+    pub trimmed:Bool = false
+    pub rotated:Bool = false
+}
+
+pub struct SliceRects {
+    pub valid:Bool = false
+    pub packedPx:Bounds = Bounds{}
+    pub samplePx:Bounds = Bounds{}
+    pub stretch:Bounds = Bounds{}
+    pub content:Bounds = Bounds{}
+}
+
+def SliceFrame {
+    // Packed and sample rectangles are relative to the atlas allocation.
+    // Stretch and content rectangles use the target's local design space.
+    pub fun Measure(self,target:Bounds) -> SliceRects {
+        if self.trimmed || self.rotated || self.density <= 0 || self.widthPx <= 0 || self.heightPx <= 0 ||
+            self.extrudePx < 0 || self.clearPx < 0 { return SliceRects{} }
+        let d = self.density as F64
+        let b = self.borderPx
+        let p = self.padding
+        for i in 0..4 { if b[i] < 0 || !(p[i] >= 0.0) { return SliceRects{} } }
+        let w = self.widthPx as F64
+        let h = self.heightPx as F64
+        let x = b[0] as F64+b[2] as F64
+        let y = b[1] as F64+b[3] as F64
+        if x >= w || y >= h || !(target.w >= x/d && target.h >= y/d &&
+            target.w >= p[0]+p[2] && target.h >= p[1]+p[3] && target.w > 0.0 && target.h > 0.0) {
+            return SliceRects{}
+        }
+        let gutter = self.extrudePx as F64+self.clearPx as F64
+        SliceRects{
+            valid:true
+            packedPx:BoxAt(0.0,0.0,w+2.0*gutter,h+2.0*gutter)
+            samplePx:BoxAt(gutter,gutter,w,h)
+            stretch:BoxAt(target.x+b[0] as F64/d,target.y+b[1] as F64/d,target.w-x/d,target.h-y/d)
+            content:BoxAt(target.x+p[0],target.y+p[1],target.w-p[0]-p[2],target.h-p[1]-p[3])
+        }
+    }
+}

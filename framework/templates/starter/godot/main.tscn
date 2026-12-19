@@ -5,21 +5,20 @@
 
 [node name="Game" type="Node2D"]
 
-[node name="Field" type="Node2D" parent="."]
+[node name="SceneRoot" type="Node2D" parent="."]
 
-[node name="WorldBounds" type="ReferenceRect" parent="Field"]
+[node name="Field" type="Node2D" parent="SceneRoot"]
+
+[node name="WorldBounds" type="ReferenceRect" parent="SceneRoot/Field"]
 offset_top = 80.0
 offset_right = 960.0
 offset_bottom = 450.0
 mouse_filter = 2
 editor_only = true
 
-[node name="Target" parent="Field" instance=ExtResource("target")]
+[node name="Target" parent="SceneRoot/Field" instance=ExtResource("target")]
 position = Vector2(120, 156)
 
-[node name="Interface" type="CanvasLayer" parent="."]
-layer = 10
-
-[node name="HUD" parent="Interface" instance=ExtResource("hud")]
+[node name="UIRoot" parent="." instance=ExtResource("hud")]
 
 [node name="Runtime" type="LinHost" parent="."]

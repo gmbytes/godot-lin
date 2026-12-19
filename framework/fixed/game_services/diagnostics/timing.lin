@@ -4,11 +4,11 @@
 @file:Unsafe
 import godot
 
-pub const TIME_LAYOUT = 0
-pub const TIME_GAME = 1
-pub const TIME_NETWORK = 2
-pub const TIME_UPDATES = 3
-pub const TIME_ASSET = 4
+pub const TIME_LAYOUT: I32 = 0
+pub const TIME_GAME: I32 = 1
+pub const TIME_NETWORK: I32 = 2
+pub const TIME_UPDATES: I32 = 3
+pub const TIME_ASSET: I32 = 4
 
 struct Times {
     count: I32 = 0

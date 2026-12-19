@@ -11,14 +11,14 @@ import src.gameplay.field
 
 fun NewGame(root: godot.Node) -> ^Game {
     let data: List[I32] = []
-    let hud = root.GetNode("../Interface/HUD")
-    let report = root.GetNode("../Interface/Report")
-    let roster = view.Prepare(root)
+    let hud = services.UILayer(services.UI_MAIN)
+    let report = services.UILayer(services.UI_MODAL).GetNode("Report")
+    let roster = view.Prepare(services.SceneRoot())
     let useSave = !services.IsTesting() && !services.HasArg("--scene-map")
     let lane = if view.BindMap(roster) { LoadMap(roster,useSave) ?? box field.Lane{} } else { box field.Lane{} }
     let mapped = field.Valid(lane)
     let bound = mapped && ui.Bind(hud,report)
-    if !mapped { Trace("TOWER_SCENE_INVALID Battlefield map or view nodes") } else if !bound { Trace("TOWER_SCENE_INVALID Interface/HUD or Report") }
+    if !mapped { Trace("TOWER_SCENE_INVALID SceneRoot/Battlefield") } else if !bound { Trace("TOWER_SCENE_INVALID UIRoot/UIMain or UIModal/Report") }
     box Game{
         play: box session.Session{b:battle.NewBattle(lane)}
         roster: roster

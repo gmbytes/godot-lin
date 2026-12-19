@@ -197,10 +197,11 @@
       {
         "id": "orientation",
         "type": "pickString",
-        "description": "设计方向（横屏按宽 / 竖屏按高）",
+        "description": "设计方向（横屏按宽 / 竖屏按高 / auto 自动切换）",
         "options": [
           "landscape",
-          "portrait"
+          "portrait",
+          "auto"
         ],
         "default": "landscape"
       },

@@ -69,7 +69,18 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
     run(/Repeated feature dependency/)
     put(spec,JSON.stringify({...original,retry:{...original.retry,scene:original.confirm.scene}}))
     run(/duplicate shared page/)
+    const mount=original.ui_mount
+    put(spec,JSON.stringify({...original,ui_mount:{...mount,assets:[...mount.assets,...mount.assets]}}))
+    run(/Duplicate feature asset/)
+    put(spec,JSON.stringify({...original,ui_mount:{...mount,assets:['ui/mount/absent.tscn']}}))
+    run(/Missing or mismatched resource/)
+    put(spec,JSON.stringify({...original,ui_mount:{...mount,assets:[]}}))
+    run(/Undeclared shared scene/)
     put(spec,JSON.stringify(original))
+    const shell='framework/fixed/ui/mount/ui_root.tscn'
+    put(shell,read(shell)+'\n[ext_resource type="PackedScene" path="res://ui/hud.tscn" id="app"]\n')
+    run(/Shared resource depends on game/)
+    put(shell,read(shell))
     const source='framework/fixed/ui/pages/pages.lin'
     put(source,read(source)+'\nimport\tsrc.gameplay.aim\n')
     run(/Service depends on game/)

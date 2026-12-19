@@ -16,14 +16,41 @@
 
 **游戏逻辑只处理状态。** Tower 从[战场场景](../examples/tower/godot/view/battlefield.tscn)或 [Lin 整图存档](../examples/tower/fixed/game_state/map.lin)读取道路、建造位和边界，统一为经过校验的 `field.Lane`。详见[地图编辑器输出约定](tower_maps.md)。Lin 计算命中、费用、移动和弹道。[场景同步](../examples/tower/fixed/game_bootstrap/view/actors.lin)根据实体编号租借和归还节点，写回位置、精灵帧和血量。Godot 场景管理纹理、动画和绘制。修改外观不需要调整战斗规则。
 
+## 挂载位置
+
+[共享场景](../framework/fixed/ui/mount/ui_root.tscn)的屏幕根为 `UIRoot`。项目自己的 `godot/ui/hud.tscn` 继承它。`SceneRoot` 和 `Runtime` 与屏幕根平级。选择 `ui_mount` 后，框架在 `NewGame` 前绑定根和槽位。不要编辑已组装的 `godot/framework/`。
+
+| 从后到前 | Lin 常量 | 适用内容与输入行为 |
+|---|---|---|
+| `UIMain` | `UI_MAIN` | 常驻 HUD，指定 `Full`、`Projected` 或安全区九个槽位之一 |
+| `UIPanel` | `UI_PANEL` | 普通面板，如物品详情。仅操作区接收点击 |
+| `UIPopup` | `UI_POPUP` | 高级浮层，如下拉菜单。允许点击空白处的下层控件 |
+| `UIModal` | `UI_MODAL` | 模态弹窗，沿用页面栈、遮罩和返回操作 |
+| `UIFeedback` | `UI_FEEDBACK` | 只读提示，不占焦点，点击透传 |
+| `UIExclusive` | `UI_EXCLUSIVE` | 独占界面，只允许一个活动实例，释放后恢复下层输入 |
+
+例如，用 `services.UISlot(services.BOTTOM_RIGHT)` 找到常驻主界面右下角。动态实例使用 [MountUI](../framework/fixed/ui/mount/instances.lin)。假设 `node` 是已实例化且还没有父节点的 `godot.Node`，其对应的 Godot 类型为 `Control`。
+
+```lin
+let panel = services.MountUI("bag",node,services.MountSpec{layer:services.UI_PANEL})
+if !panel.Valid() { return false }
+_ = panel.Show()
+_ = panel.Suspend()
+_ = panel.Show()
+panel.Close()
+_ = node.FreeDetached()
+```
+
+上例按顺序演示生命周期。实际项目在入口保存句柄，在页面回调中显示和挂起，在退出时关闭并归还节点。挂载失败时检查 `panel.error`，节点仍归调用方。只有 `UI_MAIN` 需要传 `slot`。每个宿主最多 32 个动态挂载，静态 HUD 和公共页面不占这些名额。`Close` 可以重复调用，旧句柄无法关闭后续同名实例。
+
 ## 添加 HUD 按钮
 
-以 Tower 的背包入口为例。下面是扩展步骤，示例游戏当前未内置背包玩法。
+以新游戏增加背包入口为例。以下是项目扩展步骤，起步项目只带自己的计分玩法和设置按钮。
 
-1. 打开 [hud.tscn](../examples/tower/godot/ui/hud.tscn)，在 `Header/Row` 中添加 `Button`，命名为 `Bag`，启用场景唯一名称。在编辑器里设置文字、图标、主题和焦点，容器负责排版。用[窄屏和宽屏](plans/adaptive_ui.md)检查顶栏空间。
-2. 在 [battle_hud.lin](../examples/tower/fixed/game_bootstrap/ui/battle_hud.lin) 定义 `pub const BAG = 2007`，在 `Bind` 中调用 `if !Press(hud.GetButton("%Bag"),BAG) { return false }`。这里的 `Press` 连接原生 `pressed` 信号。不要再添加按钮的绘制代码、坐标表或按位置判断的分支。
-3. 将自己的背包 `Control` 场景挂在 `Interface` 下，在 [screen.lin](../examples/tower/fixed/game_bootstrap/screen.lin) 的 `OnReady` 中用 `services.RegisterUI("bag",node)` 注册。在 `HudAction` 中处理 `ui.BAG`，调用 `services.OpenUI("bag")`，返回按钮调用 `services.CloseUI("bag")`。如需暂停战斗，在游戏的更新入口根据页面状态决定是否推进。
-4. 物品数量、消耗规则放在 `fixed/gameplay/`。在页面打开和物品变化时刷新控件。用 `TestButton` 点击真实按钮并检查页面状态，同时验证背包覆盖的地块不会被点击。
+1. 在项目 `godot/ui/hud.tscn` 的 `UIMain/SafeArea/BottomRight` 中添加 `Button`，命名为 `Bag`，启用场景唯一名称并铺满该槽。参考[模板 HUD](../framework/templates/starter/godot/ui/hud.tscn) 的 `Settings`。
+2. 在项目 `fixed/game_bootstrap/ui/home.lin` 定义专属命令，如 `pub const BAG = 5`。在 `Bind` 中连接 `hud.GetButton("%Bag").Pressed().Connect(godot.Callable.New(services.Host(),BAG as I32))`，检查连接结果，保留设置入口的绑定。命令号在业务中使用 `I64`，交给 `Callable.New` 前需确认在 `I32` 范围内。
+3. 在本项目的 `OnCommand` 处理 `ui.BAG`。非模态详情可复用上面的句柄。若需要阻塞战场，将项目页面挂到 `UIModal`，用 `RegisterUI`、`OpenUI` 和 `CloseUI` 管理，或用 `MountUI` 统一管理动态模态。世界拾取和原生场景按钮信号都检查 `services.SceneInputAllowed()`。
+4. 业务规则放在 `fixed/gameplay/bag/`。在页面打开和物品变化时刷新控件。用 `TestButton` 点击真实按钮，验证弹窗和返回行为。
 
 ## 接入页面
 
@@ -55,12 +82,38 @@ pub fun OpenSettings() -> Bool {
 
 ## 一套坐标用于显示和输入
 
-Godot 使用 `canvas_items` 和 `expand`。默认横屏至少显示 1920 × 1080 的设计区域，竖屏基准为 1080 × 1920。3200 × 1440 的横屏对应 2400 × 1080 的画布。窗口像素只用于平台数据转换和外部测试，`Input.px/py` 已是画布坐标。
+`canvas_items + expand` 保留 Godot 画布。共享布局在此基础上按横屏宽度或竖屏高度确定设计单位。3200 × 1440 的横屏对应 2400 × 1080 的 Godot 画布、1920 × 864 的设计范围。使用 `ui_mount` 时，`Input.px/py` 已转换为设计坐标。旧项目继续使用画布坐标。
 
-1. 在 `services.Screen()` 读取布局快照。`ready` 为假时停止分发玩法输入，窗口尺寸或方向恢复后重新布局。
-2. 状态栏使用 `header`，操作区使用 `dock`，弹窗使用 `dialog`。宽屏可以改用侧栏，紧凑屏或竖屏可使用双排。`SetTextScale(130)` 表示 130% 的弹窗文字比例，支持 100 至 160。
-3. 在场景中用 `ReferenceRect` 标出 `WorldBounds`。加载已存地图时一并更新该边界。用 `FitWorld` 将当前地图映射到 `field`，`PlaceWorld` 设置战场根节点。只有战场需要把画布触点反算到关卡坐标。布局版本变化时撤销未完成的手势。密集建造位的消歧选择属于 Tower。
+1. 用 `services.Screen()` 读取布局快照。`ready` 为假时停止玩法输入。`version` 变化时重排并撤销未完成的手势。
+2. `SlotRect` 返回槽位的设计矩形，`SlotRow` 返回整行。弹窗使用 `dialog` 或 `FitPopup`。`SetTextScale(130)` 表示 130% 的文字比例，支持 100 至 160。
+3. 用 `ReferenceRect` 标出 `WorldBounds`，加载地图时同步边界。需要合并中行时先调用 `SpanMiddleRow(true)`，重新读取 `Screen().field` 再用 `FitWorld` 和 `PlaceWorld` 设置世界节点。按相同变换反算地块位置。密集建造位的消歧选择由 Tower 负责。
 4. 用 `just test-layout` 比对原生与 WASM，`just test-layout tower` 额外检查示例的建造位。`just test tower` 验证 Godot 容器中的实际控件边界、模态遮挡和拖动。用 `just debug tower` 配合 VS Code 的 F3 查看布局和触点。实机还要检查刘海、胶囊、软键盘及文字。测试注入的铰链区域不能证明设备已上报折叠信息。
+
+### 自动横竖屏
+
+创建时使用 `just new my_game --orientation auto`。也可以加 `--output ../my_game` 创建独立工程。已有项目先运行 `just migrate my_game --orientation auto` 查看差异。自动模式依赖 `ui_mount`，沿用 `SceneRoot`、`UIRoot` 和九个槽位。默认建项仍为固定横屏，`--orientation portrait` 为固定竖屏。
+
+| 环境 | 方向来源与适配方式 |
+|---|---|
+| Android、iOS | 生成的 Godot 项目启用传感器方向、重力和加速度计。[原生端口](../framework/fixed/game_services/ports/screen_native.lin)先读重力，缺少读数时尝试加速度计。系统已旋转窗口时清除旧的画布旋转，避免重复旋转。iOS 验证范围见[回归记录](validation.md#自动横竖屏验收)。 |
+| 微信小游戏 | [微信宿主](../framework/platforms/web/lin_host.js)保持竖屏容器，按需监听加速度，后台取消监听。首个有效读数前按窗口方向显示。机顶朝左时系统胶囊在左，朝右时在右。系统弹窗和键盘仍跟随微信容器。 |
+| 桌面和普通 Web | 按当前窗口宽高重排。拖动窗口可在电脑预览两种排版。 |
+
+[方向判定](../framework/fixed/ui/layout/orientation.lin)要求同一候选方向有至少 240 毫秒的新读数，采样中断超过 650 毫秒则重新计时。平放、斜握和剧烈晃动保持上次稳定方向。横屏以 1920 × 1080 为基准按宽适配，竖屏以 1080 × 1920 为基准按高适配。1080 × 2400 的手机竖握可见 864 × 1920 设计单位，横握可见 1920 × 864。
+
+页面按 `services.Screen().version` 变化重排。用 `portrait` 选排版，`turn` 只描述相对当前窗口的画布旋转。旋转时框架撤销未完成的触控，重新计算安全区和系统遮挡。同一局的玩法状态、页面栈和已选内容由游戏保留。Godot 控件与玩法输入已经共用变换，只有输出给外部测试驱动的点才调用 `services.ToWindow`。
+
+如需让竖屏的中部区域占满宽度，布局变化后、摆放控件前可调用以下 Lin 代码。
+
+```lin
+let before = services.Screen()
+if before.ready && before.portrait {
+    _ = services.StackPortraitRows()
+}
+let layout = services.Screen()
+```
+
+当 `layout.grid.stacked` 为真时，`Left` 和 `Right` 分别变成中间区域上、下方的横排，`Bottom` 占一整行，两个底角动作放在最下方。容器内控件由游戏按可用空间排列。安全区小于 272 × 512 逻辑单位或空间不足时，函数返回 `false` 并保留原有布局，游戏仍可用 `SpanMiddleRow`。示例见 [Tower 重排](../examples/tower/fixed/game_bootstrap/screen.lin)和[控件排列](../examples/tower/fixed/game_bootstrap/ui/arrange.lin)。起步模板使用自己的中行和设置按钮。
 
 ## 服务寿命与容量
 
@@ -127,7 +180,7 @@ just rollback-framework --apply
 | 命令 | 覆盖内容 |
 |---|---|
 | `just unit`、`just check --api` | 参数、路径、工具、API 生成、NoGC 正反例 |
-| `just check --starter` | 模板首版、共用服务、临时首次更新与回退。追加 `--orientation portrait` 或 `--orientation landscape` 只检查按对应方向生成的首版。两种入口均不在 `games/` 建项 |
+| `just check --starter` | 模板首版、共用服务、临时首次更新与回退。追加 `--orientation auto`、`--orientation portrait` 或 `--orientation landscape` 检查按对应方向生成的首版。所有入口均在隔离目录验证 |
 | `just test-layout`、`just test-layout tower`、`just replay tower` | 屏幕布局、命中反算和八波回放。Tower 先在隔离的无窗口场景中提取输入，再由原生和 WASM 分别验证纯 Lin 逻辑 |
 | `just services tower` | 页面和场景各 100 次开关或替换，资源预算、队列过载、取消和重试 |
 | `just live tower`、`just updates tower` | 活动对局更新、签名、故障注入、离线恢复与回退 |

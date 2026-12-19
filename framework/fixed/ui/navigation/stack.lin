@@ -18,6 +18,7 @@ pub fun RegisterUI(name: String,node: godot.Node) -> Bool {
     let panels = Store("panels")
     if View(key).Valid() { return false }
     if panels.Call("has",key).Boolean() { ForgetPanel(key) }
+    if Store("ui_owners").Call("has",key).Boolean() { return false }
     if panels.Size() >= 64 || !Put(panels,key,godot.Int(node.id)) { return false }
     _ = target.Call("set_visible",godot.Flag(false))
     true
@@ -34,6 +35,10 @@ fun ForgetPanel(key: godot.V) {
     if top && stack.Size() > 0 {
         let previous = View(stack.Call("back"))
         if previous.Valid() { _ = previous.Call("set_visible",godot.Flag(true)) }
+    }
+    if top && HasUIMount() {
+        let next = if stack.Size() > 0 { View(stack.Call("back")) } else { godot.V{} }
+        UpdateInputGuard(next)
     }
     LeavePage(key,top)
 }
@@ -72,16 +77,30 @@ fun ChangeUI(key: godot.V,open: Bool) -> Bool {
         let old = TopUI()
         if old.Valid() { _ = View(old).Call("set_visible",godot.Flag(true)) }
     }
-    if !open { LeavePage(key,Same(top,key)) }
     LayoutPages()
-    if open && Current().navigation.modal && Screen().ready { _ = Part(next,"Card/Primary").Call("grab_focus") }
+    if !open { LeavePage(key,Same(top,key)) }
+    if open && Current().navigation.modal && Screen().ready && !ExclusiveActive() { _ = Part(next,"Card/Primary").Call("grab_focus") }
     Publish(godot.Str(if open { "ui_open" } else { "ui_close" }),key)
     true
 }
 
 pub fun UnregisterUI(name: String) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
     let key = godot.Str(name)
     if !Store("panels").Call("has",key).Boolean() { return false }
+    // The public stack and UIHandle share one registration. Neither path may
+    // leave a live handle capable of opening a later panel with the same key.
+    if HasUIMount() {
+        let id = Store("panels").Call("get",key).Integer()
+        for i in 0..32 {
+            let entry = Current().instances[i]
+            if entry.spec.layer == UI_MODAL && entry.node == id && Same(entry.key.Read(),key) {
+                RetireUI(i as I32,true)
+                return true
+            }
+        }
+    }
     _ = ChangeUI(key,false)
     ForgetPanel(key)
     LayoutPages()

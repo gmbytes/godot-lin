@@ -2,12 +2,17 @@ import godot
 import services
 import src.gameplay.session
 import src.view
+import src.ui
 
 struct Game {
     play: ^session.Session
     layout: services.LayoutSnapshot = services.LayoutSnapshot{}
     world: services.CanvasTransform = services.CanvasTransform{}
     report: godot.Node
+    marker: ui.PlotMarker = ui.PlotMarker{}
+    selection: services.WorldAnchor = services.WorldAnchor{}
+    mapGeneration: I64 = 1
+    selectionGeneration: I64 = 0
     hud: godot.Node
     bound: Bool
     traces: I64 = 0
@@ -15,6 +20,7 @@ struct Game {
     profile: I64 = 0
     radius: I64 = 61
     settingsOpen: Bool = false
+    menuOpen: Bool = false
     hadSound: Bool = true
     modal: I64 = 0
     tip: String = ""

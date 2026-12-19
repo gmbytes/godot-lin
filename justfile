@@ -109,7 +109,7 @@ list: _tools
 paths *$LIN_ARGS: _tools
     {{tool}} paths
 
-# 从模板新建游戏，--output <目录> 直接创建带 SDK 版本锁的独立工程
+# 从模板新建游戏，--orientation auto 自动横竖屏，--output <目录> 创建带 SDK 版本锁的独立工程
 [arg('LIN_NEW_ORIENTATION', long='orientation')]
 [arg('LIN_NEW_OUTPUT', long='output')]
 [arg('LIN_NEW_HELP', long='help', short='h', value='1')]
@@ -144,7 +144,7 @@ test *$LIN_ARGS: _tools
 device *$LIN_ARGS: _tools
     {{tool}} device
 
-# 指定设备并验收已生成的 ARM64 独立 QA 包，不清除游戏数据
+# 验收已生成的 ARM64 独立 QA 包。--rotation 只监听手动转屏，不注入触控
 test-device *$LIN_ARGS:
     node tests/platforms/android_device.mjs
 
@@ -172,13 +172,9 @@ probe *$LIN_ARGS: _tools
 bench *$LIN_ARGS: _tools
     {{tool}} bench
 
-# 在同一 Godot .NET 进程对比 Lin、GDScript 和 C# 的 API 调用
-bench-bindings *$LIN_ARGS: _tools
-    {{tool}} bench-bindings
-
-# 从引擎日志复核最近一次绑定基准的每轮样本、排名、倍数与报告
-verify-bench-bindings:
-    node tests/bench_bindings/verify.mjs
+# 对比 46 项 Godot API 调用，--dotnet 加测官方 C#，--quick 快速校验，--verify 复核最近的正式报告
+bench-api *$LIN_ARGS: _tools
+    {{tool}} bench-api
 
 # 测试同局热更新和回滚
 live *$LIN_ARGS: _tools
