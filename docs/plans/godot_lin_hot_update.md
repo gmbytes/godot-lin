@@ -127,7 +127,7 @@ _ = button.SetDisabled(false)
 |---|---|---|
 | Windows x86_64 | 4.8 Standard + Lin DLL | 编辑器、导出包、真实字节码、服务、进程内发布和本地 HTTP 更新 |
 | Linux x86_64 | 4.8 Linux + Lin SO | Lin 0.16.1 测试包在 WSL 通过 Tower 148 项检查 |
-| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | Lin 0.16.1 双 ABI 均通过雷电 148 项、触控回放及 ELF 和 APK 内 16 KiB 对齐检查。历史记录中 Lin 0.14.0 在 [ARM64 手机](../validation.md#lin-0140-真机验收)通过横屏开波、双音、后台恢复和冷启动读档 |
+| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | Lin 0.16.1 双 ABI 均通过雷电 148 项、触控回放及 ELF 和 APK 内 16 KiB 对齐检查。[ARM64 真机](../validation.md#lin-0161-框架与端侧复测)通过触控开波、双音、转屏、后台恢复和冷启动读档 |
 | 标准 Web | Godot Web 单线程模板 + Lin WASM | 本机 Chrome WebGL 2，预置规则 |
 | 2D Web | 预制的 4.8 单线程精简模板 | Chrome WebGL 2 验证预置规则、签名资源更新和离线恢复 |
 | 微信小游戏 | 独立 Lin 导出插件、WXWebAssembly 启动模块 | Lin 0.16.1 在 Chrome 模拟微信接口下通过 146 项检查、签名资源更新和离线恢复。[普通预览真机](../wechat.md#lin-0161-验证记录)通过转屏、长按、拖动、开波双音、后台返回和重启读档 |

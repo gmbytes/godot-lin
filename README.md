@@ -205,9 +205,9 @@ just check --starter -p web  # 隔离验证起步模板，另支持 windows、we
 | 平台 | 验证范围 | 规则更新 |
 |---|---|---|
 | Windows x86_64、Linux x86_64 | Windows 已验证，Linux 使用 WSL | 累计 Lin 字节码补丁 |
-| Android x86_64、ARM64 | 雷电两种 ABI 通过，[ARM64 手机](docs/validation.md#lin-0140-真机验收)通过触控、双音、后台恢复和冷启动读档 | 开发包支持字节码补丁 |
+| Android x86_64、ARM64 | 雷电两种 ABI 通过，[ARM64 手机](docs/validation.md#lin-0161-框架与端侧复测)通过触控、双音、转屏、后台恢复和冷启动读档 | 开发包支持字节码补丁 |
 | Web、Web 2D | 两种引擎均通过 Chrome WebGL 2 测试 | 包内预置规则 |
-| 微信小游戏 | 开发者工具、Chrome 回放和[微信普通预览真机](docs/wechat.md#lin-0140-验收)均通过 | 包内预置规则 |
+| 微信小游戏 | 开发者工具、Chrome 回放和[微信普通预览真机](docs/wechat.md#lin-0161-验证记录)均通过 | 包内预置规则 |
 | iOS、macOS ARM64 | 已交叉链接，未完成 Xcode 导出和设备验证 | 包内预置规则 |
 
 原生开发包可以在运行中应用签名的 `game.lbc`。Web、微信和 Apple 目标只接收资源更新，新增规则需重新导出固定包。平台工具、实测范围和限制见[验证手册](docs/validation.md)。
