@@ -4,7 +4,12 @@ import services
 import rules
 import std.strings
 
-struct Game { root: godot.Node; observed: I64 = 0 }
+struct Game {
+    root: godot.Node
+    observed: I64 = 0
+    queued: godot.Node2D = godot.Node2D{}
+    pending: godot.Node = godot.Node{}
+}
 
 fun NewGame(root: godot.Node) -> ^Game { box Game{root:root} }
 fun ValidateConfig(data: godot.V) -> Bool { data.Type() == 27 }
@@ -23,7 +28,11 @@ fun OnCommand(g: ^Game,op: I64,a: I64,b: I64) -> I64 {
     if op == 43 {
         // Re-enter the generated API while the setter is still dispatching.
         let mark = godot.Mark()
-        if godot.NodeApi.GetName(godot.Obj(g.root.id)).Type() == 21 { g.observed += 1 }
+        if let .Some(priority) = g.root.GetProcessPriority() {
+            if g.root.SetProcessPriority(priority) && godot.NodeApi.GetName(godot.Obj(g.root.id)).Type() == 21 {
+                g.observed += 1
+            }
+        }
         godot.ReleaseTo(mark)
         return g.observed
     }
@@ -35,9 +44,32 @@ fun Op(t: ^Suite,op: I32,expected: I32) {
     Probe(t,result == expected,"binding op "+I64ToString(op as I64)+" result "+I64ToString(result as I64))
 }
 
+fun SameTransform(a: godot.Transform3D, b: godot.Transform3D) -> Bool {
+    a.origin == b.origin && a.basis.x == b.basis.x && a.basis.y == b.basis.y && a.basis.z == b.basis.z
+}
+
+// A 128-byte aggregate and a GC root exercise different x64 entry sequences.
+// Neither the copy nor the stack clear may overwrite an incoming float.
+fun CopiedArgument(values: Array[I64,16],x: F64,y: F64) -> I64 {
+    (x*100.0+y) as I64 + values[0]
+}
+
+fun ClearedRoot(x: F64,y: F64,key: I64) -> I64 {
+    var names: Array[String,8] = Array.Zero()
+    names[0] = "abcdefg"+I64ToString(key)
+    names[3] = "a"+names[0]
+    return names[0].Len()+names[3].Len()+((x*100.0+y) as I64)
+}
+
 fun CheckMath(t: ^Suite) {
+    var values: Array[I64,16] = Array.Zero()
+    values[0] = 7
+    Probe(t,CopiedArgument(values,13.0,5.0) == 1312,"float arguments after a large value")
+    Probe(t,ClearedRoot(13.0,5.0,1) == 1322,"float arguments survive GC stack initialization")
     let v2 = godot.Vector2.New(2.5,-1.25)
-    Probe(t,(godot.BoxVector2(v2).AsVector2() ?? godot.Vector2{}) == v2,"Vector2 ABI")
+    let boxed = godot.BoxVector2(v2)
+    Probe(t,(boxed.AsVector2() ?? godot.Vector2{}) == v2 && boxed.Position() == v2 &&
+        godot.Int(7).Position() == godot.Vector2{},"Vector2 ABI and invalid-type fallback")
     let v2i = godot.Vector2i.New(-2,19)
     Probe(t,(godot.BoxVector2i(v2i).AsVector2i() ?? godot.Vector2i{}) == v2i,"Vector2i ABI")
     let rect = godot.Rect2.New(v2,v2)
@@ -60,10 +92,11 @@ fun CheckMath(t: ^Suite) {
     Probe(t,(godot.BoxQuaternion(quat).AsQuaternion() ?? godot.Quaternion{}) == quat,"Quaternion ABI")
     let bounds = godot.AABB.New(v3,v3)
     Probe(t,(godot.BoxAABB(bounds).AsAABB() ?? godot.AABB{}) == bounds,"AABB ABI")
-    let basis = godot.Basis.New(v3,v3,v3)
-    Probe(t,(godot.BoxBasis(basis).AsBasis() ?? godot.Basis{}) == basis,"Basis ABI")
+    let basis = godot.Basis.New(v3,godot.Vector3.New(0.0,2.0,1.0),godot.Vector3.New(-3.0,1.0,2.0))
+    let rows = godot.BoxBasis(basis).AsBasis() ?? godot.Basis{}
+    Probe(t,rows.x == basis.x && rows.y == basis.y && rows.z == basis.z,"Basis ABI")
     let space = godot.Transform3D.New(basis,v3)
-    Probe(t,(godot.BoxTransform3D(space).AsTransform3D() ?? godot.Transform3D{}) == space,"Transform3D ABI")
+    Probe(t,SameTransform(godot.BoxTransform3D(space).AsTransform3D() ?? godot.Transform3D{},space),"Transform3D ABI")
     let projection = godot.Projection.New(v4,v4,v4,v4)
     Probe(t,(godot.BoxProjection(projection).AsProjection() ?? godot.Projection{}) == projection,"Projection ABI")
     let tint = godot.Color.New(0.5,0.25,0.125,1.0)
@@ -123,7 +156,7 @@ fun CheckNodeCalls(t: ^Suite, button: godot.V) {
     Probe(t,godot.NodeApi.GetName(button).Type() == 21 && !godot.ControlApi.SetPosition(node,godot.Vector2{},false),
         "base class accepted and unrelated type rejected")
     if TargetId() != "wasm32-none" {
-        // Each call owns its temporary name, including failed calls and UTF-8.
+        // Cached and temporary names must both survive failures and UTF-8.
         let base = godot.Mark()
         var ok = true
         let missing: Array[String,5] = ["no_method","未注册函数","no_method","不存在",
@@ -135,10 +168,39 @@ fun CheckNodeCalls(t: ^Suite, button: godot.V) {
         }
         Probe(t,ok && node.Call("get_name").Type() == 21,"temporary names released after failed dynamic calls")
     }
-    Probe(t,godot.Node{id:node.Id()}.FreeDetached(),"release generated API receiver")
+    let key = godot.Key("process_priority")
+    let method = godot.Key("get_process_priority")
+    let signal = godot.Key("pressed")
+    Probe(t,button.HasSignal("pressed") && button.HasSignalKey(signal) &&
+        !node.HasSignal("pressed") && !node.HasSignalKey(signal),"signal lookup through both V instance methods")
+    Probe(t,node.Set("process_priority",godot.Int(8)) && node.GetKey(key).Integer() == 8 &&
+        node.SetKey(key,godot.Int(-5)) && node.Get("process_priority").Integer() == -5 &&
+        node.CallKey(method).Integer() == -5,"dynamic and generated receiver calls agree")
+    let freshMark = godot.Mark()
+    for i in 0..256 {
+        _ = node.HasSignal("unused_signal_" + I64ToString(i))
+    }
+    let ready = godot.Key("ready")
+    let afterNames = godot.Mark()
+    // There is no listener on this detached node. Compare Godot's own status
+    // on both paths. The connected Button below must still deliver twice.
+    let byName = node.EmitSignal("ready")
+    let byKey = node.EmitSignalKey(ready)
+    Probe(t,byName >= 0 && byKey == byName && godot.Mark() == afterNames,
+        "signal dispatch after many names, status " + I64ToString(byName) + "/" + I64ToString(byKey))
+    godot.ReleaseTo(freshMark)
+    let handle = godot.Node{id:node.Id()}
+    Probe(t,handle.FreeDetached(),"release generated API receiver")
     let base = godot.Mark()
-    Probe(t,!godot.NodeApi.SetProcessPriority(node,1) && godot.NodeApi.GetName(node).slot == 0 &&
-        godot.Mark() == base,"generated API rejects a freed receiver")
+    Probe(t,node.GetKey(key).slot == 0 && node.Get("process_priority").slot == 0 && godot.Mark() == base,
+        "failed property access restores temporary argument slots")
+    godot.ReleaseTo(base)
+    Probe(t,node.CallKey(method).slot == 0 && !node.CallDeferred("get_process_priority") &&
+        node.EmitSignal("pressed") == -1 && node.EmitSignalKey(signal) == -1 &&
+        godot.Mark() == base,"freed receiver rejects cached and deferred calls before dispatch")
+    Probe(t,!handle.SetProcessPriority(7) && !godot.NodeApi.SetProcessPriority(node,1) &&
+        godot.NodeApi.GetName(node).slot == 0 && node.Call("get_name").slot == 0 &&
+        godot.Mark() == base,"typed and dynamic calls reject a freed receiver")
 }
 
 fun CheckFullRetains(t: ^Suite) {
@@ -246,7 +308,7 @@ fun CheckGenerated(t: ^Suite, g: ^Game) {
         let rotation = godot.Quaternion.New(0.0,1.0,0.0,0.0)
         let before = godot.Mark()
         Probe(t,godot.Node3DApi.SetTransform(spatial,transform) &&
-            (godot.Node3DApi.GetTransform(spatial) ?? godot.Transform3D{}) == transform &&
+            SameTransform(godot.Node3DApi.GetTransform(spatial) ?? godot.Transform3D{},transform) &&
             godot.Node3DApi.SetQuaternion(spatial,rotation) &&
             (godot.Node3DApi.GetQuaternion(spatial) ?? godot.Quaternion{}) == rotation &&
             godot.Mark() == before,"typed Transform3D and Quaternion round trip")
@@ -272,6 +334,92 @@ fun CheckGenerated(t: ^Suite, g: ^Game) {
     Probe(t,stable && godot.Mark() == base,"10,000 typed calls release temporary slots")
 }
 
+fun CheckRoad(t: ^Suite) {
+    let mark = godot.Mark()
+    let road = godot.Line2D.New()
+    var points: Array[godot.Vector2,1025] = Array.Zero()
+    for i in 0..points.Len() { points[i] = godot.Vector2.New(i as F32,(-i) as F32) }
+    Probe(t,road.SetPoints(points.AsSlice()[1..4]) && (road.GetPointCount() ?? -1) == 3 &&
+        (road.GetPointPosition(0) ?? godot.Vector2{}) == points[1] &&
+        (road.GetPointPosition(2) ?? godot.Vector2{}) == points[3],"packed points preserve slice offset and order")
+    Probe(t,road.SetPoints(points.AsSlice()) && (road.GetPointCount() ?? -1) == points.Len() &&
+        (road.GetPointPosition(1024) ?? godot.Vector2{}) == points[1024],"packed points above stack buffer capacity")
+    Probe(t,road.SetPoints(points.AsSlice()[0..0]) && (road.GetPointCount() ?? -1) == 0 &&
+        road.FreeDetached() && !road.SetPoints(points.AsSlice()) && godot.Mark() == mark,
+        "clear packed points and reject a stale Line2D without leaking slots")
+}
+
+// Exercise the public instance methods in native and both WASM hosts.
+fun CheckInstances(t: ^Suite,g: ^Game) {
+    let mark = godot.Mark()
+    let viewport = g.root.GetViewport()
+    let window = g.root.GetWindow()
+    let focus = viewport.GuiGetFocusOwner()
+    Probe(t,viewport.IsValid() && window.IsValid() && window.GetSize() != .None &&
+        viewport.GetGlobalCanvasTransform() != .None && (focus.id == 0 || focus.IsValid()) &&
+        !godot.Node{}.GetWindow().IsValid() && !godot.Node{}.GetViewport().IsValid() &&
+        godot.Mark() == mark,"window, viewport and optional control results preserve their types")
+    let node = godot.Node2D.New()
+    let body = godot.Sprite2D.New()
+    let hp = godot.ProgressBar.New()
+    let button = godot.Button.New()
+    let target = godot.Obj(button.id)
+    Probe(t,(godot.ObjectApi.HasSignal(target,"pressed") ?? false) &&
+        !(godot.ObjectApi.HasSignal(target,"missing_signal") ?? true) &&
+        godot.ObjectApi.Set(target,"process_priority",godot.Int(-3)) &&
+        godot.ObjectApi.Get(target,"process_priority").Integer() == -3 &&
+        (button.GetProcessPriority() ?? 0) == -3,"Object fixed methods agree with instance access")
+    godot.ReleaseTo(mark)
+    Probe(t,node.AddChild(body.AsNode()) && node.AddChild(hp.AsNode()) && node.AddChild(button.AsNode()),
+        "attach actor controls")
+    Probe(t,node.MoveChild(button.AsNode(),0) && node.GetChild(0).id == button.id &&
+        node.MoveChild(button.AsNode(),-1) && node.GetChild(2).id == button.id &&
+        !node.MoveChild(g.root,0) && !node.MoveChild(hp.AsNode(),4) && !node.MoveChild(hp.AsNode(),-4) &&
+        node.GetChild(1).id == hp.id && godot.Mark() == mark,"reorder children and reject wrong parent or index")
+    let internalChild = godot.Control.New()
+    Probe(t,godot.NodeApi.AddChild(godot.Obj(node.id),godot.Obj(internalChild.id),false,1) &&
+        (node.GetChildCount() ?? 0) == 3 && (node.GetChildCountEx(true) ?? 0) == 4 &&
+        !node.MoveChild(internalChild.AsNode(),2) && node.MoveChild(button.AsNode(),0) &&
+        node.GetChildEx(0,true).id == internalChild.id && node.GetChild(0).id == button.id,
+        "ordinary child positions exclude internal controls")
+    godot.ReleaseTo(mark)
+    let canvas = godot.CanvasLayer.New()
+    let boxNode = godot.BoxContainer.New()
+    let scale = godot.Vector2.New(1.25,1.5)
+    Probe(t,canvas.SetLayer(8) && (canvas.GetLayer() ?? 0) == 8 &&
+        canvas.SetScale(scale) && (canvas.GetScale() ?? godot.Vector2{}) == scale &&
+        canvas.AddChild(boxNode.AsNode()) && boxNode.SetVertical(true) && (boxNode.IsVertical() ?? false) &&
+        boxNode.SetVertical(false) && !(boxNode.IsVertical() ?? true) && godot.Mark() == mark,
+        "typed UI layer, scale and box orientation")
+    Probe(t,canvas.FreeDetached() && !boxNode.SetVertical(true) && !node.MoveChild(boxNode.AsNode(),0) &&
+        godot.Mark() == mark,"stale child ID cannot move a different control")
+    Probe(t,node.SetPosition(13,-5) && body.SetHframes(3) && body.SetFrame(2) && hp.SetValue(73.0) &&
+        button.SetVisible(false) && (node.GetPosition() ?? godot.Vector2{}) == godot.Vector2.New(13.0,-5.0) &&
+        (body.GetFrame() ?? -1) == 2 && (hp.GetValue() ?? -1.0) == 73.0 && !(button.IsVisible() ?? true),
+        "typed actor and button round trip")
+    Probe(t,!godot.Sprite2D{id:node.id}.SetFrame(1) && !godot.Node2D{id:hp.id}.SetPosition(1,2) &&
+        (body.GetFrame() ?? -1) == 2,"reject wrong class on a live cached receiver")
+    Probe(t,node.FreeDetached() && !node.SetPosition(0,0) && !body.SetFrame(0) && !hp.SetValue(0.0) &&
+        !button.SetVisible(true) && !body.IsValid(),"parent destruction invalidates all child handles")
+    var stale = node
+    var valid = true
+    for i in 0..64 {
+        let fresh = godot.Node2D.New()
+        if !fresh.SetPosition(i as I32,17) || stale.SetPosition(-1,0) ||
+            (fresh.GetPosition() ?? godot.Vector2{}) != godot.Vector2.New(i as F32,17.0) { valid = false }
+        if !fresh.FreeDetached() { valid = false; break }
+        stale = fresh
+    }
+    Probe(t,valid && godot.Mark() == mark,"repeated create/free never aliases stale handles or leaks slots")
+    g.queued = godot.Node2D.New()
+    g.pending = godot.Node.New()
+    Probe(t,g.pending.SetProcessPriority(13) &&
+        godot.ObjectApi.SetDeferred(godot.Obj(g.pending.id),"process_priority",godot.Int(23)) &&
+        (g.pending.GetProcessPriority() ?? 0) == 13,"fixed deferred property stays unchanged this frame")
+    Probe(t,g.root.AddChild(g.queued.AsNode()) && g.queued.SetPosition(3,9) && g.queued.QueueFree(),
+        "queue a live typed receiver for deletion")
+}
+
 fun CheckBindings(t: ^Suite,g: ^Game) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
@@ -281,6 +429,8 @@ fun CheckBindings(t: ^Suite,g: ^Game) {
     Probe(t,Present(-205,91) && godot.Obj(root.GetLabel("../Label").id).Call("get_text").Is("测试 ✓"),"UTF8")
     Probe(t,btn.Call("is_disabled").Boolean() && btn.Call("is_visible").Boolean(),"button flags")
     CheckGenerated(t,g)
+    CheckInstances(t,g)
+    CheckRoad(t)
     let game3d = godot.Node3DApi.Available()
     if TargetId() != "wasm32-none" { Probe(t,game3d,"native 3D API") }
     if game3d { Trace("BINDING_3D enabled") } else { Trace("BINDING_2D only") }
@@ -290,10 +440,13 @@ fun CheckBindings(t: ^Suite,g: ^Game) {
     let velocity = godot.Vector2.New(12.5,-27.0)
     Probe(t,body.SetVelocity(velocity) && (body.GetVelocity() ?? godot.Vector2{}) == velocity && body.FreeDetached(),"2D velocity")
     if game3d { Op(t,14,1) }
-    _ = btn.Call("emit_signal",godot.Key("pressed"))
+    Probe(t,btn.EmitSignal("pressed") == 0,"emit signal by name")
     Op(t,17,1)
     Op(t,16,1)
-    _ = btn.Call("emit_signal",godot.Key("pressed"))
+    let pressed = godot.Key("pressed")
+    let signalMark = godot.Mark()
+    Probe(t,btn.EmitSignalKey(pressed) == 0 && godot.Mark() == signalMark,
+        "emit connected signal by key without retaining temporary slots")
     Op(t,17,1)
     Op(t,18,2)
     Op(t,19,1)
@@ -307,6 +460,10 @@ fun CheckBindings(t: ^Suite,g: ^Game) {
 
 fun CheckRelease(t: ^Suite,g: ^Game) {
     let root = g.root
+    Probe(t,!g.queued.IsValid() && !g.queued.SetPosition(4,2) && (g.queued.GetProcessPriority() ?? -1) == -1,
+        "queued receiver rejects reads and writes after frame boundary")
+    Probe(t,(g.pending.GetProcessPriority() ?? 0) == 23 && g.pending.FreeDetached(),
+        "fixed deferred property reaches the same instance on a later frame")
     Op(t,22,1)
     Op(t,23,1)
     Op(t,12,1)

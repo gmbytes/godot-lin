@@ -37,15 +37,16 @@ fun LiveUI(h:UIHandle) -> Bool {
 
 fun InPlace(item:UIInstance) -> Bool {
     let n = godot.Node{id:item.node}
-    n.IsValid() && n.GetParent().id == item.parent && !godot.Obj(n.id).Call("is_queued_for_deletion").Boolean()
+    n.GetParent().id == item.parent && !(n.IsQueuedForDeletion() ?? true)
 }
 
 // Order only managed siblings. Authored controls keep their order below them.
 // A name comparison makes equal orders independent of loading order.
-fun SortUI(index:I32) {
+fun SortUI(handle:UIHandle) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let ctx = Current()
+    let index = handle.index
     let item = ctx.instances[index]
     let parent = godot.Node{id:item.parent}
     let key = item.key.Read()
@@ -56,7 +57,10 @@ fun SortUI(index:I32) {
         if other.spec.order > item.spec.order ||
             (other.spec.order == item.spec.order && other.key.Read().Call("casecmp_to",key).Integer() > 0) { pos -= 1 }
     }
-    _ = godot.Obj(item.parent).Call("move_child",godot.Obj(item.node),godot.Int(pos))
+    let child = godot.Node{id:item.node}
+    // Reordering can synchronously trigger child_order_changed and unmount us.
+    pos >= 0 && parent.MoveChild(child,pos) && LiveUI(handle) &&
+        child.GetParent().id == item.parent && (child.GetIndex() ?? -1) == pos
 }
 
 fun RetireUI(index:I32,detach:Bool) {
@@ -133,8 +137,12 @@ def UIHandle {
         let item = &Current().instances[self.index]
         if item.spec.layer == UI_MODAL { return false }
         if item.spec.order != order {
+            let previous = item.spec.order
             item.spec.order = order
-            SortUI(self.index)
+            if !SortUI(self) {
+                if LiveUI(self) { Current().instances[self.index].spec.order = previous }
+                return false
+            }
         }
         true
     }
@@ -153,8 +161,9 @@ pub fun MountUI(name:String,node:godot.Node,spec:MountSpec) -> UIHandle {
     defer { godot.ReleaseTo(mark) }
     let parent = MountTarget(spec.layer,spec.slot)
     let key = godot.Str(name)
-    if !HasUIMount() || scope == 0 || !parent.IsValid() || !SafeName(key) || !node.AsControl().IsValid() ||
-        godot.Obj(node.id).Call("is_queued_for_deletion").Boolean() || (spec.layer == UI_MODAL && spec.order != 0) {
+    let control = node.AsControl()
+    if !HasUIMount() || scope == 0 || !parent.IsValid() || !SafeName(key) || control.id == 0 ||
+        (control.IsQueuedForDeletion() ?? true) || (spec.layer == UI_MODAL && spec.order != 0) {
         return UIHandle{error:MOUNT_INVALID}
     }
     let ctx = Current()
@@ -178,19 +187,26 @@ pub fun MountUI(name:String,node:godot.Node,spec:MountSpec) -> UIHandle {
     let generation = NewOwner()
     let held = key.Keep()
     if held.ticket == 0 || generation == 0 { _ = held.Release(); return UIHandle{error:MOUNT_FAILED} }
-    let visible = godot.Obj(node.id).Call("is_visible").Boolean()
-    _ = node.AsCanvasItem().SetVisible(false)
+    let visible = control.IsVisible() ?? false
+    if !control.SetVisible(false) { _ = held.Release(); return UIHandle{error:MOUNT_FAILED} }
     let added = parent.AddChild(node)
     let ok = added && (if spec.layer == UI_MODAL { RegisterUI(name,node) } else {
         Put(Store("ui_owners"),key,godot.Int(generation as I64))
     })
     if !ok {
         if added { _ = parent.RemoveChild(node) }
-        _ = node.AsCanvasItem().SetVisible(visible)
+        _ = control.SetVisible(visible)
         _ = held.Release()
         return UIHandle{error:MOUNT_FAILED}
     }
     ctx.instances[index] = UIInstance{key:held;node:node.id;parent:parent.id;spec:spec;generation:generation}
-    if spec.layer != UI_MODAL { SortUI(index) }
-    UIHandle{context:scope;index:index;generation:generation}
+    let handle = UIHandle{context:scope;index:index;generation:generation}
+    if spec.layer != UI_MODAL && !SortUI(handle) {
+        if LiveUI(handle) {
+            RetireUI(index,true)
+            if node.GetParent().id == 0 { _ = control.SetVisible(visible) }
+        }
+        return UIHandle{error:MOUNT_FAILED}
+    }
+    handle
 }

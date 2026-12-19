@@ -13,14 +13,14 @@ pub fun World(lane: ^field.Lane) -> services.Bounds {
 // whole viewport even when the usable play area is shifted by a notch.
 pub fun CoverBackground(fieldNode:godot.Node,a:services.LayoutSnapshot,tr:services.CanvasTransform) {
     if tr.scale <= 0.0 { return }
-    let ground = godot.Obj(fieldNode.GetNode("Backdrop/Ground").id)
-    let center = ground.Call("get_position").Position()
+    let ground = fieldNode.GetNode("Backdrop/Ground").AsSprite2D()
+    let center = ground.GetPosition() ?? godot.Vector2{}
     let x = tr.X(center.x as F64)
     let y = tr.Y(center.y as F64)
     let w = services.Larger(5120.0,(services.Larger(x,a.width-x)+2.0)*2.0/tr.scale)
     let h = services.Larger(3200.0,(services.Larger(y,a.height-y)+2.0)*2.0/tr.scale)
     let origin = godot.Vector2.New(((5120.0-w)*0.5) as F32,((3200.0-h)*0.5) as F32)
-    _ = ground.Call("set_region_rect",godot.BoxRect2(godot.Rect2.New(origin,godot.Vector2.New(w as F32,h as F32))))
+    _ = ground.SetRegionRect(godot.Rect2.New(origin,godot.Vector2.New(w as F32,h as F32)))
 }
 
 fun Coordinate(n: F64) -> I64 {
@@ -30,30 +30,28 @@ fun Coordinate(n: F64) -> I64 {
     field.LIMIT+1
 }
 
-fun LocalPoint(root: godot.V,global: godot.V) -> field.Point {
-    let xy = root.Call("to_local",global)
-    if xy.Type() != 5 { return field.Point{x:field.LIMIT+1;y:0} }
-    let p = xy.Position()
-    field.Point{x:Coordinate(p.x as F64);y:Coordinate(p.y as F64)}
+fun LocalPoint(root: godot.Node2D,global: ?godot.Vector2) -> field.Point {
+    if let .Some(point) = global {
+        if let .Some(p) = root.ToLocal(point) {
+            return field.Point{x:Coordinate(p.x as F64);y:Coordinate(p.y as F64)}
+        }
+    }
+    field.Point{x:field.LIMIT+1;y:0}
 }
 
 pub fun ReadMap(t: ^Roster,lane: ^field.Lane) -> Bool {
-    let mark = godot.Mark()
-    defer { godot.ReleaseTo(mark) }
     let b = services.WorldBounds(t.fieldNode)
     lane.bounds = field.Frame{x:Coordinate(b.x);y:Coordinate(b.y);w:Coordinate(b.w);h:Coordinate(b.h)}
-    let root = godot.Obj(t.fieldNode.id)
-    let road = godot.Obj(t.road.id)
-    lane.count = road.Call("get_point_count").Integer()
+    let root = t.fieldNode.AsNode2D()
+    lane.count = t.road.GetPointCount() ?? -1
     if lane.count < 2 || lane.count > lane.points.Len() { return false }
     for i in 0..lane.count {
-        let current = godot.Mark()
-        let local = road.Call("get_point_position",godot.Int(i))
-        lane.points[i] = LocalPoint(root,road.Call("to_global",local))
-        godot.ReleaseTo(current)
+        if let .Some(local) = t.road.GetPointPosition(i) {
+            lane.points[i] = LocalPoint(root,t.road.ToGlobal(local))
+        } else { return false }
     }
     for i in 0..field.PLOTS {
-        lane.plots[i] = LocalPoint(root,godot.Obj(t.slots[i].node.id).Call("get_global_position"))
+        lane.plots[i] = LocalPoint(root,t.slots[i].node.GetGlobalPosition())
     }
     field.Valid(lane)
 }
@@ -66,25 +64,22 @@ pub fun Endpoints(t: ^Roster,lane: ^field.Lane) -> Bool {
         t.fieldNode.GetNode2D("Lodge").SetPosition(last.x as I32,last.y as I32)
 }
 
-fun GlobalPoint(root: godot.V,p: field.Point) -> godot.V {
-    root.Call("to_global",godot.XY(p.x as F64,p.y as F64))
+fun GlobalPoint(root: godot.Node2D,p: field.Point) -> ?godot.Vector2 {
+    root.ToGlobal(godot.Vector2.New(p.x as F32,p.y as F32))
 }
 
 // 一次提交完整道路。沿用场景中设置的线宽、纹理、地块动画和装饰层。
 pub fun ApplyMap(t: ^Roster,lane: ^field.Lane) -> Bool {
     if !field.Valid(lane) { return false }
-    let mark = godot.Mark()
-    defer { godot.ReleaseTo(mark) }
-    let root = godot.Obj(t.fieldNode.id)
-    let road = godot.Obj(t.road.id)
-    let points = road.Call("get_points")
-    _ = points.Call("clear")
+    let root = t.fieldNode.AsNode2D()
+    var points: Array[godot.Vector2,field.MAX_POINTS] = Array.Zero()
     for i in 0..lane.count {
-        let current = godot.Mark()
-        _ = points.Call("append",road.Call("to_local",GlobalPoint(root,lane.points[i])))
-        godot.ReleaseTo(current)
+        if let .Some(global) = GlobalPoint(root,lane.points[i]) {
+            if let .Some(local) = t.road.ToLocal(global) {
+                points[i] = local
+            } else { return false }
+        } else { return false }
     }
-    if points.Size() != lane.count { return false }
     let area = World(lane)
     let base = t.reference
     let sx = area.w/base.w
@@ -92,10 +87,12 @@ pub fun ApplyMap(t: ^Roster,lane: ^field.Lane) -> Bool {
     let art = t.fieldNode.GetNode2D("Backdrop")
     if !art.SetScale(godot.Vector2.New(sx as F32,sy as F32)) ||
         !services.PlaceControl(t.fieldNode.GetNode("WorldBounds"),area) { return false }
-    _ = godot.Obj(art.id).Call("set_position",godot.XY(area.x-base.x*sx,area.y-base.y*sy))
-    _ = road.Call("set_points",points)
+    if !art.SetPositionV(godot.Vector2.New((area.x-base.x*sx) as F32,(area.y-base.y*sy) as F32)) { return false }
+    if !t.road.SetPoints(points.AsSlice()[0..lane.count]) { return false }
     for i in 0..field.PLOTS {
-        _ = godot.Obj(t.slots[i].node.id).Call("set_global_position",GlobalPoint(root,lane.plots[i]))
+        if let .Some(p) = GlobalPoint(root,lane.plots[i]) {
+            if !t.slots[i].node.SetGlobalPosition(p) { return false }
+        } else { return false }
     }
-    road.Call("get_point_count").Integer() == lane.count && Endpoints(t,lane)
+    (t.road.GetPointCount() ?? -1) == lane.count && Endpoints(t,lane)
 }

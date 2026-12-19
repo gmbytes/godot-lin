@@ -1,5 +1,5 @@
 //! Keep scalar, text, math, object, Ref, container and dynamic paths in the
-//! cross-target builds. This compile probe only reads from its supplied object.
+//! cross-target builds. The read-only and mutating probes use separate exports.
 @file:NoGC
 import godot
 
@@ -27,4 +27,13 @@ pub fun CheckApi(slot: I32) -> I64 {
     }
     godot.ReleaseTo(mark)
     result
+}
+
+@Export("check_road")
+pub fun CheckRoad(id: I64) -> I64 {
+    let road = godot.Line2D{id:id}
+    var points: Array[godot.Vector2,2] = Array.Zero()
+    points[1] = godot.Vector2{x:3.0;y:4.0}
+    if !road.SetPoints(points.AsSlice()) { return -1 }
+    road.GetPointCount() ?? -1
 }

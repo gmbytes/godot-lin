@@ -119,6 +119,30 @@ fun Absolute(p: String) -> String {
 @Extern("GetFileAttributesW", lib: "kernel32")
 unsafe fun Attributes(name: *U16) -> U32
 
+@Extern("SetFileAttributesW", lib: "kernel32")
+unsafe fun SetAttributes(name: *U16, attr: U32) -> I32
+
+// Git makes object files read-only on Windows. Only private, disposable
+// repositories are eligible. Never change the checkout or shared source cache.
+fun PrepareTempGitCleanup(repo: String) {
+	Require((repo.StartsWith("bin/sdk/tmp_") && repo.Contains("/candidate/bin/deps/sources/lin_")) ||
+		(repo.StartsWith("bin/deps/downloads/tmp_") && repo.EndsWith("/repo")), "Expected a temporary Git repository")
+	let objects = repo + "/.git/objects"
+	SafePath(objects)
+	if !fs.Exists(objects) { return }
+	for object in Files(objects,[]) {
+		unsafe {
+			let ptr = process.Wide(Disk(object))
+			defer { ffi.Free(ptr as *ffi.CVoid) }
+			let attr = Attributes(ptr)
+			Require(attr != 0xFFFFFFFF as U32 && attr & 1024 == 0, "Invalid Git object " + object)
+			if attr & 1 != 0 {
+				Require(SetAttributes(ptr,attr & 0xfffffffe as U32) != 0,"Cannot clean Git object " + object)
+			}
+		}
+	}
+}
+
 @Extern("MoveFileExW", lib: "kernel32")
 unsafe fun MoveFile(src: *U16, dst: *U16, flags: U32) -> I32
 

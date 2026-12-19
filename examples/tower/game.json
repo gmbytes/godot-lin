@@ -5,7 +5,7 @@
   "features": ["ui_mount", "settings", "confirm", "loading", "retry"],
   "android_id": "org.godotengine.lintower",
   "debug_view": ["state", "tick", "wave", "life", "coins", "kills", "leaks", "skill", "last_hit", "last_pay", "card", "slot", "speed", "power", "reward", "enemies", "shots", "effects", "paused", "autoplay"],
-  "api_classes": ["Label", "ProjectSettings", "Image"],
+  "api_classes": ["Label", "ProjectSettings", "Image", "Line2D"],
   "profiles": [
     {
       "data": "ice",

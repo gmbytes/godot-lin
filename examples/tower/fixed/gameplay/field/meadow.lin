@@ -2,6 +2,7 @@
 @file:NoGC
 
 pub const PLOTS = 8
+pub const MAX_POINTS = 541
 pub const STEP = 10
 // 给单精度场景坐标的转换和取整留出余量，同时限制距离平方的范围。
 pub const LIMIT = 1000000
@@ -21,7 +22,7 @@ pub struct Frame {
 pub struct Lane {
 	pub bounds: Frame = Frame{}
 	pub plots: Array[Point,8] = Array.Zero()
-	pub points: Array[Point,541] = Array.Zero()
+	pub points: Array[Point,MAX_POINTS] = Array.Zero()
 	pub count: I64 = 0
 }
 

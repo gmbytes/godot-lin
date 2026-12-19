@@ -28,6 +28,8 @@ fun PlayEditedMap(g: ^Game,edited: ^field.Lane) -> Bool {
 
 编辑阶段使用单独的 `box field.Lane{}`。提交后，模拟会持续读取这份数据。需要继续编辑时，先另建副本，避免在战斗中直接修改 `g.play.b.lane`。切换地图会清理旧单位、取消拖动并重算画布变换，保留已加载的 HUD、战场节点和美术资源。
 
+[场景适配层](../examples/tower/fixed/game_bootstrap/view/map.lin)把战场坐标转换到 `Road` 的局部坐标，再由 `road.SetPoints(...)` 一次替换全部点。保留 [game.json](../examples/tower/game.json) 的 `Line2D` 声明，生成器才会提供这个切片接口。读取时通过 `GetPointCount()` 和 `GetPointPosition(i)` 取回场景中的点。用 `just bench-api --tower` 可单独复测换图和八波战斗。
+
 ## 编辑器输出 Godot 场景
 
 在 [main.tscn](../examples/tower/godot/main.tscn) 中保留 `SceneRoot/Battlefield`。世界根 `SceneRoot`、屏幕根 `UIRoot` 和宿主 `Runtime` 为平级节点。编辑器可以直接产出兼容的 `.tscn`。建议从现有战场模板复制节点结构，替换几何和主题资源。

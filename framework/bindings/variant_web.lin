@@ -12,9 +12,16 @@ fun StackType(index: I32) -> I32
 @Extern("gd_put", lib: "env")
 fun Put32(kind: I32, data: I32, size: I32) -> I32
 fun StackPut(kind: I32, data: USize, size: I32) -> I32 { Put32(kind,data as I32,size) }
+fun StackPack(kind: I32, data: USize, size: I32) -> I32 { Put32(kind,data as I32,size) }
 @Extern("gd_get", lib: "env")
 fun Get32(index: I32, kind: I32, dest: I32, capacity: I32) -> I32
 fun StackGet(index: I32, kind: I32, dest: USize, capacity: I32) -> I32 { Get32(index,kind,dest as I32,capacity) }
+fun StackUnpack(index: I32, kind: I32, dest: USize, capacity: I32) -> I32 { Get32(index,kind,dest as I32,capacity) }
+fun StackId(index: I32) -> I64 {
+    var value: I64 = 0
+    _ = Get32(index,24,(&value) as I32,8)
+    value
+}
 @Extern("gd_callv", lib: "env")
 fun Call32(index: I32, name: I32, length: I32, args: I32, count: I32) -> I32
 // Only the WASM host needs a packed array of 32-bit slot numbers.
@@ -81,6 +88,11 @@ fun WebResource(id: I64) -> V {
     V{ slot: StackPut(-2,(&ticket) as USize,4) }
 }
 
+// Distinguish scene IDs from retained resource tickets locally. Both are
+// borrowed Object slots (Variant kind 24) when passed to gd_typed.
+const WEB_NODE_ID: I32 = -24
+fun NodeArgument(id: I64) -> I64 { id }
+
 fun WebCall(id: I64, ptr: USize, result: USize, owner: String, method: String, returns: I32, param: ...I32) -> Bool {
     let mark = Mark()
     defer { ReleaseTo(mark) }
@@ -95,6 +107,10 @@ fun WebCall(id: I64, ptr: USize, result: USize, owner: String, method: String, r
         if t == 21 || t == 4 {
             let a = p as *TextArg
             values[i] = WebArg{kind:t;data:a.raw as I32;size:a.len}
+        } else if t == WEB_NODE_ID {
+            let child = Obj(*(p as *I64))
+            if !WebInstance(child,"Node") { return false }
+            values[i] = WebSlot(24,child.slot)
         } else if t == 24 {
             values[i] = WebSlot(t,WebResource(*(p as *I32) as I64).slot)
         } else { values[i] = WebValue(t,p) }
@@ -135,11 +151,7 @@ fun ReadText(id: I64, op: I32, data: *U8, size: I64) -> I64 {
 }
 
 fun StackGetProp(i: I32, data: *U8, n: I32) -> I32 {
-    let arg = V{ slot: StackPut(4,data as USize,n) }
-    if arg.slot == 0 { return 0 }
-    var args: Array[V,1] = [arg]
-    let name = "get"
-    fixed (name) { return StackCall(i,name.AsPtr(),3,args.AsSlice(),1) }
+    GetViaVariant(i,data,n)
 }
 
 fun StackSetProp(i: I32, data: *U8, n: I32, valSlot: I32) -> Bool {
@@ -201,33 +213,12 @@ fun StackEmitSignal(i: I32, data: *U8, n: I32, args: Slice[V], argc: I32) -> I64
     let mark = Mark()
     let arg0 = V{ slot: StackPut(21,data as USize,n) }
     if arg0.slot == 0 { return -1 }
-    var all: Array[V,16] = Array.Zero()
-    all[0] = arg0
-    for j in 0..(argc as I64) { all[j + 1] = args[j] }
-    let name = "emit_signal"
-    var res: I64 = -1
-    fixed (name) {
-        let r = StackCall(i,name.AsPtr(),11,all.AsSlice(),argc + 1)
-        if r != 0 { res = V{ slot: r }.Integer() }
-    }
-    ReleaseTo(mark)
-    res
+    EmitViaVariant(i,arg0.slot,args,argc,mark)
 }
 
 fun StackEmitSignalKey(i: I32, keySlot: I32, args: Slice[V], argc: I32) -> I64 {
     if argc < 0 || argc > 15 || argc as I64 > args.Len() { return -1 }
-    let mark = Mark()
-    var all: Array[V,16] = Array.Zero()
-    all[0] = V{ slot: keySlot }
-    for j in 0..(argc as I64) { all[j + 1] = args[j] }
-    let name = "emit_signal"
-    var res: I64 = -1
-    fixed (name) {
-        let r = StackCall(i,name.AsPtr(),11,all.AsSlice(),argc + 1)
-        if r != 0 { res = V{ slot: r }.Integer() }
-    }
-    ReleaseTo(mark)
-    res
+    EmitViaVariant(i,keySlot,args,argc,Mark())
 }
 
 fun StackGetKey(i: I32, keySlot: I32) -> I32 {

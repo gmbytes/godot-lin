@@ -212,7 +212,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
     }
     if op == 19 {
         for _ in 0..n {
-            score += NodeApi.GetProcessPriority(obj) ?? -1
+            score += node.GetProcessPriority() ?? -1
         }
         return score
     }
@@ -236,7 +236,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
     }
     if op == 23 {
         for i in 0..n {
-            if !NodeApi.SetProcessPriority(obj,8+i%2) { return -1 }
+            if !node.SetProcessPriority(8+i%2) { return -1 }
         }
         return score
     }

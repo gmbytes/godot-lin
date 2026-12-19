@@ -28,7 +28,7 @@ fun Header(hud:godot.Node,a:services.LayoutSnapshot,font:F64,dp:F64) {
     }
     for name in ["%Playback","%System"] {
         let container = hud.GetNode(name)
-        _ = godot.Obj(container.id).Call("set_vertical",godot.Flag(stacked))
+        _ = container.AsBoxContainer().SetVertical(stacked)
         Gap(container,gap)
     }
     _ = hud.GetButton("%Speed").SetVisible(stacked || left.w >= 2.0*a.touch+gap)
@@ -67,7 +67,7 @@ fun Sides(hud:godot.Node,a:services.LayoutSnapshot,font:F64,dp:F64) {
     let h = services.Smaller(64.0*dp,(right.h-2.0*gap)/3.0)
     for name in ["%Tools","%Rules"] {
         let container = hud.GetNode(name)
-        _ = godot.Obj(container.id).Call("set_vertical",godot.Flag(!a.grid.stacked))
+        _ = container.AsBoxContainer().SetVertical(!a.grid.stacked)
         Gap(container,gap)
     }
     _ = services.PlaceControl(hud.GetNode("%Tools"),services.BoxAt(0.0,0.0,left.w,if a.grid.stacked { left.h } else { 2.0*h+gap }))
@@ -84,12 +84,12 @@ fun Sides(hud:godot.Node,a:services.LayoutSnapshot,font:F64,dp:F64) {
     let minimum = 3.0*a.touch+2.0*spacing as F64
     let menu = if columns > 0 { compact } else { services.FitPopup(a,preferred,minimum,minimum) }
     _ = services.PlaceControl(hud.GetNode("%Menu"),menu)
-    let actions = godot.Obj(hud.GetNode("%Actions").id)
-    _ = actions.Call("set_columns",godot.Int(if columns > 0 { columns } else { 3 }))
+    let grid = hud.GetNode("%Actions").AsGridContainer()
+    _ = grid.SetColumns(if columns > 0 { columns } else { 3 })
+    let actions = godot.Obj(grid.id)
     _ = actions.Call("add_theme_constant_override",godot.Str("v_separation"),godot.Int(spacing))
     _ = actions.Call("add_theme_constant_override",godot.Str("h_separation"),godot.Int(spacing))
-    let buttons = hud.GetNode("%Actions")
-    for i in 0..9 { SizeText(buttons.GetChild(i),services.Smaller(font,menuH/5.5)) }
+    for i in 0..9 { SizeText(grid.GetChild(i),services.Smaller(font,menuH/5.5)) }
 }
 
 pub fun Arrange(hud: godot.Node,report: godot.Node,a: services.LayoutSnapshot) {
@@ -116,7 +116,7 @@ pub fun Arrange(hud: godot.Node,report: godot.Node,a: services.LayoutSnapshot) {
     _ = services.PlaceControl(report.GetNode("Card"),services.BoxAt(d.x+(d.w-width)*0.5,d.y,width,d.h))
     let text = services.Smaller(d.h*0.085,services.Larger(22.0,12.0*dp)*a.fontScale)
     SizeText(report.GetNode("%Title"),services.Smaller(d.h*0.11,services.Larger(36.0,17.0*dp)*a.fontScale))
-    _ = godot.Obj(report.GetButton("%Back").id).Call("set_custom_minimum_size",godot.XY(0.0,services.Larger(82.0,a.touch)))
+    _ = report.GetButton("%Back").SetCustomMinimumSize(godot.Vector2.New(0.0,services.Larger(82.0,a.touch) as F32))
     SizeText(report.GetNode("%Back"),font)
     for i in 0..3 { SizeText(report.GetNode("%Line"+N(i)),text) }
     for i in 0..8 { SizeText(report.GetNode("%Plot"+N(i)),services.Smaller(font,width/17.0)) }

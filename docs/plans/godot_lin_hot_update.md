@@ -1,6 +1,6 @@
 # Godot 4.8 × Lin 跨平台接入与热更新计划
 
-2026-12-19 · Godot 4.8 Standard 单精度 · Lin 0.16.0 · 无 .NET
+2026-12-19 · Godot 4.8 Standard 单精度 · Lin 0.16.1 · 无 .NET
 
 [工程目录规划](../layout.md)给出游戏、共用框架、平台、工具和产物的对应关系。[命名规范](../naming.md)说明磁盘名称和设计名称的转换。[新项目框架优化计划](new_game_framework.md)说明如何从 `just new` 开始验收架构、玩法独立性、基础服务与开发体验。
 
@@ -79,7 +79,7 @@ _ = button.SetDisabled(false)
 
 所有场景操作在主线程执行。以 `SetPosition` 为例，两端的执行时序不同。
 
-- **原生**　Godot 经[扩展入口](../../framework/templates/game_host/native.lin)提供函数地址查询器。[绑定](../../plugins/godot-lin-binding/src/native.lin)在启动时解析并缓存 C 接口，通过 `classdb_get_method_bind` 按声明类、方法名和签名哈希获取 MethodBind。[节点适配](../../plugins/godot-lin-binding/src/nodes.lin)按实例 ID 重新获取对象，检查类型并在栈上构造 `Vector2`，最后调用 `object_method_bind_ptrcall`。`true` 表示对象检查通过且已调用方法。
+- **原生**　Godot 经[扩展入口](../../framework/templates/game_host/native.lin)提供函数地址查询器。[绑定](../../plugins/godot-lin-binding/src/native.lin)在启动时解析并缓存 C 接口，通过 `classdb_get_method_bind` 按声明类、方法名和签名哈希获取 MethodBind。[节点适配](../../plugins/godot-lin-binding/src/nodes.lin)通过引擎释放回调维护节点记录，调用时核对完整实例 ID 和类标签并在栈上构造 `Vector2`，最后调用 `object_method_bind_ptrcall`。`true` 表示对象检查通过且已调用方法。
 - **Web 和微信**　[类型化协议](../../framework/bindings/typed_web.lin)传递固定签名的参数与返回类型，[动态调用](../../framework/bindings/variant_web.lin)使用 `gd_callv`。[双 WASM 适配](../../framework/platforms/web/lin_host.js)把值传给 [LinHost](../../framework/platforms/web/lin_host/)。Godot 持有原生 Variant，Lin 侧用整数句柄访问，不能跨实例传裸指针。
 
 ### 从 Godot 生成绑定
@@ -88,8 +88,8 @@ _ = button.SetDisabled(false)
 
 | 输入 | 生成和检查 |
 |---|---|
-| `--dump-gdextension-interface-json` | `gdextension_interface.json` 描述 C 类型、句柄、回调与函数签名。生成 `abi.lin` 和 `interface.lin`，核对 7 个结构体、69 个字段偏移、33 个 C 接口。原生 64 位布局在启动时用 `SizeOf` 和 `OffsetOf` 复核。 |
-| `--dump-extension-api` | `extension_api.json` 提供精度、类型大小、继承、方法参数和哈希。校验 296 个基础 MethodBind 哈希与 6 个内置容器方法。生成 `values.lin`、`codes.lin`、`tables.lin`、`scene.lin` 及宿主数据 `schema.json`。选择 39 个类、86 组属性和 26 个信号。 |
+| `--dump-gdextension-interface-json` | `gdextension_interface.json` 描述 C 类型、句柄、回调与函数签名。生成 `abi.lin` 和 `interface.lin`，核对 8 个结构体、72 个字段偏移、35 个 C 接口。原生 64 位布局在启动时用 `SizeOf` 和 `OffsetOf` 复核。 |
+| `--dump-extension-api` | `extension_api.json` 提供精度、类型大小、继承、方法参数和哈希。校验 325 个基础 MethodBind 哈希与 6 个内置容器方法。生成 `values.lin`、`codes.lin`、`tables.lin`、`scene.lin` 及宿主数据 `schema.json`。选择 45 个类、95 组属性和 26 个信号。 |
 
 按需生成的 `*Api` 与场景绑定使用同一个[生成器](../../plugins/godot-lin-binding/tools/bindgen/)。工作区传入 `api_classes` 和目标平台，输出进入临时构建目录。相同方法的基础绑定与按需接口共用已解析的 MethodBind。原生以临时名称查找其他方法，首次解析后只保留方法地址和类标签。动态和变参调用保留 Variant。
 
@@ -116,8 +116,8 @@ _ = button.SetDisabled(false)
 ### 绑定验收
 
 - `just generate` 更新子模块内的生成源码，`just check --api --starter` 检查生成物和独立新游戏。`just unit` 包含生成器、无 GC 包和 WASM 运行测试。
-- `just binding-all` 交叉编译各架构的独立绑定验证工程。Windows、WASM 和 macOS 动态库用官方编译器。Linux、Android 使用 ELF 修正版，iOS 使用 ARM64 静态库修正版。两个修正版均由 Lin 0.16.0 的固定提交构建。
-- `just binding-scenes` 在 Windows Godot、Chrome WebGL 2 和微信入口浏览器模拟中运行同一套裸构建场景，检查一万次移动、信号、对象回收、资源、物理、动画与 3D，另有 14 个不兼容接口反例和无 GC 编译反例。独立场景另有 QEMU Linux x86_64 历史记录。
+- `just binding-all` 交叉编译各架构的独立绑定验证工程。WASM 和 macOS 动态库用官方编译器。Windows、Linux、Android 共用原生修正版，iOS 使用 ARM64 静态库修正版。两个修正版均由 Lin 0.16.1 的固定提交构建。
+- `just binding-scenes` 在 Windows Godot、Chrome WebGL 2 和微信入口浏览器模拟中运行绑定场景，检查一万次移动、信号、对象回收、道路换点、资源、物理、动画与 3D，另有 18 个不兼容接口反例和无 GC 编译反例。独立场景另有 QEMU Linux x86_64 历史记录。
 - `just check --starter` 检查起步模板的点击与重开，`just test tower` 检查敌人生成、移动、离场与战斗结果。可加 `-p web` 或 `-p wechat`。Android 和 Apple 的交叉构建以及浏览器模拟均不代表设备验证，真机结果按[验证手册](../validation.md)和[微信指南](../wechat.md)记录。
 - 上层回归使用 `just test tower --repeat 2`、`just live tower`、`just services tower`、`just test tower -p web` 和 `just test tower -p wechat`。
 
@@ -126,14 +126,14 @@ _ = button.SetDisabled(false)
 | 运行目标 | 固定包与后端 | 当前验证范围 |
 |---|---|---|
 | Windows x86_64 | 4.8 Standard + Lin DLL | 编辑器、导出包、真实字节码、服务、进程内发布和本地 HTTP 更新 |
-| Linux x86_64 | 4.8 Linux + Lin SO | Lin 0.16.0 导出包在 QEMU 内的 Debian 通过 Tower 146 项检查，退出时句柄与上下文计数归零 |
-| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | Lin 0.16.0 双 ABI 验证包通过 ELF 和 APK 内 16 KiB 对齐检查。历史记录中 Lin 0.14.0 在 [ARM64 手机](../validation.md#lin-0140-真机验收)通过横屏开波、双音、后台恢复和冷启动读档 |
+| Linux x86_64 | 4.8 Linux + Lin SO | Lin 0.16.1 测试包在 QEMU 内的 Debian 通过 Tower 146 项检查，退出时句柄与上下文计数归零 |
+| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | Lin 0.16.1 双 ABI 验证包通过 ELF 和 APK 内 16 KiB 对齐检查。历史记录中 Lin 0.14.0 在 [ARM64 手机](../validation.md#lin-0140-真机验收)通过横屏开波、双音、后台恢复和冷启动读档 |
 | 标准 Web | Godot Web 单线程模板 + Lin WASM | 本机 Chrome WebGL 2，预置规则 |
 | 2D Web | 预制的 4.8 单线程精简模板 | Chrome WebGL 2 验证预置规则、签名资源更新和离线恢复 |
-| 微信小游戏 | 独立 Lin 导出插件、WXWebAssembly 启动模块 | Lin 0.16.0 在 Chrome 模拟微信接口下通过 144 项检查、签名资源更新和离线恢复。[普通预览真机记录](../wechat.md#lin-0140-验收)对应 Lin 0.14.0 |
+| 微信小游戏 | 独立 Lin 导出插件、WXWebAssembly 启动模块 | Lin 0.16.1 在 Chrome 模拟微信接口下通过 144 项检查、签名资源更新和离线恢复。[普通预览真机记录](../wechat.md#lin-0140-验收)对应 Lin 0.14.0 |
 | iOS / macOS ARM64 | 含 Lin Runtime 的静态库 / 动态库，编译内置规则 | 交叉链接通过，Xcode 工程、签名打包和设备运行待验证 |
 
-所有目标固定使用 [Lin 0.16.0](https://github.com/linlang-dev/lin/releases/tag/0.16.0)。Windows、WASM 和 macOS 动态库使用官方编译器。Linux 与 Android 沿用上游的初始化、退出数组，保留 ELF 链接和线程清理适配。Apple 静态库保留宿主入口和运行时符号修复。细节见[工具链说明](../validation.md#lin-工具链)。更换编译器后重新生成基线、签名和补丁。
+所有目标固定使用 [Lin 0.16.1](https://github.com/linlang-dev/lin/releases/tag/0.16.1)。WASM 和 macOS 动态库使用官方编译器。Windows 游戏与 Linux x64 共用浮点参数修复。Linux 与 Android 沿用上游的初始化、退出数组，补充 ELF 链接、线程清理和 x64 浮点传参适配。Apple 静态库保留宿主入口和运行时符号修复。细节见[工具链说明](../validation.md#lin-工具链)。更换编译器后重新生成基线、签名和补丁。
 
 微信导出使用 [godot-lin-for-mini-game](https://github.com/gmbytes/godot-lin-for-mini-game)，模板和本机验证范围见[微信指南](../wechat.md)。iOS 最终导出需要 [macOS 和 Xcode](https://docs.godotengine.org/en/4.8/tutorials/export/exporting_for_ios.html)。
 

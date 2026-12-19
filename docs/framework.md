@@ -117,7 +117,33 @@ let layout = services.Screen()
 
 ## 调用 Godot API
 
-在 `game.json` 的 `api_classes` 数组中增加需要的声明类。继承自 `Node` 的方法在 `NodeApi` 中，接收者可以是存活的子类实例。重新生成编辑工程后可以查看签名和补全。以下示例要求数组中包含 `Node` 和 `Engine`。
+在场景就绪或租到实例时取得节点，把句柄保存在游戏对象里。更新时调用实例方法。下面的四个方法随基础绑定一起生成，游戏无需额外配置 `api_classes`。
+
+```lin
+import godot
+
+struct Actor {
+    node: godot.Node2D
+    body: godot.Sprite2D
+    hp: godot.ProgressBar
+}
+
+@NoGC
+fun Sync(actor: Actor, button: godot.Button, x: I32, y: I32, frame: I64, health: F64, visible: Bool) -> Bool {
+    if !actor.node.SetPosition(x,y) { return false }
+    if !actor.body.SetFrame(frame) { return false }
+    if !actor.hp.SetValue(health) { return false }
+    button.SetVisible(visible)
+}
+```
+
+坐标有小数时用 `SetPositionV`。帧索引应在精灵图的范围内，血量要换算到该进度条的取值范围。实际的 [Tower 同步逻辑](../examples/tower/fixed/game_bootstrap/view/actors.lin) 只在帧或血量变化时才写对应控件。归还池中实例后需丢弃本次租约的句柄。节点仍存活时，旧句柄无法代替租约校验。
+
+窗口与控件也可以使用实例方法。生成器保留节点返回值的具体类型。`host.GetWindow().GetSize()` 返回可选的 `Vector2i`，而 `host.GetViewport().GuiGetFocusOwner()` 返回 `Control`。没有焦点时检查 `control.id == 0`。需要改变同一父节点下的顺序时使用 `parent.MoveChild(child,index)`，负索引从末尾算起。参考[屏幕测量](../framework/fixed/ui/layout/metrics.lin)、[挂载与排序](../framework/fixed/ui/mount/instances.lin)和[焦点恢复](../framework/fixed/ui/navigation/input_guard.lin)。
+
+批量更新也可以用实例方法。在 `game.json` 的 `api_classes` 中加入 `Line2D` 后，用 `road.SetPoints(points.AsSlice()[0..count])` 一次写入道路。参数是道路局部坐标，空切片会清空道路。调用返回时，临时数组和槽位已释放。参见 [Tower 换图](../examples/tower/fixed/game_bootstrap/view/map.lin)。
+
+对基础场景方法尚未覆盖的调用，在 `game.json` 的 `api_classes` 数组中增加声明类，重新生成编辑工程以查看签名和补全。以下示例只需包含 `Engine`。
 
 ```lin
 import godot
@@ -125,9 +151,7 @@ import godot
 @NoGC
 fun Configure(root: godot.Node) -> Bool {
     let mark = godot.Mark()
-    let node = godot.Obj(root.id)
-    let ok = godot.NodeApi.SetProcessPriority(node,10) &&
-        (godot.NodeApi.GetProcessPriority(node) ?? -1) == 10
+    let ok = root.SetProcessPriority(10) && (root.GetProcessPriority() ?? -1) == 10
     var supported = false
     if let .Some(info) = godot.EngineApi.GetVersionInfo().AsDictionary() {
         supported = (info.GetInt("minor") ?? -1) == 8
@@ -140,14 +164,14 @@ fun Configure(root: godot.Node) -> Bool {
 | API | 原生 | Web、微信小游戏 |
 |---|---|---|
 | 布尔、整数、浮点数、向量、颜色、变换和四元数 | 按 Godot ABI 在栈上读写，调用 `ptrcall` | 同一 Lin 签名，`gd_typed` 校验类型和字节数后复制 |
-| 节点、对象、引用计数资源 | 按实例 ID 重新找对象并检查类标签。结果转入借用槽后释放临时 `Ref` | 由宿主校验句柄和类型。跨 WASM 实例只传数据和槽号 |
+| 节点、对象、引用计数资源 | 场景句柄核对实例 ID 和类标签，释放时由引擎通知清除记录。按需接口从 Variant 取 ID 后解析。资源结果转入借用槽后释放临时 `Ref` | 由宿主校验句柄和类型。跨 WASM 实例只传数据和槽号 |
 | 字符串、`StringName`、`NodePath` | 借用 Lin 文本，构造和销毁临时 Godot 值 | 在同步调用期间复制 UTF-8 字节 |
 | `Array` 和 `Dictionary` | 借用视图，调用内置类型的函数地址 | 使用同一视图和类型化调用协议 |
 | 动态方法、Godot 变参方法 | `V.Call` 走 Variant | `V.Call` 走 `gd_callv` |
 
 `NodeApi.GetChildren(node,false).AsArray()` 返回可选的 `ArrayView`，支持 `Size()`、`At(i)`、`IntAt(i)` 和 `NodeAt(i)`。`AsDictionary()` 返回可选的 `DictionaryView`，支持 `Size()`、`Get(key)`、`GetInt(key)` 和 `GetNode(key)`。当前字典视图使用字符串键。整数类型不符或缺失时返回 `.None`，节点失效时返回零句柄。容器视图与原始 `V` 共享作用域。跨帧先对 `V` 执行 `Keep()`，下次从 `Read()` 重新取视图，最后配对 `Release()`。
 
-`V.Call("emit_signal",godot.Key("pressed"))` 等动态调用继续由 Godot 解析。固定签名里有 `Variant` 参数时，可直接借用其地址或槽号。原生绑定找不到方法、哈希不匹配、必填对象为空或接收者失效时直接返回失败，避免同一动作执行两次。修改绑定和宿主后，需要重新构建固定包。
+已知类型的控件优先用实例方法。`V` 还提供 `Get`、`Set`、`HasSignal` 和 `SetDeferred`。预先创建的 `godot.Key(...)` 可传给 `GetKey`、`SetKey`、`HasSignalKey`、`CallKey` 和 `EmitSignalKey`，其槽位只在借用期内有效。`V.Call`、`CallDeferred` 和 `EmitSignal` 由 Godot 解析变参。固定签名里有 `Variant` 参数时，可直接借用其地址或槽号。原生绑定找不到方法、哈希不匹配、必填对象为空或接收者失效时直接返回失败，避免同一动作执行两次。修改绑定和宿主后，需要重新构建固定包。
 
 ## 服务寿命与容量
 
@@ -183,9 +207,13 @@ let chapter = services.Row("chapters",godot.Int(1))
 
 ## 独立仓库
 
+这里的 SDK 是 Godot-Lin 框架的版本快照，包含运行时、绑定、模板和构建工具。游戏留在当前仓库的 `games/my_game/` 下时直接使用工作区源码，运行 `just test my_game` 即可。只有希望游戏单独管理代码和框架版本时才需要独立 SDK。
+
 新游戏直接用 `just new my_game --orientation portrait --output ../my_game` 创建。进入 `../my_game` 后依次运行 `just setup`、`just test`、`just run`。该目录可以单独纳入版本控制。命令不会初始化 Git、配置远端或复制原仓库的密钥。
 
 工程按当前工作区的框架源码生成 SDK，使用 `0.0.0-local` 加压缩包 SHA-256 的前 12 位作为快照版本。锁文件校验完整摘要。请将 `framework.lock.json`、`vendor/` 内的 ZIP 与 JSON、`bootstrap/`、`justfile` 和游戏源码一起提交。首次运行 `just setup` 会恢复受管目录，准备编译器、Godot 和编辑索引。
+
+首次构建 Windows 游戏需要 Git 获取锁定的 Lin 源码。升级和回滚会在临时目录里验证候选框架，优先复用本地已下载的 Git 对象，在隔离目录中构建编译器。测试密钥、存档和游戏副本各自独立。
 
 工作区根目录可使用以下命令生成本地 SDK 和单个游戏的源码归档。示例版本号用于标记框架交付物，与 Lin 版本和游戏补丁版本各自独立。
 

@@ -22,7 +22,7 @@ fun BindingTests(compat: Bool) {
 	Run(compiler, ["check", ".", "--bare", "--deny-warnings"], BINDING, "")
 	for target in [WINDOWS, WEB] {
 		let dest = if target == WINDOWS { "bin/project/windows.dll" } else { "bin/probe.wasm" }
-		Run(compiler, ["build", "tests/probe", "--bare", "--shared", "--no-cache", "--target", target, "-o", dest], BINDING, "")
+		Run(Absolute(TargetCompiler(target)), ["build", "tests/probe", "--bare", "--shared", "--no-cache", "--target", target, "-o", dest], BINDING, "")
 	}
 }
 
@@ -48,7 +48,7 @@ fun EditorTests(game: String, bench: Bool) {
 	}
 }
 
-// 与游戏产物一致，只有 ELF 和 Apple 静态库使用相应的修正版。
+// Windows、Linux、Android 游戏共用原生修正，Apple 静态库用独立适配。
 fun CheckBindingTargets() {
 	let dest = "bin/reports/bindings"
 	Dir(dest)
@@ -58,7 +58,8 @@ fun CheckBindingTargets() {
 	StageApiProbe(work + "/web",true,false)
 	for platform in ["windows", "web", "linux", "android", "android-arm64", "macos", "ios"] {
 		let local = platform == "windows" || platform == "web"
-		let compiler = if local || platform == "macos" { Compiler() } else { PatchedCompiler(if platform == "ios" { "apple" } else { "elf" }) }
+		let target = Target(platform)
+		let compiler = if platform == "macos" { Compiler() } else { TargetCompiler(target) }
 		let mode = if platform == "ios" { "--static" } else { "--shared" }
 		let ext = match platform {
 			"windows" => ".dll"
@@ -68,7 +69,6 @@ fun CheckBindingTargets() {
 			_ => ".so"
 		}
 		let leaf = OutputName(platform) + ext
-		let target = Target(platform)
 		// The binding recipe already built the standalone Windows and Web probes.
 		if !local {
 			let output = dest + "/" + leaf
@@ -80,13 +80,13 @@ fun CheckBindingTargets() {
 		if platform == "ios" {
 			AppleHostArchive(compiler,source,target,output)
 		} else {
-			Run(compiler, ["build", source, "--no-cache", mode, "--target", target, "-o", output], "", "")
+			Run(compiler, ["build", source, "--no-cache", mode, "--target", target, GameOptimization(target), "-o", output], "", "")
 		}
 		Require(fs.Exists(output) && Read(output).Contains("check_api"), "Missing typed API probe: " + output)
 		if ext == ".so" { CheckElf(output,target) }
 		Println("PASS " + target + " hosted API (compile only)")
 	}
-	Run("node", ["tests/nogc.mjs", Absolute(PatchedCompiler("elf")), Absolute(PatchedCompiler("apple"))], BINDING, "")
+	Run("node", ["tests/nogc.mjs", Absolute(PatchedCompiler("native")), Absolute(PatchedCompiler("apple"))], BINDING, "")
 	Println("PASS Godot.Lin bare cross-builds (compile only)")
 }
 
@@ -106,7 +106,7 @@ fun Generate(mode: String) {
 // Exercise the same generated methods in the full API check and the smaller
 // per-architecture build. The hosted probe is separate from the bare one.
 fun StageApiProbe(work: String, web: Bool, all: Bool) {
-    StageBinding(work,web,["Node","Node3D","Sprite2D","Engine"],all)
+    StageBinding(work,web,["Node","Node3D","Sprite2D","Line2D","Engine"],all)
     Copy("tests/runtime/api_check/lin.toml",work + "/lin.toml")
     Copy("tests/runtime/api_check/main.lin",work + "/src/main.lin")
 }
@@ -120,10 +120,20 @@ fun CheckApiClasses() {
     Run(Compiler(),["check",work + "/services","--deny-warnings"],"",API_ROOT + "/services.log")
     let wasm = work + "/wasm"
     StageApiProbe(wasm,true,true)
-    Run(Compiler(),["build",wasm,"--target",WEB,"--shared","--no-cache","-o",work + "/api.wasm"],"",API_ROOT + "/classes_wasm.log")
+    Run(Compiler(),["build",wasm,"--target",WEB,GameOptimization(WEB),"--shared","--no-cache","-o",work + "/api.wasm"],"",API_ROOT + "/classes_wasm.log")
     Run("node",["tests/nogc.mjs",Absolute(Compiler()),work],"","")
     RemoveTree(work)
     Println("PASS Godot.Lin generated API type check")
+}
+
+fun CheckWechatBrowser(g: Game) {
+	// Only the WebGL control page uses Chrome's Web Audio. Keep its worklets
+	// beside the test page, outside the mini-game and its package size check.
+	let dir = g.root + "/client_probe"
+	Dir(dir)
+	Run("tar.exe", ["-xf", LinArchive(true), "-C", dir, "godot.audio.worklet.js", "godot.audio.position.worklet.js"], "", "")
+	Write(g.root + "/page.html", WebPage(g))
+	Run("node", ["tests/platforms/wechat.mjs", "test", g.id, g.root, g.path], "", "")
 }
 
 fun CheckScenes() {
@@ -161,8 +171,7 @@ fun CheckScenes() {
 			ExportGame(g,true)
 			var log = g.root + "/web_test.log"
 			if platform == "wechat" {
-				Write(g.root+"/page.html",WebPage(g))
-				Run("node",["tests/platforms/wechat.mjs","test",g.id,g.root,g.path],"","")
+				CheckWechatBrowser(g)
 				log = g.root + "/wechat_game.log"
 			} else {
 				Run("node",["tests/platforms/web.mjs","fixture",g.id,g.path,g.platform,g.root],"","")
@@ -180,7 +189,7 @@ fun CheckScenes() {
 fun LogicChecks(cmd: String,id: String) {
 	Require(ValidID(id) || (id == "" && cmd == "test-layout"), "just replay <game> | just test-layout [game]")
 	let script = if cmd == "replay" { "tests/gameplay/replay.mjs" } else { "tests/layout/run.mjs" }
-	let args = [script,Compiler()]
+	let args = [script,TargetCompiler(WINDOWS)]
 	if id == "" || !fs.Exists(GamePath(id)+"/tests/fixture.lin") {
 		Run("node",args,"","")
 		return
@@ -212,7 +221,7 @@ fun RuntimeChecks(g: Game,cmd: String) {
 	let project = Materialize(probe,false)
 	if cmd == "services" { Copy("tests/runtime/actor.tscn",project+"/qa_actor.tscn") }
 	ImportProject(project,probe.root + "/import.log")
-	Run("node", ["tests/runtime/suite.mjs", cmd, g.id, g.path, probe.root, g.keys, Compiler()], "", "")
+	Run("node", ["tests/runtime/suite.mjs", cmd, g.id, g.path, probe.root, g.keys, TargetCompiler(probe.target)], "", "")
 }
 
 fun CheckStarter(platform: String,orientation: String) {
@@ -229,8 +238,7 @@ fun CheckStarter(platform: String,orientation: String) {
 	if g.target == WEB {
 		ExportGame(g, true)
 		if g.platform == "wechat" {
-			Write(g.root + "/page.html", WebPage(g))
-			Run("node", ["tests/platforms/wechat.mjs", "test", g.id, g.root, g.path], "", "")
+			CheckWechatBrowser(g)
 		} else {
 			Run("node", ["tests/platforms/web.mjs", "fixture", g.id, g.path, g.platform, g.root], "", "")
 		}
@@ -376,7 +384,7 @@ fun CheckWorkspace() {
 		if fs.Exists(recipe) { CheckBuildFile(recipe) }
 	}
 	CheckFeatureContracts()
-	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/lifecycle.lin", "src/web.lin", "src/codes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml", "tools/bindgen/host_api.lin", "tools/bindgen/host_web.lin"] {
+	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/nodes.lin", "src/instances.lin", "src/lifecycle.lin", "src/web.lin", "src/codes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml", "tools/bindgen/host_api.lin", "tools/bindgen/host_web.lin"] {
 		Require(IsExact(BINDING + "/" + part), "Missing Godot.Lin binding: " + part)
 	}
 	_ = ServiceSources()

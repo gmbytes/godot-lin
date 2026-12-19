@@ -7,7 +7,7 @@ import src.gameplay.field
 pub struct Roster {
     pub fieldNode: godot.Node
     reference: services.Bounds
-    road: godot.Node2D
+    road: godot.Line2D
     pub enemies: ^Actors
     pub shots: ^Actors
     pub effects: godot.Node
@@ -35,7 +35,7 @@ pub fun Prepare(root: godot.Node) -> ^Roster {
     box Roster{
         fieldNode:scene
         reference:services.WorldBounds(scene)
-        road:scene.GetNode2D("Road")
+        road:scene.GetNode("Road").AsLine2D()
         enemies:box Actors{layer:scene.GetNode("Enemies")}
         shots:box Actors{layer:scene.GetNode("Projectiles")}
         effects:scene.GetNode("Effects")
@@ -45,10 +45,7 @@ pub fun Prepare(root: godot.Node) -> ^Roster {
 fun Sprite(root: godot.Node,path: String) -> godot.Sprite2D { root.GetNode(path).AsSprite2D() }
 
 pub fun BindMap(t: ^Roster) -> Bool {
-    let mark = godot.Mark()
-    defer { godot.ReleaseTo(mark) }
     if t.reference.w <= 0.0 || t.reference.h <= 0.0 || !t.road.IsValid() ||
-        !godot.Obj(t.road.id).Call("is_class",godot.Str("Line2D")).Boolean() ||
         (t.fieldNode.GetNode("Plots").GetChildCount() ?? -1) != field.PLOTS { return false }
     for i in 0..field.PLOTS {
         let plot = t.fieldNode.GetNode("Plots/Plot"+I64ToString(i))
@@ -64,12 +61,10 @@ pub fun BindMap(t: ^Roster) -> Bool {
 }
 
 fun SetRadius(sprite: godot.Sprite2D,radius: I64) -> Bool {
-    let mark = godot.Mark()
-    defer { godot.ReleaseTo(mark) }
-    let size = godot.Obj(sprite.id).Call("get_rect").AsRect2() ?? godot.Rect2{}
+    let size = sprite.GetRect() ?? godot.Rect2{}
     if size.size.x <= 0.0 as F32 { return false }
     let s = (2.0*radius as F64/size.size.x as F64) as F32
-    sprite.AsNode().AsNode2D().SetScale(godot.Vector2{x:s;y:s})
+    sprite.SetScale(godot.Vector2{x:s;y:s})
 }
 
 fun SyncPlots(t: ^Roster,b: ^battle.Battle,slot: I64,card: I64,profile: I64,radius: I64,accent: I64) -> Bool {

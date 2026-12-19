@@ -75,7 +75,7 @@ fun ApiReturn(method: USize, obj: USize, args: USize, kind: I32) -> V {
     valueKinds[slot] = if kind == 0 || kind == 24 || kind == API_REF { -1 } else { kind }
     let dest = DataAt(slot)
     if kind == 0 {
-        // StackPop zeroes each slot, which represents an initialized NIL.
+        // The reserved slot is an initialized NIL, even after a POD value.
         Invoke(method,obj,args,dest)
     } else if kind == 24 || kind == API_REF {
         var result: USize = 0
@@ -115,9 +115,7 @@ fun ApiReturn(method: USize, obj: USize, args: USize, kind: I32) -> V {
         // by bindgen. Containers require a valid destination before assignment.
         var raw: Array[USize,2] = Array.Zero()
         let buffer = raw.AsPtr()
-        let ctor = F_variant_get_ptr_constructor()
-        let init = ctor(kind,0) as ffi.CFunc[(*USize,USize) -> Unit]
-        init(buffer,0)
+        DefaultValue(kind,buffer)
         Invoke(method,obj,args,buffer as USize)
         PackValue(dest,kind,buffer as USize)
         if kind != 23 { CachedDestroy(kind,buffer) }

@@ -114,6 +114,21 @@ fun TestReleaseOrigin(t: ^testing.Test) {
 }
 
 @Test
+fun TestWebHostRegistration(t: ^testing.Test) {
+	let project = Temp(CACHE)
+	defer { RemoveTree(project) }
+	let registry = project + "/.godot/extension_list.cfg"
+	let host = "res://.godot/lin_import/game.gdextension\n"
+	RegisterLinHost(project, WEB_IMPORT_HOST)
+	t.Equal(Read(registry), host)
+	// Simulate the import scan retaining only visible extensions.
+	Write(registry, "res://addons/other.gdextension\r\n")
+	RegisterLinHost(project, WEB_IMPORT_HOST)
+	RegisterLinHost(project, WEB_IMPORT_HOST)
+	t.Equal(Read(registry), "res://addons/other.gdextension\n" + host)
+}
+
+@Test
 fun TestTargetLayout(t: ^testing.Test) {
 	t.Equal(OutputName("windows"), "windows_x86_64")
 	t.Equal(OutputName("android-arm64"), "android_aarch64")
@@ -121,6 +136,17 @@ fun TestTargetLayout(t: ^testing.Test) {
 	t.Equal(OutputName("wechat"), "wechat_wasm32")
 	for target in ["web","web-2d","wechat"] {
 		t.Equal(Parse("updates",["demo","-p",target]).platform,target)
+		t.Equal(GameOptimization(Target(target)), "--opt=size")
+		t.Equal(CompilerVariant(Target(target)), "")
+	}
+	for target in ["windows", "linux", "android", "android-arm64"] {
+		t.Equal(CompilerVariant(Target(target)), "native")
+	}
+	for target in ["macos", "ios"] {
+		t.Equal(CompilerVariant(Target(target)), "apple")
+	}
+	for target in ["windows", "linux", "android", "android-arm64", "macos", "ios"] {
+		t.Equal(GameOptimization(Target(target)), "--opt=default")
 	}
 	t.Equal(DistPath("demo", "wechat"), "bin/dist/demo_wechat_wasm32")
 	t.Equal(DistPath("demo", "windows"), "bin/dist/demo_windows_x86_64")
@@ -276,7 +302,7 @@ fun TestSigning(t: ^testing.Test) {
 
 @Test
 fun TestBundleFiltering(t: ^testing.Test) {
-	t.Assert(IgnoreSource("framework/platforms/native/lin_0_0_1_elf.patch"), "old patch")
+	t.Assert(IgnoreSource("framework/platforms/native/lin_0_0_1_native.patch"), "old patch")
 	t.Assert(!IgnoreSource("plugins/third-party/math/src/vector.lin"), "source")
 	t.Assert(IgnoreSource("plugins/third-party/downloads/unused.zip"), "archive")
 	t.Assert(IgnoreSource("plugins/third-party/toolchains/bin/tool.exe"), "binary")
@@ -362,6 +388,6 @@ fun TestBuildPolicy(t: ^testing.Test) {
 	for line in ["#!/bin/bash","python build.py","cmd.exe /c something","powershell -file run","set windows-shell := [\"powershell.exe\", \"-Command\"]","node tools/pack.mjs","curl x && other"] {
 		t.Assert(!JustLineAllowed(line),line)
 	}
-	for version in ["0.16.0","0.1.0-rc1","12.0.42"] { t.Assert(SdkVersion(version),version) }
+	for version in ["0.16.1","0.1.0-rc1","12.0.42"] { t.Assert(SdkVersion(version),version) }
 	for version in ["../1.2.3","1..3","1.2.3-","1.2","a.b.c","1.2.3-abc-xyz"] { t.Assert(!SdkVersion(version),version) }
 }

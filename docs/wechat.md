@@ -76,6 +76,12 @@ Tower 选用[自动横竖屏](framework.md#自动横竖屏)。导出器在 `game
 
 验收游戏按钮时先收起胶囊。点击后展开的服务提供方提示由微信绘制。游戏会[读取胶囊位置](https://developers.weixin.qq.com/minigame/dev/api/ui/menu/wx.getMenuButtonBoundingClientRect.html)避让，无法单独移动它。无传感器读数的开发者工具会显示正向竖排。更新验收包后重新编译并生成普通预览码，退出手机上一次预览后再扫新码。
 
+### Lin 0.16.1 模拟记录
+
+2026-12-19，微信与两个 Web 入口共用 `--opt=size`。运行 `just test tower -p wechat`，本机 Chrome 模拟通过 Tower 144 项检查、18 个 WASM 场景和 10 项触控检查。独立绑定场景通过 110 项。另已验证资源更新重试、篡改拒绝和离线恢复。启动阶段需要的音频工作线程仅在浏览器验证目录准备，不加入小游戏包。
+
+本轮未在微信开发者工具或手机上预览。真机仍需核对冷启动、音频、胶囊避让和后台恢复。
+
 ### Lin 0.16.0 模拟记录
 
 2026-12-19，`just test tower -p wechat` 在本机 Chrome 模拟入口通过 144 项检查、18 个 WASM 场景和 10 项触控检查，覆盖安全区、旋转、暂停与恢复。`just updates tower -p wechat` 验证资源更新重试、篡改拒绝和离线恢复。`just test-sdk tower --wechat` 在隔离工程完成 4 次启动、2 次触控循环及存档备份恢复。新建竖屏模板另通过 36 项检查。
@@ -107,7 +113,7 @@ Tower 选用[自动横竖屏](framework.md#自动横竖屏)。导出器在 `game
 
 ## 入口、构建和打包
 
-入口 `game.js` 先用 `WXWebAssembly` 加载主包中的 `lin.wasm`，再加载引擎分包 `engine/godot.wasm.br` 和场景资源 `engine/godot.zip`。Godot [LinHost 模块](../framework/platforms/web/lin_host/)通过 [WASM 宿主](../framework/platforms/web/lin_host.js) 驱动 Lin。场景绘制、输入和游戏规则使用 Lin。微信版通过 `wx.onHide` 和 `wx.onShow` 去重处理暂停和恢复。规则切换选择包内预置版本，外部更新仅限资源。
+入口 `game.js` 先用 `WXWebAssembly` 加载主包中的 `lin.wasm`，再加载引擎分包 `engine/godot.wasm.br` 和场景资源 `engine/godot.zip`。Godot [LinHost 模块](../framework/platforms/web/lin_host/)通过 [WASM 宿主](../framework/platforms/web/lin_host.js) 驱动 Lin。Godot 负责场景绘制与控件输入，Lin 计算玩法状态并同步节点属性。微信版通过 `wx.onHide` 和 `wx.onShow` 去重处理暂停和恢复。规则切换选择包内预置版本，外部更新仅限资源。
 
 ```text
 just test tower -p wechat

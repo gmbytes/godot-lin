@@ -21,8 +21,8 @@ fun EnterPage(key: godot.V) -> Bool {
     if owners.Call("has",key).Boolean() { return true }
     let token = NewOwner()
     if token == 0 { return false }
-    let focus = godot.Obj(Host().id).Call("get_viewport").Call("gui_get_focus_owner")
-    if focus.Id() != 0 { _ = Put(Store("ui_focus"),key,godot.Int(focus.Id())) }
+    let focus = Host().GetViewport().GuiGetFocusOwner()
+    if focus.id != 0 { _ = Put(Store("ui_focus"),key,godot.Int(focus.id)) }
     Put(owners,key,godot.Int(token as I64))
 }
 

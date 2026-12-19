@@ -26,12 +26,12 @@ fun RejectMount(path:String) -> Bool {
 }
 
 fun ValidContainer(node:godot.Node) -> Bool {
-    node.AsControl().IsValid() && godot.Obj(node.id).Call("get_mouse_filter").Integer() == 2
+    (node.AsControl().GetMouseFilter() ?? -1) == 2
 }
 
 fun DisplayOnly(node:godot.Node) -> Bool {
-    let target = godot.Obj(node.id)
-    target.Call("get_mouse_behavior_recursive").Integer() == 1 && target.Call("get_focus_behavior_recursive").Integer() == 1
+    let target = node.AsControl()
+    (target.GetMouseBehaviorRecursive() ?? -1) == 1 && (target.GetFocusBehaviorRecursive() ?? -1) == 1
 }
 
 pub fun BindUIRoots() -> Bool {
@@ -42,7 +42,7 @@ pub fun BindUIRoots() -> Bool {
     let scene = parent.GetNode("SceneRoot")
     let root = parent.GetNode("UIRoot")
     if !scene.AsNode2D().IsValid() { return RejectMount("SceneRoot (Node2D)") }
-    if !root.IsValid() || !godot.Obj(root.id).Call("is_class",godot.Str("CanvasLayer")).Boolean() ||
+    if root.AsCanvasLayer().id == 0 ||
         (root.GetChildCount() ?? 0) != 6 { return RejectMount("UIRoot (CanvasLayer, 6 children)") }
     var ids = UIMounts{scene:scene.id;root:root.id}
     let layers:Array[String,6] = ["UIMain","UIPanel","UIPopup","UIModal","UIFeedback","UIExclusive"]
@@ -129,15 +129,14 @@ pub fun StackPortraitRows() -> Bool {
 // Screen() and pointer events share design coordinates. A slot's Control is local
 // to SafeArea, overlays are full-screen siblings independent of the HUD.
 fun CommitUIRoots(a:LayoutSnapshot) -> Bool {
-    let mark = godot.Mark()
-    defer { godot.ReleaseTo(mark) }
     let safe = godot.Node{id:Current().mounts.safe}
-    if !UIRoot().IsValid() || !SceneRoot().IsValid() || !safe.IsValid() { return false }
+    let scene = SceneRoot().AsNode2D()
+    let ui = UIRoot().AsCanvasLayer()
+    if ui.id == 0 || scene.id == 0 || !safe.IsValid() { return false }
     for i in 0..6 { if !UILayer(i).IsValid() { return false } }
     for i in 0..11 { if !UISlot(i).IsValid() { return false } }
-    let scale = godot.XY(a.rootX,a.rootY)
-    _ = godot.Obj(SceneRoot().id).Call("set_scale",scale)
-    _ = godot.Obj(UIRoot().id).Call("set_scale",scale)
+    let scale = godot.Vector2.New(a.rootX as F32,a.rootY as F32)
+    if !scene.SetScale(scale) || !ui.SetScale(scale) { return false }
     let full = BoxAt(0.0,0.0,a.width,a.height)
     for i in 0..6 { if !PlaceControl(UILayer(i),full) { return false } }
     if !PlaceControl(UISlot(FULL),full) || !PlaceControl(UISlot(PROJECTED),full) ||

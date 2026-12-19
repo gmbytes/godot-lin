@@ -31,6 +31,16 @@ fun ContainerSize(slot: I32, kind: I32) -> I64 {
     result
 }
 
+// The engine writes an arbitrary Variant into a fresh NIL slot. Invalidate
+// both cached fields even for the first use, or after a POD was popped.
+fun ReserveContainerResult() -> I32 {
+    valueTop += 1
+    valueStack[valueTop] = RawVariant{}
+    valueKinds[valueTop] = -1
+    valueObjIds[valueTop] = 0
+    valueTop
+}
+
 fun ArrayElement(slot: I32, index: I64) -> V {
     let ptr = ApiArgumentPtr(V{slot:slot},28)
     if ptr == 0 || valueTop >= 8192 { return V{} }
@@ -39,8 +49,7 @@ fun ArrayElement(slot: I32, index: I64) -> V {
     let call = method as ffi.CFunc[(USize,*USize,USize,I32) -> Unit]
     var pos = index
     var arg = (&pos) as USize
-    valueTop += 1
-    let result = valueTop
+    let result = ReserveContainerResult()
     call(ptr,&arg,DataAt(result),1)
     V{slot:result}
 }
@@ -51,8 +60,7 @@ fun DictionaryElement(slot: I32, key: String) -> V {
     let method = ContainerBind(3,27,ffi.CStr("get"),HASH_DICTIONARY_GET)
     if method == 0 { return V{} }
     let call = method as ffi.CFunc[(USize,*USize,USize,I32) -> Unit]
-    valueTop += 1
-    let result = valueTop
+    let result = ReserveContainerResult()
     let text = Str(key)
     if text.slot == 0 { StackPop(result-1); return V{} }
     var nil = RawVariant{}

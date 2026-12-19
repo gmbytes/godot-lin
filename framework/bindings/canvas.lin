@@ -80,7 +80,7 @@ fun Tint(c: I64) -> Color {
 
 pub fun PaintColor(code: I64) -> V {
     var value = Tint(code)
-    V{ slot: StackPut(20,(&value) as USize,16) }
+    V{ slot: StackPack(20,(&value) as USize,16) }
 }
 
 fun Pt(x: I64, y: I64) -> Vector2 { Vector2.New(x as F32,y as F32) }

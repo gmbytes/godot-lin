@@ -20,9 +20,9 @@ pub fun RefreshScreen(portrait: Bool,force: Bool) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let ctx = Current()
-    let host = godot.Obj(Host().id)
-    let rect = host.Call("get_viewport_rect").AsRect2() ?? godot.Rect2{}
-    let window = host.Call("get_window").Call("get_size").AsVector2i() ?? godot.Vector2i{}
+    let host = Host()
+    let rect = host.AsCanvasItem().GetViewportRect() ?? godot.Rect2{}
+    let window = host.GetWindow().GetSize() ?? godot.Vector2i{}
     var w = window.x as F64
     var h = window.y as F64
     var cw = rect.size.x as F64
@@ -52,7 +52,10 @@ pub fun RefreshScreen(portrait: Bool,force: Bool) -> Bool {
             let x = if m.turn == 0 { godot.Vector2.New(1.0,0.0) } else { godot.Vector2.New(0.0,(m.turn as F64*CanvasZoom(m)) as F32) }
             let y = godot.Vector2.New(-x.y,x.x)
             let origin = godot.Vector2.New(if m.turn == 1 { cw as F32 } else { 0.0 },if m.turn == -1 { ch as F32 } else { 0.0 })
-            _ = host.Call("get_viewport").Call("set_global_canvas_transform",godot.BoxTransform2D(godot.Transform2D.New(x,y,origin)))
+            if !host.GetViewport().SetGlobalCanvasTransform(godot.Transform2D.New(x,y,origin)) {
+                next.ready = false
+                _ = WriteLog(3,"UI","Viewport rejected the canvas transform")
+            }
         }
         if !CommitUIRoots(next) {
             next.ready = false

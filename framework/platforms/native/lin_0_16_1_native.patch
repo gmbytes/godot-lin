@@ -84,7 +84,103 @@ diff --git a/compiler/backend/native_arm64.lin b/compiler/backend/native_arm64.l
 diff --git a/compiler/backend/native_x64.lin b/compiler/backend/native_x64.lin
 --- a/compiler/backend/native_x64.lin
 +++ b/compiler/backend/native_x64.lin
-@@ -4320,7 +4320,7 @@ def NatLinker {
+@@ -614,10 +614,11 @@
+ 		self.code.Emit8(0xC0 | ((aXmm & 7) << 3) | (bXmm & 7))
+ 	}
+ 
+-	fun XorpsXmm0(var self) {
++	fun XorpsXmm(var self, reg: I64) {
++		self.EmitRex(false, reg, 0, reg, false)
+ 		self.code.Emit8(0x0F)
+ 		self.code.Emit8(0x57)
+-		self.code.Emit8(0xC0)
++		self.code.Emit8(0xC0 | ((reg & 7) << 3) | (reg & 7))
+ 	}
+ 
+ 	fun MovupsLoad(var self, dstXmm: I64, base: I64, disp: I64) {
+@@ -703,7 +704,11 @@
+ 	}
+ 
+ 	/// Copies `sizeBytes` from `[srcReg]` to `[dstReg]` using a non-aliasing scratch register.
+-	fun EmitCopyMemRegs(var self, dstReg: I64, srcRegIn: I64, sizeBytes: I64) {
++	fun EmitCopyMemRegs(var self, dstReg: I64, srcRegIn: I64, sizeBytes: I64) {
++		self.EmitCopyMemRegsUsing(dstReg, srcRegIn, sizeBytes, 0)
++	}
++
++	fun EmitCopyMemRegsUsing(var self, dstReg: I64, srcRegIn: I64, sizeBytes: I64, scratchXmm: I64) {
+ 		if sizeBytes <= 0 || dstReg == srcRegIn { return }
+ 		if sizeBytes > 256 {
+ 			self.PushR(REG_RDI)
+@@ -725,8 +730,8 @@
+ 		var off = 0
+ 		if sizeBytes >= 64 {
+ 			for off + 16 <= sizeBytes {
+-				self.MovupsLoad(0, srcRegIn, off)
+-				self.MovupsStore(dstReg, off, 0)
++				self.MovupsLoad(scratchXmm, srcRegIn, off)
++				self.MovupsStore(dstReg, off, scratchXmm)
+ 				off += 16
+ 			}
+ 			if off >= sizeBytes { return }
+@@ -765,7 +770,11 @@
+ 		}
+ 	}
+ 
+-	fun EmitZeroMemReg(var self, dstReg: I64, sizeBytes: I64) {
++	fun EmitZeroMemReg(var self, dstReg: I64, sizeBytes: I64) {
++		self.EmitZeroMemRegUsing(dstReg, sizeBytes, 0)
++	}
++
++	fun EmitZeroMemRegUsing(var self, dstReg: I64, sizeBytes: I64, scratchXmm: I64) {
+ 		if sizeBytes <= 0 { return }
+ 		if sizeBytes > 256 {
+ 			self.PushR(REG_RDI)
+@@ -784,9 +793,9 @@
+ 		}
+ 		var off = 0
+ 		if sizeBytes >= 32 {
+-			self.XorpsXmm0()
++			self.XorpsXmm(scratchXmm)
+ 			for off + 16 <= sizeBytes {
+-				self.MovupsStore(dstReg, off, 0)
++				self.MovupsStore(dstReg, off, scratchXmm)
+ 				off += 16
+ 			}
+ 			if off >= sizeBytes { return }
+@@ -2822,10 +2831,12 @@
+ 			si += 1
+ 		}
+ 
+-		var zi = 0
++		// Incoming floats still occupy XMM0..7 on SysV and XMM0..3 on Win64.
++		let scratchXmm = if self.IsSysV() { 8 } else { 4 }
++		var zi = 0
+ 		for zi < plan.gcZeroOffs.Len() {
+ 			self.assem.LeaRM(REG_R11, REG_RBP, plan.gcZeroOffs[zi])
+-			self.assem.EmitZeroMemReg(REG_R11, plan.gcZeroSizes[zi])
++			self.assem.EmitZeroMemRegUsing(REG_R11, plan.gcZeroSizes[zi], scratchXmm)
+ 			zi += 1
+ 		}
+ 
+@@ -2867,7 +2878,7 @@
+ 					self.assem.StoreMem(REG_RBP, slotOff, inGpr, 8)
+ 				} else if NatIsSretType(prm.kind, prm.size) {
+ 					self.assem.LeaRM(REG_R11, REG_RBP, slotOff)
+-					self.assem.EmitCopyMemRegs(REG_R11, inGpr, prm.size)
++					self.assem.EmitCopyMemRegsUsing(REG_R11, inGpr, prm.size, scratchXmm)
+ 				} else if prm.size > 0 {
+ 					self.assem.StoreMem(REG_RBP, slotOff, inGpr, if prm.size <= 8 { prm.size } else { 8 })
+ 				}
+@@ -2899,7 +2910,7 @@
+ 					self.assem.StoreMem(REG_RBP, slotOff, inGpr, 8)
+ 				} else if NatIsSretType(prm.kind, prm.size) {
+ 					self.assem.LeaRM(REG_R11, REG_RBP, slotOff)
+-					self.assem.EmitCopyMemRegs(REG_R11, inGpr, prm.size)
++					self.assem.EmitCopyMemRegsUsing(REG_R11, inGpr, prm.size, scratchXmm)
+ 				} else if prm.size > 0 {
+ 					self.assem.StoreMem(REG_RBP, slotOff, inGpr, if prm.size <= 8 { prm.size } else { 8 })
+ 				}
+@@ -4456,7 +4467,7 @@ def NatLinker {
  		}
  
  		if self.IsLinux() && !self.useLinuxSyscall {
@@ -93,7 +189,7 @@ diff --git a/compiler/backend/native_x64.lin b/compiler/backend/native_x64.lin
  			_ = self.RequireExtern("exit", "c")
  			_ = self.RequireExtern("calloc", "c")
  			_ = self.RequireExtern("getrlimit", "c")
-@@ -4692,7 +4692,7 @@ def NatLinker {
+@@ -4828,7 +4839,7 @@ def NatLinker {
  			self.assem.XorR32(REG_R8, REG_R8)  // fini = NULL
  			self.assem.XorR32(REG_RCX, REG_RCX)// init = NULL
  			self.assem.LeaRip(REG_RDI, "__lin_crt_main", 0)
@@ -102,7 +198,7 @@ diff --git a/compiler/backend/native_x64.lin b/compiler/backend/native_x64.lin
  			self.assem.Int3()
  
  			// __lin_crt_main(edi = argc, rsi = argv, rdx = envp) -> I32 (sentinel RBP=0 terminates GC stack walk)
-@@ -4813,6 +4813,11 @@ def NatLinker {
+@@ -4949,6 +4960,11 @@ def NatLinker {
  					self.assem.LeaRip(REG_RDI, "__lin_hot_baseline_desc", 0)
  					self.assem.CallRel32("lin_hot_register_baseline_desc")
  				}

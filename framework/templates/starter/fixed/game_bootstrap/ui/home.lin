@@ -39,7 +39,7 @@ pub fun Arrange(hud: godot.Node,a: services.LayoutSnapshot) {
 }
 
 pub fun Theme(hud: godot.Node,target: godot.Node,accent: godot.V) {
-    _ = godot.Obj(target.GetNode("Hit").id).Call("set_self_modulate",accent)
+    if let .Some(tint) = accent.AsColor() { _ = target.GetNode("Hit").AsControl().SetSelfModulate(tint) }
     for path in ["%Score","%Title","%Settings"] {
         _ = godot.Obj(hud.GetNode(path).id).Call("add_theme_color_override",godot.Key("font_color"),accent)
     }

@@ -3,24 +3,28 @@
 @file:Unsafe
 import godot
 
+fun PanelNode(key: godot.V) -> godot.CanvasItem {
+    godot.CanvasItem{id:Store("panels").Call("get",key).Integer()}
+}
+
 fun View(key: godot.V) -> godot.V {
-    let id = Store("panels").Call("get",key)
-    if id.Type() == 2 { return godot.Obj(id.Integer()) }
-    godot.V{}
+    let panel = PanelNode(key)
+    if panel.id == 0 { return godot.V{} }
+    godot.Obj(panel.id)
 }
 
 pub fun RegisterUI(name: String,node: godot.Node) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let key = godot.Str(name)
-    let target = godot.Obj(node.id)
-    if !SafeName(key) || !node.IsValid() || !target.Call("is_class",godot.Str("CanvasItem")).Boolean() { return false }
+    let target = node.AsCanvasItem()
+    if !SafeName(key) || !target.IsValid() { return false }
     let panels = Store("panels")
-    if View(key).Valid() { return false }
+    if PanelNode(key).IsValid() { return false }
     if panels.Call("has",key).Boolean() { ForgetPanel(key) }
     if Store("ui_owners").Call("has",key).Boolean() { return false }
     if panels.Size() >= 64 || !Put(panels,key,godot.Int(node.id)) { return false }
-    _ = target.Call("set_visible",godot.Flag(false))
+    _ = target.SetVisible(false)
     true
 }
 
@@ -33,8 +37,7 @@ fun ForgetPanel(key: godot.V) {
     _ = Store("panels").Call("erase",key)
     _ = Store("shared_pages").Call("erase",key)
     if top && stack.Size() > 0 {
-        let previous = View(stack.Call("back"))
-        if previous.Valid() { _ = previous.Call("set_visible",godot.Flag(true)) }
+        _ = PanelNode(stack.Call("back")).SetVisible(true)
     }
     if top && HasUIMount() {
         let next = if stack.Size() > 0 { View(stack.Call("back")) } else { godot.V{} }
@@ -48,7 +51,7 @@ pub fun TopUI() -> godot.V {
     var changed = false
     for stack.Size() > 0 {
         let top = stack.Call("back")
-        if View(top).Valid() {
+        if PanelNode(top).IsValid() {
             if changed { LayoutPages() }
             return top
         }
@@ -62,24 +65,26 @@ pub fun TopUI() -> godot.V {
 fun ChangeUI(key: godot.V,open: Bool) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
-    let next = View(key)
-    if !next.Valid() { return false }
+    let next = PanelNode(key)
+    if !next.IsValid() { return false }
     let stack = Sequence("panels_open")
     let top = TopUI()
     if open && Same(top,key) { return true }
     if !open && !stack.Call("has",key).Boolean() { return false }
     if open && !EnterPage(key) { return false }
-    if open && top.Valid() { _ = View(top).Call("set_visible",godot.Flag(false)) }
+    if open && top.Valid() { _ = PanelNode(top).SetVisible(false) }
     _ = stack.Call("erase",key)
     if open { _ = stack.Call("push_back",key) }
-    _ = next.Call("set_visible",godot.Flag(open))
+    _ = next.SetVisible(open)
     if !open && Same(top,key) {
         let old = TopUI()
-        if old.Valid() { _ = View(old).Call("set_visible",godot.Flag(true)) }
+        if old.Valid() { _ = PanelNode(old).SetVisible(true) }
     }
     LayoutPages()
     if !open { LeavePage(key,Same(top,key)) }
-    if open && Current().navigation.modal && Screen().ready && !ExclusiveActive() { _ = Part(next,"Card/Primary").Call("grab_focus") }
+    if open && Current().navigation.modal && Screen().ready && !ExclusiveActive() {
+        _ = next.AsNode().GetButton("Card/Primary").GrabFocus()
+    }
     Publish(godot.Str(if open { "ui_open" } else { "ui_close" }),key)
     true
 }

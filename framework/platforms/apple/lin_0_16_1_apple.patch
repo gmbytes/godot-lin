@@ -58,7 +58,7 @@ diff --git a/compiler/backend/native_arm64.lin b/compiler/backend/native_arm64.l
 diff --git a/compiler/main.lin b/compiler/main.lin
 --- a/compiler/main.lin
 +++ b/compiler/main.lin
-@@ -2785,7 +2785,7 @@ pub fun Main() -> I64 {
+@@ -2809,7 +2809,7 @@ pub fun Main() -> I64 {
  		for bt in buildTargets {
  			if bt.arch != .RiscV32 && bt.arch != .Thumbv7em && !(bt.arch == .RiscV64 && bt.os == .Freestanding) { allBareMetal = false }
  		}

@@ -10,7 +10,7 @@ assert(/^tmp_\d+$/.test(path.basename(dir)))
 inside('bin/godot-api',dir)
 // The host provides hooks at compile time. Registration and connection logic
 // must survive staging byte-for-byte, including on Windows with CRLF checkouts.
-for (const source of ['native.lin','signals.lin','lifecycle.lin']) {
+for (const source of ['native.lin','nodes.lin','instances.lin','signals.lin','lifecycle.lin']) {
     const origin=source==='lifecycle.lin'?'framework/bindings':'plugins/godot-lin-binding/src'
     const content=fs.readFileSync(path.join(origin,source))
     for (const target of [dir,path.join(dir,'wasm')])
@@ -48,11 +48,16 @@ assert.deepEqual(fallback,['GDExtensionManager.load_extension_from_function',
     'OpenXRAPIExtension.set_custom_play_space','OpenXRAPIExtension.transform_from_pose'])
 assert.equal(routes.size,15214,'Review Godot 4.8 API coverage when the dump changes')
 for(const key of ['Node.get_name','Node.set_name','Node.get_process_priority','Node.set_process_priority',
-    'Node3D.translate','Object.set_meta','Image.create','Tween.interpolate_value']) assert.equal(routes.get(key),'ptrcall',key)
+    'Node3D.translate','Node2D.set_position','Sprite2D.set_frame','Range.set_value','CanvasItem.set_visible','Line2D.set_points',
+    'Node.move_child','BoxContainer.set_vertical','CanvasLayer.set_scale','Control.get_mouse_behavior_recursive',
+    'Node.get_window','Window.get_size','CanvasItem.get_viewport_rect','Node.get_viewport','Viewport.gui_get_focus_owner',
+    'Object.get','Object.set','Object.has_signal','Object.set_deferred','Object.set_meta',
+    'Image.create','Tween.interpolate_value']) assert.equal(routes.get(key),'ptrcall',key)
 for(const key of ['Object.call','Object.emit_signal','Node.rpc']) assert(!routes.has(key),key)
 console.log('PASS native / WASM signatures,',routes.size-fallback.length,'ptrcall / typed,',fallback.length,'Variant')
 const probes=['services/services.lin','services/updates.lin','godot/src/variant.lin','godot/src/classes.lin',
-    'godot/src/class_tags.lin','godot/src/ptrcall_native.lin','godot/src/variant_native.lin']
+    'godot/src/class_tags.lin','godot/src/ptrcall_native.lin','godot/src/variant_native.lin',
+    'godot/src/instances.lin','godot/src/scene.lin']
 for (const name of probes) {
     const file=inside(dir,path.join(dir,name))
     const original=fs.readFileSync(file)

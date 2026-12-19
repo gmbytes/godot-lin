@@ -4,7 +4,6 @@ import std.json
 import std.os
 import std.hash
 import process
-import std.ffi
 
 const DEPENDENCIES = "plugins/third-party/dependencies.json"
 const DEPS = "bin/deps"
@@ -159,12 +158,23 @@ fun Snapshot(repo: String, spec: ^json.JsonValue, dest: String, files: List[Stri
 	RequireIo(fs.Remove(path))
 }
 
-fun PatchedCompiler(variant: String) -> String {
-	Require(variant == "apple" || variant == "elf", variant)
-	let group = if variant == "elf" { "native" } else { "apple" }
-	let patch = "framework/platforms/" + group + "/lin_" + Version().Replace(".", "_") + "_" + variant + ".patch"
+fun CompilerPatch(variant: String) -> String {
+	Require(variant == "apple" || variant == "native", variant)
+	"framework/platforms/" + variant + "/lin_" + Version().Replace(".", "_") + "_" + variant + ".patch"
+}
+
+// Rebuilding the same Lin release with a different platform patch also changes
+// the native code used as a baseline for hot updates.
+fun CompilerFingerprint(variant: String) -> String {
 	let spec = Spec("lin")
-	let fingerprint = hash.Sha256Hex(Read(patch) + Field(spec, "commit"))
+	if variant == "" { return Field(spec, "compiler_sha256") }
+	hash.Sha256Hex(Read(CompilerPatch(variant)) + Field(spec, "commit") + Field(spec, "compiler_sha256"))
+}
+
+fun PatchedCompiler(variant: String) -> String {
+	let patch = CompilerPatch(variant)
+	let spec = Spec("lin")
+	let fingerprint = CompilerFingerprint(variant)
 	let stamp = CACHE + "/" + variant + "_compiler.sha256"
 	let exe = Parent(Compiler()) + "/lin_" + variant + ".exe"
 	if fs.Exists(exe) && ReadOptional(stamp) == fingerprint { return exe }
@@ -181,9 +191,6 @@ fun PatchedCompiler(variant: String) -> String {
 	RemoveTree(tmp)
 	exe
 }
-
-@Extern("SetFileAttributesW", lib: "kernel32")
-unsafe fun SetAttributes(name: *U16, attr: U32) -> I32
 
 // 原始文件域名有时不可用。回退时只获取指定的 Git 对象，两条路径都核对同一 SHA-256。
 fun OriginalFont(source: String) {
@@ -205,15 +212,7 @@ fun OriginalFont(source: String) {
 		Run("git",["init","-q",tmp+"/repo"],"","")
 		Run("git",["-C",tmp+"/repo","fetch","--no-tags","--no-write-fetch-head","--depth=1",repo,blob],"","")
 		Run("git",["-C",tmp+"/repo","cat-file","blob",blob],"",file)
-		// Git 将新对象设为只读，仅解除本次下载创建的临时对象的只读属性。
-		for object in Files(tmp+"/repo/.git/objects",[]) {
-			unsafe {
-				let ptr = process.Wide(Disk(object))
-				defer { ffi.Free(ptr as *ffi.CVoid) }
-				let attr = Attributes(ptr)
-				Require(attr != 0xFFFFFFFF as U32 && attr & 1024 == 0 && SetAttributes(ptr,attr & 0xfffffffe as U32) != 0,"Cannot clean font download")
-			}
-		}
+		PrepareTempGitCleanup(tmp+"/repo")
 	}
 	Checksum(file,expected)
 	Rename(file,source,false)

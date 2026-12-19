@@ -214,7 +214,7 @@ fun Patch(g: Game, selected: I64, resourcesOnly: Bool) {
 		_ = BundleRules(work, versions)
 	}
 	Require(FixedDigest(g, work) == Read(g.root + "/fixed.sha256"), "Fixed code or scene changed. Rebuild the fixed package.")
-	let records = if resourcesOnly { ReusePatches(g, packages) } else { CompilePatches(g, work, BuildCompiler(g), versions, packages) }
+	let records = if resourcesOnly { ReusePatches(g, packages) } else { CompilePatches(g, work, TargetCompiler(g.target), versions, packages) }
 	Sign(g, packages, records, version)
 	let key = Digest(packages + "/manifest.json")
 	let updates = g.root + "/feed/updates"

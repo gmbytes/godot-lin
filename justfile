@@ -173,7 +173,7 @@ probe *$LIN_ARGS: _tools
 bench *$LIN_ARGS: _tools
     {{tool}} bench
 
-# 对比 46 项 Godot API 调用，--dotnet 加测官方 C#，--quick 快速校验，--verify 复核最近的正式报告
+# 对比 46 项 Godot API，--dotnet 加测 C#，--quick 快速校验，--verify 复核报告，--profile 拆分调用，--tower 测八波战斗
 bench-api *$LIN_ARGS: _tools
     {{tool}} bench-api
 

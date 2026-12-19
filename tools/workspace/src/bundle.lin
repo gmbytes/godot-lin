@@ -110,13 +110,15 @@ fun BundleSources(sdk: Bool) -> List[String] {
 fun StageSources(dir: String, sdk: Bool) {
 	for file in BundleSources(sdk) {
 		let name = if sdk && file == "justfile" { "sdk.just" } else { file }
-		if sdk && file.EndsWith(".md") {
+		if file.EndsWith(".md") {
 			let text = Read(file)
-			Require(PublicFile(name,file,text),"Invalid SDK document " + name)
-			// 独立工程没有 examples，示例链接指向主仓库。
-			var doc = text
-			for prefix in ["../","../../","../../../"] {
-				doc = doc.Replace("]("+prefix+"examples/","](https://github.com/gmbytes/godot-lin/blob/main/examples/")
+			Require(PublicFile(name,file,text),"Invalid document " + name)
+			// 两种压缩包都排除 API 基准，独立 SDK 还排除 examples。
+			let local = "](" + "../".Repeat(file.Split("/").Len()-1)
+			let remote = "](https://github.com/gmbytes/godot-lin/blob/main/"
+			var doc = text.Replace(local+"tests/bench_api/",remote+"tests/bench_api/")
+			if sdk {
+				doc = doc.Replace(local+"examples/",remote+"examples/")
 			}
 			Write(dir+"/"+name,doc)
 		} else {

@@ -109,7 +109,7 @@ export async function browser(id,src,base,dir,benchmark) {
     write(base+'/web_test.log',log+'\n')
     assert(log.includes('LIN_GAME_READY game='+id+' target=wasm32-none mode=preset') &&
         log.includes('_RESULT PASS') && log.includes('code=false') &&
-        !/ERROR:|CHECK_FAILED|TypeError:|ReferenceError:|WEB_FAILURE/.test(log), log)
+        !/ERROR:|CHECK_FAILED|TypeError:|ReferenceError:|WEB_FAILURE|Failed to create PositionWorklet/.test(log), log)
     console.log(messages.find(m=>m.includes('_RESULT PASS')))
 }
 

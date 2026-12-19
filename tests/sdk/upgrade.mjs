@@ -50,6 +50,15 @@ try {
         const file='/bin/deps/downloads/'+path.basename(tool.windows_url)
         if(fs.existsSync(root+file)) fs.copyFileSync(root+file,dir+file)
     }
+    // Seed the same pinned Git objects used by the Windows game compiler. The
+    // fixture builds its own compiler without inheriting a modified worktree.
+    const source='bin/deps/sources/lin_'+spec.lin.version.replaceAll('.','_')
+    if (fs.existsSync(root+'/'+source+'/.git')) {
+        const copy=spawnSync('git',['clone','--quiet','--no-hardlinks','--no-checkout','--',root+'/'+source,dir+'/'+source],
+            {encoding:'utf8',windowsHide:true})
+        if(copy.error) throw copy.error
+        assert.equal(copy.status,0,copy.stderr)
+    }
     const src=dir+'/games/'+id
     const old=hashGame(src)
     const vendor=dir+'/vendor'
@@ -128,6 +137,8 @@ try {
     write(changed,original)
     run(['upgrade-framework','0.0.2','--apply'])
     assert.equal(active(),'0.0.2')
+    assert(!fs.readdirSync(dir+'/bin/sdk').some(name=>name.startsWith('tmp_') && fs.existsSync(dir+'/bin/sdk/'+name+'/candidate/bin/deps/sources')),
+        'the verified candidate must not leave read-only Git objects in the SDK staging directory')
     assert(fs.existsSync(dir+'/framework/fixed/game_services/diagnostics/upgrade_probe.lin'))
     if(hasSettings || hasMount) {
         run(['test'])

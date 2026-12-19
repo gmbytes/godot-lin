@@ -1,4 +1,4 @@
-//! Developer-only CPU benchmark. No example, project template or export calls this command.
+//! Developer-only CPU benchmarks. Neither the game nor an export invokes them.
 import std.fs
 import std.time
 import std.json
@@ -31,13 +31,18 @@ fun BenchInstall(id: String) -> String {
 
 fun BenchApi(args: String) {
 	Require(fs.Exists(BENCH + "/runner.gd.in"), "Run just bench-api in the framework source checkout")
+	if args == "--tower" {
+		BenchTower()
+		return
+	}
 	if args == "--verify" {
 		Require(fs.Exists(BENCH_REPORTS + "/index.html"),"Run just bench-api or just bench-api --dotnet first")
 		Run("node",[BENCH + "/verify.mjs",BENCH_REPORTS,"--latest"],"","")
 		return
 	}
+	let profile = args == "--profile"
 	let flags = args.Split(" ")
-	for flag in flags { Require(Has(["","--dotnet","--quick","--prepare"],flag),"just bench-api [--dotnet] [--quick | --prepare] or just bench-api --verify") }
+	for flag in flags { Require(profile || Has(["","--dotnet","--quick","--prepare"],flag),"just bench-api [--dotnet] [--quick | --prepare] or just bench-api --verify | --profile | --tower") }
 	Require(!Has(flags,"--quick") || !Has(flags,"--prepare"),"Choose either --quick or --prepare")
 	let managed = Has(flags, "--dotnet")
 	InstallEngine()
@@ -58,7 +63,7 @@ fun BenchApi(args: String) {
 	if managed { Run(engine,["--version"],"","") }
 	if Has(flags,"--prepare") { return }
 	let quick = Has(flags,"--quick")
-	let destination = BENCH_REPORTS + "/object_glue/" + time.NowNanos().ToString()
+	let destination = BENCH_REPORTS + (if profile { "/profile/" } else { "/object_glue/" }) + time.NowNanos().ToString()
 	Require(!fs.Exists(destination),destination)
 	Dir(destination)
 	Println("Benchmark directory " + destination)
@@ -69,18 +74,23 @@ fun BenchApi(args: String) {
 	let version = destination + "/engine.txt"
 	Run(engine,["--version"],"",version)
 	Require(Read(version).Contains(Field(Spec("godot"),"commit").Slice(0,9)),"Benchmark engine revision mismatch")
-	StageBinding(source,false,["Node"],false)
+	StageBinding(source,false,["Node","Object"],false)
 	Copy(BENCH + "/lin.toml",source + "/lin.toml")
 	Copy(BENCH + "/host.lin",source + "/src/host.lin")
-	Copy(BENCH + "/batch.lin",source + "/godot/src/bench_batch.lin")
+	Copy(BENCH + (if profile { "/profile.lin" } else { "/batch.lin" }),source + "/godot/src/bench_batch.lin")
 	Dir(project)
-	Run(Absolute(Compiler()),["build","--no-cache","--shared","--target",WINDOWS,"-o",Absolute(project + "/api.dll")],source,destination + "/lin.log")
+	Run(Absolute(TargetCompiler(WINDOWS)),["build","--no-cache","--shared","--target",WINDOWS,GameOptimization(WINDOWS),"-o",Absolute(project + "/api.dll")],source,destination + "/lin.log")
 	Write(project + "/.godot/extension_list.cfg","res://api.gdextension\n")
 	Write(project + "/api.gdextension",Read(PLATFORMS + "/native/game.gdextension").Replace("res://addons/godot_lin/bin/game.dll","res://api.dll"))
+	Copy(BENCH + "/project.godot.in",project + "/project.godot")
+	if profile {
+		BenchProfile(engine,project,destination)
+		RemoveTree(work)
+		return
+	}
 	Copy(BENCH + "/runner.gd.in",project + "/runner.gd")
 	Copy(BENCH + "/cases.json",project + "/cases.json")
 	let comparison = work + "/managed"
-	Copy(BENCH + "/project.godot.in",project + "/project.godot")
 	if managed {
 		Tree(project,comparison,[])
 		let config = Read(project + "/project.godot").Replace("PackedStringArray(\"4.8\")","PackedStringArray(\"4.8\", \"C#\")")
@@ -135,6 +145,47 @@ fun BenchApi(args: String) {
 	}
 	RemoveTree(work)
 	Println("PASS " + destination + "/report.html")
+}
+
+// This ladder uses private controls on a non-reentrant native getter. Never
+// merge it with the cross-language cases or publish it as the latest report.
+fun BenchProfile(engine: String, project: String, destination: String) {
+	Copy(BENCH + "/profile.gd.in",project + "/profile.gd")
+	let controls = ["loop","variant_id","resolve","resolve_cast","fixed_ptr_control","node_api",
+		"node_handle","node_receiver","resolve_ptrcall","v2_optional","v2_value","empty_bytes","child_array"]
+	let writes = ["node.SetPosition","body.SetFrame","hp.SetValue","button.SetVisible"]
+	var score: I64 = 0
+	for _ in 0..200000 { score = (score * 33 + 7) & 2147483647 }
+	let captures: List[String] = []
+	for i in 0..3 {
+		let log = destination + "/standard_" + i.ToString() + ".log"
+		Run(Absolute(engine),["--headless","--path",".","--script","res://profile.gd","--",i.ToString()],project,log)
+		let output = Read(log)
+		Require(output.Contains("PROFILE_OK") && !output.Contains("ERROR:") && !output.Contains("WARNING:"),output)
+		Println(output.Trim())
+		let capture = project + "/profile.json"
+		let result = Json(capture)
+		let rows = Items(result.Get("rows"))
+		Require(Number(result,"process") == i && Number(result,"n") == 200000 &&
+			Field(result,"instances") == "passed" && rows.Len() == (controls.Len()+writes.Len())*9,"Invalid profile " + log)
+		let seen: Set[String] = Set.New()
+		for row in rows {
+			let step = Field(row,"step")
+			let turn = Number(row,"round")
+			let key = step + "/" + turn.ToString()
+			let write = Has(writes,step)
+			Require((write || Has(controls,step)) && turn >= -3 && turn < 6 && !seen.Has(key) &&
+				Number(row,"us") > 0 && Number(row,"score") == (if write { 200000 } else { score }),key)
+			seen.Add(key)
+		}
+		captures.Push(Read(capture))
+	}
+	let file = destination + "/data.json"
+	Write(file,"{\"lin\":" + Quote(Version()) + ",\"engine\":" + Quote(Field(Spec("godot"),"commit")) +
+		",\"dll\":" + Quote(Digest(project + "/api.dll")) + ",\"probe\":" + Quote(Digest(BENCH + "/profile.lin")) +
+		",\"driver\":" + Quote(Digest(project + "/profile.gd")) + ",\"runs\":[" + String.Join(captures,",") + "]}")
+	Require(Items(Json(file).Get("runs")).Len() == 3,"Incomplete profile")
+	Println("PASS " + file)
 }
 
 fun BenchSamples(run: ^json.JsonValue, flavor: String, part: I64, quick: Bool) -> String {

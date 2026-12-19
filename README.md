@@ -29,11 +29,11 @@ just setup
 just run tower
 ```
 
-`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.16.0** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
+`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.16.1** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
 
 **构建约定**　项目脚本统一使用 Just，复杂逻辑使用编译后的 Lin。项目不引入 Python 或 Shell 构建脚本。第三方库和 Godot 源码构建可使用上游自己的工具链。详见[工程约定](AGENTS.md)和[工具目录](tools/readme.md)。
 
-**升级 Lin**　源码、插件和模板只支持[依赖清单](plugins/third-party/dependencies.json)锁定的版本。升级时直接迁移源码，移除旧版适配。执行 `just setup` 和 `just lin version`，再为各目标重新构建固定包和更新包。不要把旧版 `game.lbc` 投放到新版运行时。Windows 与 WASM 使用官方编译器，Linux、Android 和 Apple 的宿主适配及检查方法见[工具链说明](docs/validation.md#lin-工具链)。
+**升级 Lin**　源码、插件和模板只支持[依赖清单](plugins/third-party/dependencies.json)锁定的版本。升级时直接迁移源码，移除旧版适配。执行 `just setup` 和 `just lin version`，再为各目标重新构建固定包和更新包。不要把旧版 `game.lbc` 投放到新版运行时。Windows、Linux 和 Android 首次构建游戏时，工具会用 Git 获取锁定的 Lin 源码，在 `bin/` 内构建修正过的原生编译器。WASM、编辑器语言服务及 `just lin` 仍使用官方 SDK。平台差异与验证方法见[工具链说明](docs/validation.md#lin-工具链)。
 
 从旧版本更新 Git 工作区时用 `git pull --recurse-submodules` 同步锁定的子模块。源码 ZIP 由 `just bundle` 生成，已包含绑定源码。原有游戏的服务调用迁移见[移植指南](docs/porting.md)。
 
@@ -77,7 +77,7 @@ just run tower
 
 编辑场景时，先执行 `just build tower`，用 `bin/deps/godot/` 下的 Godot 编辑器导入 [project.godot](examples/tower/godot/project.godot)。修改玩法从 [Lin 入口](examples/tower/fixed/game_bootstrap/main.lin) 开始。重新编译前先关闭占用 `game.dll` 的游戏和编辑器。分发 Windows 版时保留整个导出目录，解压后运行 `tower.exe`。
 
-各平台的成品统一放在 **`bin/dist/`**。执行 `just export tower -p <平台>` 生成下表中的目录。桌面、Web 和微信还可执行 `just bundle tower -p <平台>` 生成同名 ZIP 和 SHA-256。Android 直接使用 APK。测试、日志和构建中间文件留在 `bin/games/`。
+各平台的成品统一放在 **`bin/dist/`**。执行 `just export tower -p <平台>` 生成下表中的目录。桌面、Web 和微信还可执行 `just bundle tower -p <平台>` 生成同名 ZIP 和 SHA-256。Android 直接使用 APK。测试、日志和构建中间文件留在 `bin/games/`。Web、Web 2D 和微信构建会自动用 `--opt=size` 减小 `lin.wasm`。升级 Lin 后请先重建固定包，再生成更新包。
 
 | 平台参数 | 成品路径（相对于 `bin/dist/`） |
 |---|---|
@@ -139,7 +139,8 @@ Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置�
 |---|---|
 | 运行时预览配置或规则修改 | `just dev tower`，详见[编辑与调试](docs/editor.md) |
 | 验证 UI 和资源 | `just test-layout tower`、`just validate tower`、`just services tower` |
-| 对比 Lin、官方 GDScript 与 C# 的 API 调用耗时 | 用 `just bench-api --dotnet` 运行 [46 项基准](docs/validation.md#godot-api-调用性能)，在 `bin/reports/perf/bindings/index.html` 查看，`just bench-api --verify` 复核结果 |
+| 对比 Lin、官方 GDScript 与 C# 的 API 调用耗时 | 阅读[性能分析与优化方案](docs/godot_api_performance.md)。用 `just bench-api --dotnet` 运行 [46 项基准](docs/validation.md#godot-api-调用性能)，在 `bin/reports/perf/bindings/index.html` 查看，`just bench-api --verify` 复核结果 |
+| 拆分调用开销和实战耗时 | `just bench-api --profile` 单测实例方法和类型转换，`just bench-api --tower` 测试窗口查询、地图切换、八波战斗的逻辑与节点同步 |
 | 回放八波并核对每一波 | `just replay tower` |
 | 验证模板 v0 及首次更新 | `just check --starter` |
 | 接入自己的玩法 | [移植指南](docs/porting.md) · [目录规划](docs/plans/framework_directories.md) · [适配策略](docs/plans/adaptive_ui.md) |
@@ -179,9 +180,9 @@ Tower 默认优先读取已保存的地图，没有有效存档时使用场景�
 
 ## Godot API 绑定
 
-游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。基础绑定覆盖 39 个类、296 个方法签名、86 组读写属性和 26 个信号。在游戏的 `game.json` 中把需要的类加入 `api_classes`，例如 `["Node", "Engine", "Image"]`，即可使用 `godot.NodeApi`、`godot.EngineApi` 和 `godot.ImageApi`。保留游戏已有的类名。
+游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。基础绑定覆盖 45 个类、325 个方法签名、95 组读写属性和 26 个信号。常用操作直接写 `actor.node.SetPosition(x,y)`、`actor.body.SetFrame(frame)`、`actor.hp.SetValue(health)` 和 `button.SetVisible(visible)`。可参考[带类型的节点示例](docs/framework.md#调用-godot-api)。需要更多固定签名时，在游戏的 `game.json` 中把声明类加入 `api_classes`，例如 `["Node", "Engine", "Image"]`，即可使用 `godot.NodeApi`、`godot.EngineApi` 和 `godot.ImageApi`。保留游戏已有的类名。
 
-[同一个生成器](plugins/godot-lin-binding/tools/bindgen/)读取 Godot 4.8 的 `extension_api.json`，为原生和 WASM 生成签名一致的 Lin 接口。原生端默认使用 `ptrcall`，Web 和微信使用 `gd_typed` 宿主协议。动态方法和变参继续通过 `V.Call` 调用。项目不缓存动态方法名或 `Key()` 的 `StringName`。详见[调用方式与容器访问](docs/framework.md#调用-godot-api)。
+[同一个生成器](plugins/godot-lin-binding/tools/bindgen/)读取 Godot 4.8 的 `extension_api.json`，为原生和 WASM 生成签名一致的 Lin 接口。原生端默认使用 `ptrcall`，Web 和微信使用 `gd_typed` 宿主协议。动态方法与变参继续使用 Variant，原生端复用短名称。游戏中直接写 `actor.node.SetPosition(x,y)` 或 `button.SetVisible(visible)`。详见[调用方式与容器访问](docs/framework.md#调用-godot-api)。
 
 `just check --api` 会核对 985 个运行时类、15,214 个固定签名方法。15,211 个可走类型化路径，3 个不透明指针接口保留 Variant 入口。具体功能取决于目标模板。生成的 Lin 胶水使用 `@file:NoGC`，按需生成的接口可借用已有字符串。`just binding-all` 单独验证基础场景绑定可脱离 Lin 托管运行时链接。离线生成器、游戏状态、Godot 和 JS 宿主有各自的内存管理。详见[绑定使用说明](plugins/godot-lin-binding/README.md)。
 

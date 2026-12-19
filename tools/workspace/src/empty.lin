@@ -60,8 +60,7 @@ fun EmptyTargets(cmd: String, target: String) {
 			if platform == "windows" || platform == "linux" {
 				Packaged(g)
 			} else if platform == "wechat" {
-				Write(g.root + "/page.html", WebPage(g))
-				Run("node", ["tests/platforms/wechat.mjs", "test", g.id, g.root, g.path], "", "")
+				CheckWechatBrowser(g)
 			} else if g.target == WEB {
 				Run("node", ["tests/platforms/web.mjs", "test", g.id, g.path, platform, "0"], "", "")
 			}

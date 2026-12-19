@@ -8,7 +8,7 @@ const API_ROOT = "bin/godot-api"
 fun RequestedClasses(g: Game) -> List[String] {
     let types: List[String] = []
     if g.suite == "bindings" {
-        return ["Animation","Control","Curve","Engine","Gradient","Image","ImageTexture","Node","Node3D",
+        return ["Animation","Control","Curve","Engine","Gradient","Image","ImageTexture","Line2D","Node","Node3D",
             "Object","Resource","Sprite2D","TileMapLayer","Tween"]
     }
     let cfg = Json(g.path + "/game.json").Get("api_classes")

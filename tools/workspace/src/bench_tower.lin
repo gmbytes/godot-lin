@@ -1,0 +1,81 @@
+//! Replay the real Tower map and actor pool. No production profiling switches.
+import std.fs
+import std.json
+import std.time
+import process
+
+fun TowerMedian(samples: List[I64]) -> String {
+	Require(samples.Len() == 18,"Missing Tower rounds")
+	samples.Sort()
+	((samples[8]+samples[9])/2).ToString()
+}
+
+fun BenchTower() {
+	let path = GamePath("tower")
+	Require(path == "examples/tower","This probe requires the Tower example")
+	InstallEngine()
+	let output = BENCH_REPORTS + "/tower/" + time.NowNanos().ToString()
+	Require(!fs.Exists(output),output)
+	Dir(output)
+	Println("Benchmark directory "+output)
+	let tmp = Temp("bin/games/tower")
+	defer { RemoveTree(tmp) }
+	process.Set("APPDATA",Absolute(tmp+"/appdata"))
+	var g = LoadGame("tower",path,tmp+"/out","keys/tests/tower","windows")
+	g.suite = "tower_profile"
+	Compile(g)
+	let project = Materialize(g,false)
+	ImportProject(project,output+"/import.log")
+	let rows: List[String] = []
+	let logic: List[I64] = []
+	let sync: List[I64] = []
+	let screen: List[I64] = []
+	let mapRead: List[I64] = []
+	let mapApply: List[I64] = []
+	let p95: List[I64] = []
+	var moves: I64 = 0
+	for i in 0..3 {
+		let log = output+"/standard_"+i.ToString()+".log"
+		process.Set("APPDATA",Absolute(tmp+"/appdata_"+i.ToString()))
+		Run(Engine(),["--headless","--path",project,"--quit-after","240","--","--service-suite"],"",log)
+		let trace = Read(log)
+		Require(trace.Contains("TOWER_BENCH_RESULT PASS") && trace.Contains("LIN_HANDLES 0") &&
+			trace.Contains("LIN_CONTEXTS 0") && !trace.Contains("ERROR:") && !trace.Contains("WARNING:") &&
+			!trace.Contains("CHECK_FAILED"),trace)
+		let prefix = "TOWER_SAMPLE "
+		var turn: I64 = -3
+		for line in trace.Split("\n") {
+			if !line.StartsWith(prefix) { continue }
+			let raw = line.Slice(prefix.Len(),line.Len()).Trim()
+			let row = json.JsonValue.Parse(raw)
+			if moves == 0 { moves = Number(row,"moves") }
+			Require(Number(row,"round") == turn && Number(row,"ticks") == 7726 && moves > 0 &&
+				Number(row,"screen_polls") == 1024 && Number(row,"screen_ns") > 0 &&
+				Number(row,"maps") == 16 && Number(row,"map_read_ns") > 0 && Number(row,"map_apply_ns") > 0 &&
+				Number(row,"moves") == moves && Number(row,"logic_ns") > 0 && Number(row,"sync_ns") > 0 &&
+				Number(row,"p50_ns") > 0 && Number(row,"p50_ns") <= Number(row,"p95_ns") &&
+				Number(row,"p95_ns") <= Number(row,"p99_ns") && Number(row,"engine_bytes") >= 0,raw)
+			rows.Push("{\"process\":"+i.ToString()+","+raw.Slice(1,raw.Len()))
+			if turn >= 0 {
+				screen.Push(Number(row,"screen_ns") / Number(row,"screen_polls"))
+				logic.Push(Number(row,"logic_ns"))
+				sync.Push(Number(row,"sync_ns"))
+				mapRead.Push(Number(row,"map_read_ns")/16)
+				mapApply.Push(Number(row,"map_apply_ns")/16)
+				p95.Push(Number(row,"p95_ns"))
+			}
+			turn += 1
+		}
+		Require(turn == 6,"Incomplete Tower capture "+log)
+	}
+	let file = output+"/data.json"
+	Write(file,"{\"lin\":"+Quote(Version())+",\"engine\":"+Quote(Field(Spec("godot"),"commit"))+
+		",\"dll\":"+Quote(Digest(Binary(g)))+",\"scene\":"+Quote(Digest(path+"/godot/view/battlefield.tscn"))+
+		",\"probe\":"+Quote(Digest("tests/runtime/tower_profile.lin"))+",\"rows\":["+String.Join(rows,",")+"]}")
+	Require(Items(Json(file).Get("rows")).Len() == 27,file)
+	Println("Tower unchanged layout: "+TowerMedian(screen)+" ns/poll (median)")
+	Println("Tower map medians: read "+TowerMedian(mapRead)+" ns/map, apply "+TowerMedian(mapApply)+" ns/map")
+	Println("Tower 8 waves, 7726 ticks, medians: logic "+TowerMedian(logic)+" ns/run, sync "+
+		TowerMedian(sync)+" ns/run, P95 "+TowerMedian(p95)+" ns/tick, actor moves "+moves.ToString())
+	Println("PASS "+file)
+}

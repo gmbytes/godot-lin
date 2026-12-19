@@ -3,32 +3,21 @@
 import godot
 
 pub fun PlaceControl(node: godot.Node,area: Bounds) -> Bool {
-    let mark = godot.Mark()
-    defer { godot.ReleaseTo(mark) }
-    if !node.AsControl().IsValid() { return false }
-    let c = godot.Obj(node.id)
+    let c = node.AsControl()
     // set_size 会受切换方向之前的最小尺寸约束。保留原始边距，让容器重新排序后收回多余空间。
-    _ = c.Call("set_begin",godot.XY(area.x,area.y))
-    _ = c.Call("set_end",godot.XY(area.x+area.w,area.y+area.h))
-    true
+    c.SetBegin(godot.Vector2.New(area.x as F32,area.y as F32)) &&
+        c.SetEnd(godot.Vector2.New((area.x+area.w) as F32,(area.y+area.h) as F32))
 }
 
 // 关卡的直接子节点 ReferenceRect 约定左上锚点、无旋转缩放。它只在编辑器中显示。
 pub fun WorldBounds(node: godot.Node) -> Bounds {
-    let mark = godot.Mark()
-    defer { godot.ReleaseTo(mark) }
-    let frame = node.GetNode("WorldBounds")
-    if !frame.AsControl().IsValid() { return Bounds{} }
-    let r = godot.Obj(frame.id).Call("get_rect").AsRect2() ?? godot.Rect2{}
+    let r = node.GetNode("WorldBounds").AsControl().GetRect() ?? godot.Rect2{}
     BoxAt(r.position.x as F64,r.position.y as F64,r.size.x as F64,r.size.y as F64)
 }
 
 pub fun PlaceWorld(node: godot.Node,tr: CanvasTransform) -> Bool {
-    if tr.scale <= 0.0 || !node.IsValid() { return false }
-    let mark = godot.Mark()
-    defer { godot.ReleaseTo(mark) }
-    let target = godot.Obj(node.id)
-    _ = target.Call("set_position",godot.XY(tr.x,tr.y))
-    _ = target.Call("set_scale",godot.XY(tr.scale,tr.scale))
-    true
+    if tr.scale <= 0.0 { return false }
+    let target = node.AsNode2D()
+    target.SetPositionV(godot.Vector2.New(tr.x as F32,tr.y as F32)) &&
+        target.SetScale(godot.Vector2.New(tr.scale as F32,tr.scale as F32))
 }

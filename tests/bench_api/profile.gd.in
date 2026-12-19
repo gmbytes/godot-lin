@@ -1,0 +1,115 @@
+# Separate native controls. No comparison with GDScript or C# in this run.
+extends SceneTree
+
+const STEPS := ["loop", "variant_id", "resolve", "resolve_cast", "fixed_ptr_control",
+	"node_api", "node_handle", "node_receiver", "resolve_ptrcall", "v2_optional", "v2_value",
+	"node.SetPosition", "body.SetFrame", "hp.SetValue", "button.SetVisible", "empty_bytes", "child_array"]
+const COUNT := 200000
+
+func _check_instances(lin: Object) -> bool:
+	var capacity: int = lin.call(&"dispatch", -1, 1, 0)
+	if capacity <= 0 or capacity > 65536 or (capacity & (capacity - 1)) != 0:
+		return false
+	var nodes := {}
+	var ok := false
+	for index in capacity + 1:
+		var current := Node.new()
+		var id := current.get_instance_id()
+		var slot := id & (capacity - 1)
+		if not nodes.has(slot):
+			nodes[slot] = current
+			continue
+		var first: Node = nodes[slot]
+		nodes.erase(slot)
+		var old := first.get_instance_id()
+		first.process_priority = 7
+		current.process_priority = 19
+		ok = (lin.call(&"dispatch", -2, 1, old) == 7 and lin.call(&"dispatch", -3, 1, old) == 1
+			and lin.call(&"dispatch", -2, 1, id) == 19 and lin.call(&"dispatch", -3, 1, id) == 0
+			and lin.call(&"dispatch", -2, 1, old) == 7)
+		first.free()
+		ok = (ok and lin.call(&"dispatch", -3, 1, old) == 0 and lin.call(&"dispatch", -2, 1, old) == -1
+			and lin.call(&"dispatch", -2, 1, id) == 19 and lin.call(&"dispatch", -3, 1, id) == 1
+			and lin.call(&"dispatch", -4, 1, id) == 0 and lin.call(&"dispatch", -3, 1, id) == 0
+			and lin.call(&"dispatch", -2, 1, id) == 19 and lin.call(&"dispatch", -3, 1, id) == 1)
+		current.free()
+		ok = ok and lin.call(&"dispatch", -3, 1, id) == 0
+		break
+	for item in nodes.values():
+		item.free()
+	return ok
+
+func _initialize() -> void:
+	var part := OS.get_cmdline_user_args()[0].to_int()
+	var lin: Object = ClassDB.instantiate(&"LinHost")
+	if not _check_instances(lin):
+		push_error("Invalid instance lifetime or collision fallback")
+		quit(1)
+		return
+	var node := Node3D.new()
+	node.process_priority = 7
+	var target := Node2D.new()
+	var body := Sprite2D.new()
+	body.hframes = 2
+	body.frame = 1
+	var hp := ProgressBar.new()
+	hp.value = 99
+	var button := Button.new()
+	button.visible = false
+	var actors := [target, body, hp, button]
+	var expected := 0
+	for i in COUNT:
+		expected = (expected * 33 + 7) & 0x7fffffff
+	var rows: Array = []
+	var times := {}
+	for step in STEPS:
+		times[step] = []
+	for turn in range(-3, 6):
+		for pos in STEPS.size():
+			var op := posmod(pos + turn + 3 * part, STEPS.size())
+			var write := op >= 11 and op <= 14
+			var id: int = actors[op-11].get_instance_id() if write else node.get_instance_id()
+			# Exercise the opposite state before every timed batch. This catches
+			# a no-op setter even when the final value equals the previous round.
+			if write:
+				if (lin.call(&"dispatch", op, 1, id) != 1
+					or (op == 11 and target.position != Vector2.ZERO)
+					or (op == 12 and body.frame != 0) or (op == 13 and hp.value != 0)
+					or (op == 14 and not button.visible)):
+					push_error("Invalid first write " + STEPS[op])
+					quit(1)
+					return
+				match op:
+					11: target.position = Vector2(-1, 1)
+					12: body.frame = 1
+					13: hp.value = 99
+					14: button.visible = false
+			var before := Time.get_ticks_usec()
+			var score: int = lin.call(&"dispatch", op, COUNT, id)
+			var us := Time.get_ticks_usec() - before
+			var last := COUNT - 1
+			if (score != (COUNT if write else expected) or us <= 0 or node.process_priority != 7
+				or (op == 11 and target.position != Vector2(last % 256, -(last % 128)))
+				or (op == 12 and body.frame != last % 2) or (op == 13 and hp.value != last % 100)
+				or (op == 14 and button.visible != (last % 2 == 0))):
+				push_error("Invalid native control " + STEPS[op])
+				quit(1)
+				return
+			rows.append({"step":STEPS[op], "round":turn, "us":us, "score":score})
+			if turn >= 0:
+				times[STEPS[op]].append(us * 1000.0 / COUNT)
+	var medians := {}
+	for step in STEPS:
+		var samples: Array = times[step]
+		samples.sort()
+		medians[step] = (samples[2] + samples[3]) / 2.0
+	node.free()
+	for item in actors:
+		item.free()
+	lin.free()
+	var out := FileAccess.open("res://profile.json", FileAccess.WRITE)
+	# Keep raw integer microseconds for the workspace's integer JSON reader.
+	out.store_string(JSON.stringify({"process":part,"n":COUNT,"rows":rows,"instances":"passed"}))
+	out.close()
+	print("PROFILE_OK ", part, " ns ", medians)
+	quit()

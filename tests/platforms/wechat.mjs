@@ -68,6 +68,7 @@ async function test(mode='test') {
         })
         write(folder+'/wasm_contract.log',log.join('\\n'))
         assert(log.includes('WASM_CONTRACT PASS '+steps.length),log.join('\\n'))
+        assert(!log.some(line=>line.includes('Failed to create PositionWorklet')),log.join('\\n'))
         console.log('PASS',steps.length,'WASM scenarios against real Godot')
     }
     // 再用小游戏原始入口测试分包、输入法初始化和触控。普通 Web 页绕过了适配器。

@@ -1,0 +1,121 @@
+//! Private controls on detached engine nodes owned by the test runner.
+//! Only op 4 borrows a pointer across calls to a non-reentrant scalar getter.
+@file:NoGC
+@file:Unsafe
+
+fun MixScore(score: I64, value: I64) -> I64 { (score * 33 + value) & 2147483647 }
+
+// Check every return value. The driver also verifies engine state after
+// each batch. Each iteration changes the live value, including at wraparound.
+fun ProfileWrites(op: I64, n: I64, id: I64) -> I64 {
+    if op == 11 {
+        let node = Node2D{id:id}
+        for i in 0..n {
+            if !node.SetPosition((i%256) as I32,-(i%128) as I32) { return -1 }
+        }
+    } else if op == 12 {
+        let body = Sprite2D{id:id}
+        for i in 0..n { if !body.SetFrame(i%2) { return -1 } }
+    } else if op == 13 {
+        let hp = ProgressBar{id:id}
+        for i in 0..n { if !hp.SetValue((i%100) as F64) { return -1 } }
+    } else if op == 14 {
+        let button = Button{id:id}
+        for i in 0..n { if !button.SetVisible(i%2 == 0) { return -1 } }
+    } else { return -1 }
+    n
+}
+
+pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
+    if n < 1 || n > 1000000 { return -1 }
+    // Untimed checks for actual ObjectDB slot collisions and engine deletion.
+    if op == -1 { return liveNodes.Len() }
+    if op == -2 { return Node{id:id}.GetProcessPriority() ?? -1 }
+    if op == -3 { return if liveNodes[id & (liveNodes.Len()-1)].id == id { 1 } else { 0 } }
+    if op == -4 { ClearInstances(); return 0 }
+    let top = Mark()
+    defer { ReleaseTo(top) }
+    if op >= 11 && op <= 14 {
+        let writes = ProfileWrites(op,n,id)
+        if Mark() != top { return -1 }
+        return writes
+    }
+    let obj = Obj(id)
+    let node = Node{id:id}
+    let ptr = AsClass(Resolve(id),tags[TYPE_NODE])
+    let method = methods[OP_NODE_GET_PROCESS_PRIORITY]
+    if ptr == 0 || method == 0 || (node.GetProcessPriority() ?? -1) != 7 { return -1 }
+    let data = DataAt(obj.slot)
+    let base = Mark()
+    var score: I64 = 0
+    if op == 0 {
+        for _ in 0..n { score = MixScore(score,7) }
+    } else if op == 1 {
+        let get = F_variant_get_object_instance_id()
+        for _ in 0..n {
+            if get(data) != id { return -1 }
+            score = MixScore(score,7)
+        }
+    } else if op == 2 {
+        for _ in 0..n {
+            if Resolve(id) != ptr { return -1 }
+            score = MixScore(score,7)
+        }
+    } else if op == 3 {
+        for _ in 0..n {
+            if AsClass(Resolve(id),tags[TYPE_NODE]) != ptr { return -1 }
+            score = MixScore(score,7)
+        }
+    } else if op == 4 {
+        // Lower bound only. A general-purpose API cannot assume object survival.
+        for _ in 0..n {
+            var value: I64 = 0
+            Invoke(method,ptr,0,(&value) as USize)
+            score = MixScore(score,value)
+        }
+    } else if op == 5 {
+        for _ in 0..n { score = MixScore(score,NodeApi.GetProcessPriority(obj) ?? -1) }
+    } else if op == 6 {
+        for _ in 0..n { score = MixScore(score,node.GetProcessPriority() ?? -1) }
+    } else if op == 7 {
+        for _ in 0..n {
+            if NodeReceiver(id,tags[TYPE_NODE]) != ptr { return -1 }
+            score = MixScore(score,7)
+        }
+    } else if op == 8 {
+        for _ in 0..n {
+            let receiver = AsClass(Resolve(id),tags[TYPE_NODE])
+            if receiver == 0 { return -1 }
+            var value: I64 = 0
+            Invoke(method,receiver,0,(&value) as USize)
+            score = MixScore(score,value)
+        }
+    } else if op == 9 {
+        for i in 0..n {
+            let v = BoxVector2(Vector2{x:7.0; y:(i%8) as F32})
+            score = MixScore(score,(v.AsVector2() ?? Vector2{}).x as I64)
+            ReleaseTo(base)
+        }
+    } else if op == 10 {
+        for i in 0..n {
+            let v = BoxVector2(Vector2{x:7.0; y:(i%8) as F32})
+            score = MixScore(score,v.Position().x as I64)
+            ReleaseTo(base)
+        }
+    } else if op == 15 {
+        var byte: U8 = 0
+        for _ in 0..n {
+            if Bytes(&byte,0).Type() != 29 { return -1 }
+            score = MixScore(score,7)
+            ReleaseTo(base)
+        }
+    } else if op == 16 {
+        for _ in 0..n {
+            if NodeApi.GetChildren(obj,false).Type() != 28 { return -1 }
+            score = MixScore(score,7)
+            ReleaseTo(base)
+        }
+    } else { return -1 }
+    if Mark() != base { return -1 }
+    score
+}

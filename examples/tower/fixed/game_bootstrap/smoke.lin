@@ -280,8 +280,14 @@ fun RunSmoke(g: ^Game) {
     let layout = g.layout
     let edge = if layout.portrait { layout.height } else { layout.width }
     let portrait = if services.AutoRotate() { services.IsPortraitWindow(services.Metrics()) } else { Portrait() }
+    // ScreenMetrics is passed by value before the floating-point scale. Check the
+    // resulting coordinates before they can reach Godot or the input simulation.
+    let safe = layout.safe
     Check(c,layout.ready && layout.portrait == portrait && edge >= 1919.99 && edge <= 1920.01 &&
-        layout.rootX > 0.0 && layout.rootY > 0.0 && layout.mode == services.DOCK_GRID,"both roots use the active design axis")
+        layout.rootX > 0.0 && layout.rootY > 0.0 && layout.mode == services.DOCK_GRID &&
+        safe.x >= 0.0 && safe.y >= 0.0 && safe.w > 0.0 && safe.h > 0.0 &&
+        safe.x+safe.w <= layout.width+0.01 && safe.y+safe.h <= layout.height+0.01,
+        "both roots and the safe area fit the active design axis")
     _ = TestButton(g.hud.GetButton("%Settings"))
     services.Pump()
     Check(c,services.TopUI().Is("settings") && services.PageActive(),"shared settings from HUD")

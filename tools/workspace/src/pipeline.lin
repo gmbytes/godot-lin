@@ -49,7 +49,7 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 		info += "fun EditorStopped() -> Bool { false }\nfun EditorRelease() {}\nfun EditorCommand(op: I64) {}\nfun EditorInput(input: services.Input) -> Bool { false }\nfun EditorBreak(g: ^Game) -> Bool { false }\n"
 	}
 	if g.suite != "" {
-		Require(Has(["services","live","updates","bindings","fixture"],g.suite), "Unknown Lin test suite")
+		Require(Has(["services","live","updates","bindings","fixture","tower_profile"],g.suite), "Unknown Lin test suite")
 		if g.suite == "bindings" {
 			for probe in ["common","scenes"] { Copy(BINDING + "/tests/probe/src/" + probe + ".lin",work + "/src/_probe_" + probe + ".lin") }
 		}
@@ -80,9 +80,22 @@ fun WebHost() -> String {
 	Read(PLATFORMS + "/web/lin_host.js")
 }
 
+// Web、Web 2D 和微信共用同一个 wasm32 目标，探针和正式包使用相同的优化档位。
+fun GameOptimization(target: String) -> String {
+	if target == WEB { "--opt=size" } else { "--opt=default" }
+}
+
+fun CompilerVariant(target: String) -> String {
+	if target == WEB { return "" }
+	if target.EndsWith("-ios") || target.EndsWith("-macos") { return "apple" }
+	"native"
+}
+
 fun FixedDigest(g: Game, work: String) -> String {
 	let state = StringBuilder.New()
 	state.Append("lin-" + Version() + "\0")
+	state.Append(CompilerFingerprint(CompilerVariant(g.target)) + "\0")
+	state.Append(GameOptimization(g.target) + "\0")
 	for name in ["src/schema.json"] {
 		state.Append(name + "\0" + Digest(BINDING + "/" + name))
 	}
@@ -105,12 +118,10 @@ fun FixedDigest(g: Game, work: String) -> String {
 	hash.Sha256Hex(state.Build())
 }
 
-fun BuildCompiler(g: Game) -> String {
-	if g.platform == "ios" || g.platform == "macos" {
-		return PatchedCompiler("apple")
-	}
-	if g.target == WINDOWS || g.target == WEB { return Compiler() }
-	PatchedCompiler("elf")
+fun TargetCompiler(target: String) -> String {
+	let variant = CompilerVariant(target)
+	if variant == "" { return Compiler() }
+	PatchedCompiler(variant)
 }
 
 fun Binary(g: Game) -> String {
@@ -122,11 +133,11 @@ fun Binary(g: Game) -> String {
 }
 
 fun Compile(g: Game) {
-	let compiler = BuildCompiler(g)
+	let compiler = TargetCompiler(g.target)
 	let versions = Stage(g, g.root)
 	let work = g.root + "/source"
 	let binary = Binary(g)
-	let args = ["build", "--no-cache", "--shared", "--target", g.target]
+	let args = ["build", "--no-cache", "--shared", "--target", g.target, GameOptimization(g.target)]
 	var records: List[Record] = []
 	if Preset(g) {
 		records = BundleRules(work, versions)
@@ -170,6 +181,18 @@ fun EnsureEditorHost(g: Game) -> String {
 	file
 }
 
+const WEB_IMPORT_HOST = ".godot/lin_import/game.gdextension"
+
+fun RegisterLinHost(project: String, path: String) {
+	let registry = project + "/.godot/extension_list.cfg"
+	let entry = "res://" + path
+	let registered = ReadOptional(registry).Replace("\r", "")
+	if !Has(registered.Split("\n"), entry) {
+		let prefix = if registered.Trim() == "" { "" } else { registered.Trim() + "\n" }
+		Write(registry, prefix + entry + "\n")
+	}
+}
+
 fun Materialize(g: Game, editor: Bool) -> String {
 	let project = if editor { g.editor } else { g.root + "/project" }
 	if !editor {
@@ -200,8 +223,8 @@ fun Materialize(g: Game, editor: Bool) -> String {
 		let temp = project + "/.godot/lin_import"
 		Copy(EnsureEditorHost(g), temp + "/game.dll")
 		let cfg = Read(PLATFORMS + "/native/game.gdextension").Replace("res://addons/godot_lin/bin/", "res://.godot/lin_import/")
-		Write(temp + "/game.gdextension",cfg)
-		Write(project + "/.godot/extension_list.cfg", "res://.godot/lin_import/game.gdextension\n")
+		Write(project + "/" + WEB_IMPORT_HOST,cfg)
+		RegisterLinHost(project, WEB_IMPORT_HOST)
 		return project
 	}
 	let binary = Binary(g)
@@ -217,13 +240,7 @@ fun Materialize(g: Game, editor: Bool) -> String {
 		}
 	}
 	Write(addon + "/game.gdextension", ext)
-	let registry = project + "/.godot/extension_list.cfg"
-	let entry = "res://addons/godot_lin/game.gdextension"
-	let registered = ReadOptional(registry).Replace("\r", "")
-	if !Has(registered.Split("\n"), entry) {
-		let prefix = if registered.Trim() == "" { "" } else { registered.Trim() + "\n" }
-		Write(registry, prefix + entry + "\n")
-	}
+	RegisterLinHost(project, "addons/godot_lin/game.gdextension")
 	project
 }
 

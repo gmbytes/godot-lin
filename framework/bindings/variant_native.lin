@@ -11,11 +11,8 @@ unsafe var valueKinds: Array[I32,8193] = Array.Zero()
 unsafe var valueObjIds: Array[I64,8193] = Array.Zero()
 unsafe var valueTop: I32 = 0
 
-// Cached GDExtension type function tables (cleared on DropSlots).
-unsafe var varFromCtor: Array[USize,40] = Array.Zero()
-unsafe var varToCtor: Array[USize,40] = Array.Zero()
-unsafe var varIntGet: Array[USize,40] = Array.Zero()
-unsafe var varPtrDtor: Array[USize,40] = Array.Zero()
+// The base binding owns variantOps. Only internal getters are host-specific.
+unsafe var varIntGet: Array[USize,39] = Array.Zero()
 
 // Open-addressed StringName cache for short method/property/signal names (<= 64 bytes).
 const SN_CACHE_CAP: I64 = 128
@@ -109,35 +106,35 @@ fun IsPodVariantKind(kind: I32) -> Bool {
 }
 
 fun CachedFromCtor(kind: I32) -> USize {
-    if kind <= 0 || kind >= 40 {
+    if kind <= 0 || kind as I64 >= variantOps.Len() {
         let ctor = F_get_variant_from_type_constructor()
         return ctor(kind)
     }
-    var fn = varFromCtor[kind]
+    var fn = variantOps[kind].pack
     if fn == 0 {
         let ctor = F_get_variant_from_type_constructor()
         fn = ctor(kind)
-        varFromCtor[kind] = fn
+        variantOps[kind].pack = fn
     }
     fn
 }
 
 fun CachedToCtor(kind: I32) -> USize {
-    if kind <= 0 || kind >= 40 {
+    if kind <= 0 || kind as I64 >= variantOps.Len() {
         let getter = F_get_variant_to_type_constructor()
         return getter(kind)
     }
-    var fn = varToCtor[kind]
+    var fn = variantOps[kind].unpack
     if fn == 0 {
         let getter = F_get_variant_to_type_constructor()
         fn = getter(kind)
-        varToCtor[kind] = fn
+        variantOps[kind].unpack = fn
     }
     fn
 }
 
 fun CachedInternalGetter(kind: I32) -> USize {
-    if kind <= 0 || kind >= 40 {
+    if kind <= 0 || kind as I64 >= variantOps.Len() {
         let get = F_variant_get_ptr_internal_getter()
         return get(kind)
     }
@@ -151,12 +148,12 @@ fun CachedInternalGetter(kind: I32) -> USize {
 }
 
 fun CachedDestroy(kind: I32, value: *USize) {
-    if kind > 0 && kind < 40 {
-        var fn = varPtrDtor[kind]
+    if kind > 0 && (kind as I64) < variantOps.Len() {
+        var fn = variantOps[kind].drop
         if fn == 0 {
             let getDtor = F_variant_get_ptr_destructor()
             fn = getDtor(kind)
-            varPtrDtor[kind] = fn
+            variantOps[kind].drop = fn
         }
         if fn != 0 {
             let dtor = fn as ffi.CFunc[(*USize) -> Unit]
@@ -225,13 +222,19 @@ fun BytesEqLit(data: *U8, n: I64, lit: String) -> Bool {
     true
 }
 
-fun ResolveObjectSlot(slot: I32) -> USize {
+fun StackId(slot: I32) -> I64 {
+    if slot <= 0 || slot > valueTop { return 0 }
     var id = valueObjIds[slot]
     if id == 0 {
         let instance = F_variant_get_object_instance_id()
         id = instance(DataAt(slot))
         valueObjIds[slot] = id
     }
+    id
+}
+
+fun ResolveObjectSlot(slot: I32) -> USize {
+    let id = StackId(slot)
     if id == 0 { return 0 }
     Resolve(id)
 }
@@ -329,10 +332,8 @@ fun PackBuffer(dest: USize, ptr: *U8, n: I32, kind: I32) -> Bool {
     if n as I64 % stride != 0 { return false }
     var storage: Array[USize,2] = Array.Zero()
     let buffer = storage.AsPtr()
-    let ctor = F_variant_get_ptr_constructor()
-    let init = ctor(kind,0) as ffi.CFunc[(*USize,USize) -> Unit]
-    init(buffer,0)
-    defer { CachedDestroy(kind,buffer) }
+    DefaultValue(kind,buffer)
+    defer { Destroy(kind,buffer) }
     if n > 0 {
         var key: USize = 0
         NewName(&key,ffi.CStr("resize"))
@@ -355,53 +356,33 @@ fun PackBuffer(dest: USize, ptr: *U8, n: I32, kind: I32) -> Bool {
     true
 }
 
+// Generated scalar/math calls pass a checked ABI type and a pointer to its
+// value. Keep them separate from text, object, and container construction.
+@Inline
+fun StackPack(kind: I32, data: USize, n: I32) -> I32 {
+    if !registered || valueTop >= 8192 { return 0 }
+    let next = valueTop + 1
+    if !directVariantProbed { VerifyDirectVariant() }
+    if ((directVariantMask >> (kind as U64)) & 1) != 0 {
+        valueStack[next].a = kind as U64
+        if kind == 1 {
+            valueStack[next].b = (*(data as *U8)) as U64
+        } else {
+            valueStack[next].b = *(data as *U64)
+        }
+        valueStack[next].c = if kind == 9 { (*((data + 8) as *U32)) as U64 } else { 0 }
+    } else {
+        let init = variantOps[kind].pack as ffi.CFunc[(USize,USize) -> Unit]
+        init(DataAt(next),data)
+    }
+    valueKinds[next] = kind
+    valueTop = next
+    next
+}
+
 fun StackPut(kind: I32, data: USize, n: I32) -> I32 {
     if !registered || valueTop >= 8192 { return 0 }
     let next = valueTop + 1
-    // Hot path: runtime-verified zero-FFI POD Variant packing
-    if kind >= 1 && kind <= 20 && kind != 4 {
-        if !directVariantProbed { VerifyDirectVariant() }
-        if ((directVariantMask >> (kind as U64)) & 1) != 0 {
-            if kind == 2 || kind == 3 || kind == 5 {
-                valueStack[next].a = kind as U64
-                valueStack[next].b = *(data as *U64)
-                valueStack[next].c = 0
-                valueKinds[next] = kind
-                valueTop = next
-                return next
-            }
-            if kind == 1 {
-                valueStack[next].a = 1
-                valueStack[next].b = (*(data as *U8)) as U64
-                valueStack[next].c = 0
-                valueKinds[next] = 1
-                valueTop = next
-                return next
-            }
-            if kind == 9 {
-                let p = data as *U64
-                let z = *((data + 8) as *U32)
-                valueStack[next].a = 9
-                valueStack[next].b = *p
-                valueStack[next].c = z as U64
-                valueKinds[next] = 9
-                valueTop = next
-                return next
-            }
-        }
-        let dest = DataAt(next)
-        var fn = varFromCtor[kind]
-        if fn == 0 {
-            let ctor = F_get_variant_from_type_constructor()
-            fn = ctor(kind)
-            varFromCtor[kind] = fn
-        }
-        let init = fn as ffi.CFunc[(USize,USize) -> Unit]
-        _ = init(dest,data)
-        valueKinds[next] = kind
-        valueTop = next
-        return next
-    }
     let dest = DataAt(next)
     var storedKind: I32 = kind
     if kind == -2 {
@@ -464,42 +445,32 @@ fun StackPut(kind: I32, data: USize, n: I32) -> I32 {
         if !PackBuffer(dest,data as *U8,n,kind) { return 0 }
     } else if kind == 0 {
         valueStack[next] = RawVariant{}
-    } else { PackValue(dest,kind,data) }
+    } else { return 0 }
     valueKinds[next] = storedKind
     valueTop = next
     next
 }
 
+@Inline
+fun StackUnpack(i: I32, kind: I32, data: USize, n: I32) -> I32 {
+    if StackType(i) != kind { return -1 }
+    if !directVariantProbed { VerifyDirectVariant() }
+    if ((directVariantMask >> (kind as U64)) & 1) != 0 {
+        if kind == 1 {
+            *(data as *U8) = (valueStack[i].b & 255) as U8
+        } else {
+            *(data as *U64) = valueStack[i].b
+            if kind == 9 { *((data + 8) as *U32) = (valueStack[i].c & 4294967295) as U32 }
+        }
+    } else {
+        let unpack = variantOps[kind].unpack as ffi.CFunc[(USize,USize) -> Unit]
+        unpack(data,DataAt(i))
+    }
+    n
+}
+
 fun StackGet(i: I32, kind: I32, data: USize, n: I32) -> I32 {
     if StackType(i) != kind { return -1 }
-    if kind >= 1 && kind <= 20 && kind != 4 {
-        if !directVariantProbed { VerifyDirectVariant() }
-        if ((directVariantMask >> (kind as U64)) & 1) != 0 {
-            if kind == 2 || kind == 3 || kind == 5 {
-                *(data as *U64) = valueStack[i].b
-                return n
-            }
-            if kind == 1 {
-                *(data as *U8) = (valueStack[i].b & 255) as U8
-                return 1
-            }
-            if kind == 9 {
-                *(data as *U64) = valueStack[i].b
-                *((data + 8) as *U32) = (valueStack[i].c & 4294967295) as U32
-                return 12
-            }
-        }
-        let value = DataAt(i)
-        var fn = varToCtor[kind]
-        if fn == 0 {
-            let getter = F_get_variant_to_type_constructor()
-            fn = getter(kind)
-            varToCtor[kind] = fn
-        }
-        let unpack = fn as ffi.CFunc[(USize,USize) -> Unit]
-        unpack(data,value)
-        return n
-    }
     let value = DataAt(i)
     if kind == 4 {
         if !directVariantProbed { VerifyDirectVariant() }
@@ -546,9 +517,8 @@ fun StackGet(i: I32, kind: I32, data: USize, n: I32) -> I32 {
         return -1
     }
     if kind == 24 {
-        let get = F_variant_get_object_instance_id()
         let p = data as *I64
-        *p = get(value)
+        *p = StackId(i)
         return 8
     }
     let unpack = CachedToCtor(kind) as ffi.CFunc[(USize,USize) -> Unit]
@@ -586,11 +556,7 @@ fun StackGetProp(i: I32, data: *U8, n: I32) -> I32 {
             }
         }
     }
-    let arg = V{ slot: StackPut(4,data as USize,n) }
-    if arg.slot == 0 { return 0 }
-    var args: Array[V,1] = [arg]
-    let name = "get"
-    fixed (name) { return StackCall(i,name.AsPtr(),3,args.AsSlice(),1) }
+    GetViaVariant(i,data,n)
 }
 
 // Fast Object.set(key, value) without allocating a temporary String/StringName Variant slot.
@@ -766,6 +732,7 @@ fun StackHasSignalKey(i: I32, keySlot: I32) -> Bool {
 
 fun StackCallDeferred(i: I32, data: *U8, n: I32, args: Slice[V], argc: I32) -> Bool {
     if i <= 0 || i > valueTop || n <= 0 || n > 16777216 || argc < 0 || argc > 15 || argc as I64 > args.Len() { return false }
+    if StackType(i) == 24 && ResolveObjectSlot(i) == 0 { return false }
     let cs = CachedNameSlot(data,n as I64)
     if cs >= 0 {
         let call = F_variant_call()
@@ -810,6 +777,7 @@ fun StackCallDeferred(i: I32, data: *U8, n: I32, args: Slice[V], argc: I32) -> B
 
 fun StackEmitSignal(i: I32, data: *U8, n: I32, args: Slice[V], argc: I32) -> I64 {
     if i <= 0 || i > valueTop || n <= 0 || n > 16777216 || argc < 0 || argc > 15 || argc as I64 > args.Len() { return -1 }
+    if StackType(i) == 24 && ResolveObjectSlot(i) == 0 { return -1 }
     let cs = CachedNameSlot(data,n as I64)
     if cs >= 0 {
         let call = F_variant_call()
@@ -861,21 +829,12 @@ fun StackEmitSignal(i: I32, data: *U8, n: I32, args: Slice[V], argc: I32) -> I64
     let mark = valueTop
     let arg0 = V{ slot: StackPut(21,data as USize,n) }
     if arg0.slot == 0 { return -1 }
-    var all: Array[V,16] = Array.Zero()
-    all[0] = arg0
-    for j in 0..(argc as I64) { all[j + 1] = args[j] }
-    let name = "emit_signal"
-    var res: I64 = -1
-    fixed (name) {
-        let r = StackCall(i,name.AsPtr(),11,all.AsSlice(),argc + 1)
-        if r != 0 { res = V{ slot: r }.Integer() }
-    }
-    StackPop(mark)
-    res
+    EmitViaVariant(i,arg0.slot,args,argc,mark)
 }
 
 fun StackEmitSignalKey(i: I32, keySlot: I32, args: Slice[V], argc: I32) -> I64 {
     if i <= 0 || i > valueTop || keySlot <= 0 || keySlot > valueTop || argc < 0 || argc > 15 || argc as I64 > args.Len() { return -1 }
+    if StackType(i) == 24 && ResolveObjectSlot(i) == 0 { return -1 }
     let call = F_variant_call()
     let methodName = "emit_signal"
     var mcs: I64 = -1
@@ -921,11 +880,12 @@ fun StackEmitSignalKey(i: I32, keySlot: I32, args: Slice[V], argc: I32) -> I64 {
         drop((&ret) as USize)
         return out
     }
-    -1
+    EmitViaVariant(i,keySlot,args,argc,valueTop)
 }
 
 fun StackCallKey(i: I32, keySlot: I32, args: Slice[V], argc: I32) -> I32 {
     if i <= 0 || i > valueTop || keySlot <= 0 || keySlot > valueTop || valueTop >= 8192 || argc < 0 || argc > 16 || argc as I64 > args.Len() { return 0 }
+    if StackType(i) == 24 && ResolveObjectSlot(i) == 0 { return 0 }
     let sn = ArgToStringName(keySlot)
     if sn != 0 {
         let call = F_variant_call()
@@ -968,9 +928,11 @@ fun StackCallKey(i: I32, keySlot: I32, args: Slice[V], argc: I32) -> I32 {
     0
 }
 
-// Translate borrowed Lin slots to Godot pointers in a single pass.
+// Release builds of Variant::callp do not always reject a freed object.
+// Guard the receiver before dispatch, including cached and variadic calls.
 fun StackCall(i: I32, data: *U8, n: I32, args: Slice[V], argc: I32) -> I32 {
     if i <= 0 || i > valueTop || valueTop >= 8192 || argc < 0 || argc > 16 || argc as I64 > args.Len() { return 0 }
+    if StackType(i) == 24 && ResolveObjectSlot(i) == 0 { return 0 }
     let n64 = n as I64
 
     // Direct Object fast paths when the property/signal/method name is already a StringName (kind 21).
@@ -1179,12 +1141,7 @@ fun DropSlots() {
             snCacheHash[i] = 0
         }
     }
-    for i in 0..40 {
-        varFromCtor[i] = 0
-        varToCtor[i] = 0
-        varIntGet[i] = 0
-        varPtrDtor[i] = 0
-    }
+    for i in 0..varIntGet.Len() { varIntGet[i] = 0 }
     mbObjGet = 0
     mbObjSet = 0
     mbObjHasSignal = 0

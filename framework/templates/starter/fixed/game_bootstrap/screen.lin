@@ -58,7 +58,7 @@ fun Refresh(g: ^Game) {
     g.dirty = false
     _ = g.hud.GetLabel("%Record").SetText(g.record+"   "+I64ToString(g.best))
     // 缩放整个目标，纹理和圆形点击遮罩由同一场景维护。
-    let size = godot.Obj(g.target.AsNode().GetNode("Hit").id).Call("get_size").Position()
+    let size = g.target.AsNode().GetNode("Hit").AsControl().GetSize() ?? godot.Vector2{}
     if size.x > 0.0 as F32 {
         let scale = (2.0*rules.Radius(g.round.streak) as F64/size.x as F64) as F32
         _ = g.target.SetScale(godot.Vector2{x:scale;y:scale})

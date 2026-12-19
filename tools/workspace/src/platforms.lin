@@ -167,6 +167,17 @@ fun Compact(project: String) {
 	Write(file, String.Join(lines, "\n"))
 }
 
+fun ExportWebPack(project: String, output: String) {
+	Copy(PLATFORMS + "/web/export_presets.cfg", project + "/export_presets.cfg")
+	ImportProject(project, Parent(project) + "/import.log")
+	// Import rebuilds the registry without hidden .godot entries. The separate
+	// export process also needs the editor-only LinHost when packing scenes.
+	if fs.Exists(project + "/" + WEB_IMPORT_HOST) { RegisterLinHost(project, WEB_IMPORT_HOST) }
+	let log = Parent(project) + "/export.log"
+	Run(Engine(), ["--headless", "--path", project, "--export-pack", "Web", Absolute(output)], "", log)
+	Require(!Read(log).Contains("ERROR:"), "Godot Web export error: " + log)
+}
+
 fun WebExport(g: Game, project: String, dest: String, bare: Bool) {
 	let compact = g.platform != "web"
 	if compact {
@@ -188,9 +199,7 @@ fun WebExport(g: Game, project: String, dest: String, bare: Bool) {
 		Write(dest + "/lin_host.js", WebHost())
 	}
 	Write(dest + "/index.html", page)
-	Copy(PLATFORMS + "/web/export_presets.cfg", project + "/export_presets.cfg")
-	ImportProject(project, Parent(project) + "/import.log")
-	Run(Engine(), ["--headless", "--path", project, "--export-pack", "Web", Absolute(dest + "/game.pck")], "", Parent(project) + "/export.log")
+	ExportWebPack(project, dest + "/game.pck")
 	Println(Absolute(dest))
 }
 

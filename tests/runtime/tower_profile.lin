@@ -1,0 +1,101 @@
+//! Test-only Windows benchmark. This is one deterministic simulation step
+//! followed by the same two presentation functions used by OnCommand(11).
+import godot
+import services
+import std.time
+import src.gameplay.session
+import src.gameplay.battle
+import src.gameplay.field
+import src.view
+
+fun EngineBytes() -> I64 {
+    let top = godot.Mark()
+    defer { godot.ReleaseTo(top) }
+    godot.Singleton("OS").Call("get_static_memory_usage").Integer()
+}
+
+fun SuiteStep(t: ^Suite,g: ^Game) {
+    Restart(g)
+    // Same per-tick early return as the game host. Measure repeated polls
+    // separately from an orientation change, input delivery and combat.
+    let initial = services.Screen()
+    let polls = 1024
+    var changes: I64 = 0
+    let screenStart = time.NowNanos()
+    for _ in 0..polls {
+        if services.RefreshScreen(initial.portrait,false) { changes += 1 }
+    }
+    let screen = time.NowNanos()-screenStart
+    Probe(t,initial.ready && initial.version == services.Screen().version && changes == 0,
+        "stable viewport polling keeps the layout unchanged")
+    // Alternate the scene map and the existing mirrored test map. Validate
+    // both outside the timed sections and leave the original in the scene.
+    let original = g.play.b.lane
+    let other = OtherMap(original)
+    let readback = box field.Lane{}
+    var read: I64 = 0
+    var apply: I64 = 0
+    let road = g.roster.fieldNode.GetNode("Road").id
+    for i in 0..16 {
+        let lane = if i%2 == 0 { other } else { original }
+        let start = time.NowNanos()
+        let written = view.ApplyMap(g.roster,lane)
+        let split = time.NowNanos()
+        let loaded = view.ReadMap(g.roster,readback)
+        let finish = time.NowNanos()
+        apply += split-start
+        read += finish-split
+        if !written || !loaded || readback.count != lane.count || readback.bounds != lane.bounds ||
+            (i >= 14 && (!MatchesMap(g.roster,lane) || g.roster.fieldNode.GetNode("Road").id != road)) {
+            Probe(t,false,"Tower map replacement "+N(i))
+            TestDone(t,"TOWER_BENCH")
+            return
+        }
+        for j in 0..lane.count {
+            if readback.points[j] != lane.points[j] { Probe(t,false,"Tower road readback "+N(j)); break }
+        }
+    }
+    Probe(t,g.profile == 0 && g.play.speed == 1 && OnCommand(g,42,0,0) >= 0,"Tower baseline and autoplay")
+    let b = g.play.b
+    let before = services.PoolStats()
+    let frames: List[I64] = []
+    var logic: I64 = 0
+    var sync: I64 = 0
+    var moves: I64 = 0
+    let top = godot.Mark()
+    for frame in 0..7726 {
+        let begin = time.NowNanos()
+        let result = session.Dispatch(g.play,11,0,0)
+        let middle = time.NowNanos()
+        let ok = Present(g) && view.Present(g.roster,b,g.play.slot,g.play.card,g.profile,g.radius,g.accent)
+        godot.ReleaseTo(top)
+        let end = time.NowNanos()
+        if result < 0 || !ok || b.tick != frame+1 || b.mobCount != g.roster.enemies.count ||
+            b.shotCount != g.roster.shots.count || end < middle || middle < begin {
+            Probe(t,false,"invalid Tower step "+N(frame))
+            TestDone(t,"TOWER_BENCH")
+            return
+        }
+        logic += middle-begin
+        sync += end-middle
+        moves += b.mobCount+b.shotCount
+        frames.Push(end-begin)
+    }
+    let pool = services.PoolStats()
+    Probe(t,b.state == battle.WON && b.fault == 0 && b.kills == 119 && b.coins == 247 && b.life == 11 &&
+        b.wave == 8 && b.peakMobs == 16 && b.peakShots == 6 && b.peakEffects == 26 && b.droppedEffects == 0 &&
+        pool.busy as I64 == b.mobCount+b.shotCount && pool.reused > before.reused,"eight-wave result and pool")
+    let memory = EngineBytes()
+    frames.Sort()
+    let n = frames.Len()
+    Trace("TOWER_SAMPLE {\"round\":"+N(t.step-3)+",\"ticks\":"+N(n)+",\"logic_ns\":"+N(logic)+
+        ",\"screen_polls\":"+N(polls)+",\"screen_ns\":"+N(screen)+
+        ",\"maps\":16,\"map_read_ns\":"+N(read)+",\"map_apply_ns\":"+N(apply)+
+        ",\"points\":"+N(original.count)+",\"mirror_points\":"+N(other.count)+
+        ",\"sync_ns\":"+N(sync)+",\"p50_ns\":"+N(frames[(n-1)/2])+",\"p95_ns\":"+N(frames[(n*95-1)/100])+
+        ",\"p99_ns\":"+N(frames[(n*99-1)/100])+",\"moves\":"+N(moves)+",\"mobs\":"+N(b.peakMobs)+
+        ",\"shots\":"+N(b.peakShots)+",\"effects\":"+N(b.peakEffects)+",\"made\":"+N(pool.made-before.made)+
+        ",\"reused\":"+N(pool.reused-before.reused)+",\"engine_bytes\":"+N(memory)+"}")
+    t.step += 1
+    if t.step == 9 { TestDone(t,"TOWER_BENCH") }
+}

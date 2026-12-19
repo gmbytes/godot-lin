@@ -14,9 +14,11 @@ fun SyncEffects(t: ^Roster,b: ^battle.Battle) -> Bool {
     for i in 0..b.fxCount {
         var item = t.labels[i]
         if item.node.id == 0 {
-            let mark = godot.Mark()
-            defer { godot.ReleaseTo(mark) }
-            let child = godot.Node{id:godot.Load("res://view/effect.tscn").Call("instantiate").Id()}
+            let scene = godot.ResourceLoader.LoadPackedScene("res://view/effect.tscn")
+            if scene.id == 0 { return false }
+            let child = scene.Instantiate()
+            _ = scene.Release()
+            if child.id == 0 { return false }
             if !t.effects.AddChild(child) { _ = child.FreeDetached(); return false }
             item = EffectLabel{
                 node:child.AsNode2D(); damage:child.GetLabel("Amount/Damage")

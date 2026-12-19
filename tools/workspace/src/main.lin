@@ -462,8 +462,7 @@ pub fun Main() -> I64 {
 			if cmd == "export" || g.platform == "wechat" { return 0 }
 		}
 		if g.platform == "wechat" {
-			Write(g.root + "/page.html", WebPage(g))
-			Run("node", ["tests/platforms/wechat.mjs", "test", g.id, g.root, g.path], "", "")
+			CheckWechatBrowser(g)
 		} else if g.target == WEB {
 			Run("node", ["tests/platforms/web.mjs", cmd, g.id, g.path, g.platform, opt.port.ToString()], "", "")
 		} else if g.target.EndsWith("-android") {
