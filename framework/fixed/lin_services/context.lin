@@ -3,6 +3,7 @@
 import godot
 
 struct Context {
+    usage: ServiceUsage = ServiceUsage{}
     timings: Timings = Timings{}
     metrics: ScreenMetrics = ScreenMetrics{}
     gravity: GravityDirection = GravityDirection{}
@@ -11,10 +12,11 @@ struct Context {
     sceneOwner: I32 = 0
     navigation: Navigation = Navigation{}
     mounts: UIMounts = UIMounts{}
-    instances: Array[UIInstance,32] = Array.Zero()
+    instances: Array[UIInstance,CAP_MOUNTS] = Array.Zero()
     catalog: Catalog = Catalog{}
     audio: Mixer = Mixer{}
     cache: Cache = Cache{}
+    loader: AssetLoader = AssetLoader{}
     pool: Pool = Pool{}
     data: godot.Retained = godot.Retained{}
     events: Events = Events{}
@@ -27,7 +29,7 @@ struct Context {
     token: I32 = 0
     first: I32 = 0
     count: I32 = 0
-    outbox: Array[Message,32] = Array.Zero()
+    outbox: Array[Message,CAP_REQUESTS] = Array.Zero()
     response: godot.Retained = godot.Retained{}
     ticks: I64 = 0
     exitCode: I64 = -1
@@ -115,7 +117,7 @@ pub fun Take() -> Message {
     if ctx.count <= 0 { return Message{} }
     let message = ctx.outbox[ctx.first]
     ctx.outbox[ctx.first] = Message{}
-    ctx.first = (ctx.first + 1) % 32
+    ctx.first = (ctx.first + 1) % CAP_REQUESTS
     ctx.count -= 1
     if message.reply > 0 { ReturnReply() }
     message

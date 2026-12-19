@@ -12,28 +12,32 @@ fun NewOwner() -> I32 {
 
 fun DropOwner(owner: I32) {
     if owner <= 0 || scope == 0 { return }
+    DropAssetJobs(owner)
     DropReaders(owner)
     let ctx = Current()
     for i in 0..8 {
         if ctx.net.queue[i].owner == owner { RemoveTransfer(i as I32) }
     }
     let bus = &ctx.events
-    for i in 0..32 {
-        if bus.timers[i].owner == owner { bus.timers[i] = ClockItem{} }
+    for i in 0..CAP_TIMERS {
+        if bus.timers[i].owner == owner { bus.timers[i] = ClockItem{}; ctx.usage.timers.used -= 1 }
+    }
+    for i in 0..CAP_LISTENERS {
         if bus.listeners[i].owner == owner {
             _ = bus.listeners[i].key.Release()
             bus.listeners[i] = Listener{}
+            ctx.usage.listeners.used -= 1
         }
     }
     // Stable compaction in the bounded ring preserves the order of unrelated replies.
     var kept: I32 = 0
     let count = bus.pending
     for i in 0..count {
-        let at = (bus.first+i as I32)%64
+        let at = (bus.first+i as I32)%CAP_NOTICES
         let entry = bus.inbox[at]
         bus.inbox[at] = Notice{}
         if entry.owner == owner { _ = entry.payload.Release(); continue }
-        bus.inbox[(bus.first+kept)%64] = entry
+        bus.inbox[(bus.first+kept)%CAP_NOTICES] = entry
         kept += 1
     }
     bus.pending = kept

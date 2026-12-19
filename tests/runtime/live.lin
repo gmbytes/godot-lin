@@ -29,7 +29,14 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
         t.flag = true
     }
     services.TickUpdate()
-    if services.UpdateReady() { _ = ActivateUpdate(g) }
+    if services.UpdateReady() {
+        let keys = services.Manifest().Get("assets").Call("keys").Call("slice",godot.Int(0),godot.Int(1))
+        let waiting = services.PreloadAsync(keys)
+        let pending = waiting.Progress().state == services.PRELOAD_PENDING
+        _ = ActivateUpdate(g)
+        Probe(t,pending && waiting.Progress().state == 0 && !waiting.Cancel() &&
+            services.CacheStats().reserved == 0,"catalog cutover retires outstanding preload jobs")
+    }
     if services.Updating() { return }
     let code = services.UpdateStatus()
     let version = services.Profile()

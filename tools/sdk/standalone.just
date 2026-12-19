@@ -89,6 +89,7 @@ patch *$SDK_ARGS: _boot
 paths *$SDK_ARGS: _boot
     {{boot}} exec paths @GAME@
 
+# 添加 --stress 使用隔离的大容量配置
 services *$SDK_ARGS: _boot
     {{boot}} exec services @GAME@
 

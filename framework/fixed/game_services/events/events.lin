@@ -28,9 +28,9 @@ pub struct Notice {
 }
 
 struct Events {
-    listeners: Array[Listener,32] = Array.Zero()
-    timers: Array[ClockItem,32] = Array.Zero()
-    inbox: Array[Notice,64] = Array.Zero()
+    listeners: Array[Listener,CAP_LISTENERS] = Array.Zero()
+    timers: Array[ClockItem,CAP_TIMERS] = Array.Zero()
+    inbox: Array[Notice,CAP_NOTICES] = Array.Zero()
     pending: I32 = 0
     first: I32 = 0
     dropped: I64 = 0
@@ -47,7 +47,7 @@ pub fun Dropped() -> I64 { Current().events.dropped }
 // cannot use this capacity. Dispatch transfers the credit to the async job.
 pub fun ReservedReplies() -> I32 { Current().events.reserved }
 
-fun NoticeRoom() -> Bool { Pending()+ReservedReplies() < 64 }
+fun NoticeRoom() -> Bool { Pending()+ReservedReplies() < CAP_NOTICES }
 
 fun TrackInbox() {
     let bus = &Current().events
@@ -82,7 +82,7 @@ fun NotifyOwner(action: I32,status: I32,source: I32,value: godot.V,owner: I32) -
     if !NoticeRoom() { bus.dropped += 1; return false }
     let data = if value.Valid() { value.Keep() } else { godot.Retained{} }
     if value.Valid() && data.ticket == 0 { bus.dropped += 1; return false }
-    bus.inbox[(bus.first+bus.pending)%64] = Notice{action:action; status:status; source:source; payload:data; owner:owner}
+    bus.inbox[(bus.first+bus.pending)%CAP_NOTICES] = Notice{action:action; status:status; source:source; payload:data; owner:owner}
     bus.pending += 1
     TrackInbox()
     true
@@ -93,7 +93,7 @@ pub fun Receive() -> Notice {
     if bus.pending == 0 { return Notice{} }
     let item = bus.inbox[bus.first]
     bus.inbox[bus.first] = Notice{}
-    bus.first = (bus.first+1)%64
+    bus.first = (bus.first+1)%CAP_NOTICES
     bus.pending -= 1
     item
 }
@@ -118,14 +118,15 @@ fun ListenOwner(topic: String,action: I32,once: Bool,owner: I32) -> Bool {
     defer { godot.ReleaseTo(mark) }
     let bus = &Current().events
     var slot: I32 = -1
-    for i in 0..32 {
+    for i in 0..CAP_LISTENERS {
         let item = bus.listeners[i]
         if item.action == 0 && slot < 0 { slot = i as I32 }
         if item.action == action && item.key.Read().Is(topic) { return false }
     }
-    if slot < 0 { return false }
+    if slot < 0 { Current().usage.listeners.rejected += 1; return false }
     let key = godot.Str(topic).Keep()
     if key.ticket == 0 { return false }
+    Claim(&Current().usage.listeners)
     bus.listeners[slot] = Listener{key:key; action:action; once:once; owner:owner}
     true
 }
@@ -134,11 +135,12 @@ pub fun Unlisten(topic: String,action: I32) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let bus = &Current().events
-    for i in 0..32 {
+    for i in 0..CAP_LISTENERS {
         let item = bus.listeners[i]
         if item.action == action && item.key.Read().Is(topic) {
             _ = item.key.Release()
             bus.listeners[i] = Listener{}
+            Current().usage.listeners.used -= 1
             return true
         }
     }
@@ -149,18 +151,19 @@ fun Publish(topic: godot.V,value: godot.V) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let bus = &Current().events
-    for i in 0..32 {
+    for i in 0..CAP_LISTENERS {
         let item = bus.listeners[i]
         if item.action == 0 || !Same(item.key.Read(),topic) { continue }
         if NotifyOwner(item.action,1,2,value,item.owner) && item.once {
             _ = item.key.Release()
             bus.listeners[i] = Listener{}
+            Current().usage.listeners.used -= 1
         }
     }
 }
 
 fun CloseEvents() {
     for Pending() > 0 { _ = Receive().payload.Release() }
-    for i in 0..32 { _ = Current().events.listeners[i].key.Release() }
+    for i in 0..CAP_LISTENERS { _ = Current().events.listeners[i].key.Release() }
     Current().events = Events{}
 }

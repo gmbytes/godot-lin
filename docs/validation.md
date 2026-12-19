@@ -112,6 +112,8 @@ Windows x64 中也存在入口清零覆盖参数的问题。给函数传入 `13.
 
 Lin 0.16.1 已生成 `DT_INIT_ARRAY` 和 `DT_FINI_ARRAY`。项目沿用官方入口，加载线程在初始化完成后释放运行时线程状态。签名前的 [ELF 检查](../tools/workspace/src/elf.lin)验证架构、重定位、入口地址指向的可执行段与 RELRO，并拒绝共享库引入 `__libc_start_main`。无托管运行时的 `--bare` 探针单独验证。
 
+Lin 0.16.1 的 `runtime/platform.lin` 为 Android 和 Linux 声明了同一个 `PlatErrnoPtr` 外部符号。雷电两种架构均在加载 `libgame.so` 时报告 `cannot locate symbol "__errno_location"`，随后无法创建 `LinHost`。在[原生适配](../framework/platforms/native/lin_0_16_1_native.patch)中，Android 的 `libc.so` 导入使用 Bionic 的 `__errno`，动态字符串表和 SysV 符号哈希使用同一名称。Linux 继续使用 `__errno_location`。构建检查和[独立加载检查](../tests/platforms/elf_check.mjs)都会拒绝错误的 Android 导入。修改适配会改变原生固定包指纹，升级时重建固定包与对应补丁。
+
 Android 15 开始支持 16 KiB 内存页。[Android 官方指南](https://developer.android.com/guide/practices/page-sizes?hl=zh-cn)要求同时检查 `arm64-v8a` 和 `x86_64`。Google Play 要求以 Android 15（API 35）及以上为目标的应用在 64 位设备上支持 16 KiB。根据 2026-12-18 查阅的指南，从 2027-02-01 起，不符合要求的应用更新将无法发布。
 
 项目把这项兼容性要求落实为两道构建检查。先逐个检查 APK 内所有 `.so` 的 `LOAD` 段和 `GNU_RELRO` 尾部，再用 `zipalign -c -P 16 4` 验证签名 APK 中未压缩动态库的偏移。两种 Android ABI 都要通过。
@@ -176,27 +178,45 @@ just updates tower -p web
 just updates tower -p web-2d
 just updates tower -p wechat
 just services tower
+just services tower --stress
 just verify-tower
 ```
 
 - `just unit` 用热更记录验证 Lin 的嵌套泛型字段布局、复制后追加列表、列表扩容和下标函数调用。还会检查源码包只带当前版本的工具链补丁，并在隔离副本执行 `just new my_game --orientation portrait --output ../my_game`，验证新工程、SDK 摘要、目录保护和原工作区隔离。
 - `just binding` 运行生成器单测，检查无 GC 包并编译 Windows 与 WASM 独立验证工程。`just unit` 还会运行 WASM 测试，并从独立副本移除 `hosted.lin`，强制引用全部生成的场景入口和数学构造器进行 `--bare` 链接。
-- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。`--api` 对照 Godot 4.8 核对 72 个 ABI 字段偏移、35 个 C 接口、325 个基础 MethodBind 哈希、6 个内置容器方法、45 个类、95 组属性和 26 个信号。它还会检查 985 个运行时类的 15,214 个固定签名方法，逐一比对原生与 WASM 的公开签名和哈希，编译实际 WASM 并核对导入。15,211 个原生方法走 `ptrcall`，Web 与微信走 `gd_typed`。`GDExtensionManager.load_extension_from_function`、`OpenXRAPIExtension.transform_from_pose` 和 `OpenXRAPIExtension.set_custom_play_space` 的声明包含不透明指针，继续保留 Variant 入口，不提供从普通 Lin 值构造这些指针的能力。另会编译 9 个故意违反 NoGC 的用例，要求编译器拒绝。`--starter` 直接使用模板在隔离输出中运行 36 项首版检查，覆盖扩展画布、关联表、设置按钮触控尺寸、圆形点击遮罩、计分与重开。追加 `--orientation` 可运行与建项共用的生成流程，仅验证对应方向的首包。完整的 Windows 服务、第一次更新和回退回归由不带方向的命令执行。默认 Windows，也支持 `-p web` 和 `-p wechat`。
+- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。`--api` 对照 Godot 4.8 核对 72 个 ABI 字段偏移、35 个 C 接口、325 个基础 MethodBind 哈希、6 个内置容器方法、45 个类、95 组属性和 26 个信号。它还会检查 985 个运行时类的 15,214 个固定签名方法，逐一比对原生与 WASM 的公开签名和哈希，编译实际 WASM 并核对导入。15,211 个原生方法走 `ptrcall`，Web 与微信走 `gd_typed`。`GDExtensionManager.load_extension_from_function`、`OpenXRAPIExtension.transform_from_pose` 和 `OpenXRAPIExtension.set_custom_play_space` 的声明包含不透明指针，继续保留 Variant 入口，不提供从普通 Lin 值构造这些指针的能力。另会编译 14 个故意违反 NoGC 的用例，要求编译器拒绝。`--starter` 直接使用模板在隔离输出中运行 36 项首版检查，覆盖扩展画布、关联表、设置按钮触控尺寸、圆形点击遮罩、计分与重开。追加 `--orientation` 可运行与建项共用的生成流程，仅验证对应方向的首包。完整的 Windows 服务、第一次更新和回退回归由不带方向的命令执行。默认 Windows，也支持 `-p web` 和 `-p wechat`。
 - `just binding-scenes` 需要 `just setup`、Node.js 24、Chrome、微信导出插件和两种 LinHost 引擎。实测 Windows 115 项、Web 113 项、微信模拟 110 项。覆盖 Windows Godot、WebGL 2 和微信入口浏览器模拟，检查 UI、窗口和视口、子节点排序、节点与资源释放、道路批量换点、延迟属性、失效对象读取、名称表已满时的信号回退、物理、动画、3D、输入、音频及一万次移动。还会以 18 份故意破坏的引擎接口描述和托管分配反例验证检查能拦截错误。场景临时工程写入 `bin/games/`，成功后清理。交叉编译产物位于 `bin/reports/bindings/`。
-- Tower 的 Windows 测试共 146 项，WASM 版 144 项，包含整图存取、换图后建造和移动、损坏数据回退、敌人和投射物实例化、坐标同步、离场和重开清理。输入回归检查真实控件边界、按钮遮挡地块、弹窗拦截、卡片拖动、取消、重排时松手和候选确认只结算一次。演示在第 7726 帧完成八波，生命 11、金币 247、击败 119、漏怪 1。每波守恒条件由示例自行断言。
-- `just live tower` 用 33 项检查覆盖接口兼容、累计代码更新、资源更新、损坏拒绝和回滚。`just updates tower` 用本地回环服务模拟 CDN，检查签名、灰度、过期、缓存复用、异常中断、恢复和降级。`just services tower` 在 Windows 覆盖 224 项服务断言，包含资源依赖、对象池、存档、弹窗结果、固定容量队列、运行耗时、HTTP 和 WebSocket。
+- Tower 的 Windows 测试共 148 项，WASM 版 146 项，包含分帧加载与成组释放、整图存取、换图后建造和移动、损坏数据回退、敌人和投射物实例化、坐标同步、离场和重开清理。输入回归检查真实控件边界、按钮遮挡地块、弹窗拦截、卡片拖动、取消、重排时松手和候选确认只结算一次。演示在第 7726 帧完成八波，生命 11、金币 247、击败 119、漏怪 1。每波守恒条件由示例自行断言。
+- `just live tower` 用 37 项检查覆盖接口兼容、累计代码更新、资源更新、损坏拒绝和回滚。`just updates tower` 用本地回环服务模拟 CDN，检查签名、灰度、过期、缓存复用、异常中断、恢复和降级。`just services tower` 在 Windows 覆盖共享服务断言，包含资源依赖、对象池、存档、弹窗结果、固定容量队列、运行耗时、HTTP 和 WebSocket。
 - 本机验证日志位于 `bin/games/<id>/<目标>/`。使用 `just paths tower -p windows` 定位。测试的用户数据写入独立目录。
+- `just services tower --stress` 在隔离的固定包中同时占满 1,024 个实体槽、127 个 UI 挂载位和 97 个通知位。分别检查 71 个监听、255 个计时器、31 个请求的边界，另检查资源条目与租约、超限拒绝、复用、资源预留和作用域回收。输出 `bin/games/tower/stress/windows_x86_64/capacity.json`。用 `just services tower` 检验实际游戏容量，报告在相同目录结构的 `suites` 下。两种运行都不改写游戏清单。
 
 ### 共享框架的验收方法
 
 | 范围 | 实际检查 | 不覆盖的部分 |
 |---|---|---|
-| 编译边界 | `just check --api` 检查 173 份 Lin 源文件和 9 个应当失败的分配用例。`just unit` 用 `--bare` 链接场景绑定 | Godot 节点、Variant、游戏 VM 和脚本回调的总体内存分配 |
+| 编译边界 | `just check --api` 检查 178 份 Lin 源文件和 14 个应当失败的分配用例。`just unit` 用 `--bare` 链接场景绑定 | Godot 节点、Variant、游戏 VM 和脚本回调的总体内存分配 |
 | 自适应 | 原生和 WASM 各 744 组布局输入，横、竖各 192 组可布局、360 组方向不匹配。Tower 专项另测每端 3,072 个建造位坐标，HUD 由运行中的 Godot 检查 | 异形屏实物、系统字体与软键盘行为 |
-| 服务与版本 | Windows 实测弹窗、100 次页面和场景开关、监听与资源释放，活动对局更新 33 项，回环下载和故障注入 125 项 | 公网 CDN、商店审核及真实流量 |
+| 服务与版本 | Windows 实测弹窗、100 次页面和场景开关、监听与资源释放，活动对局更新 37 项，回环下载和故障注入 125 项 | 公网 CDN、商店审核及真实流量 |
 | 编辑和预览 | 入口与帧断点、命令命中、只读监视、LLDB 函数调用栈、配置与规则更新、失败保留原对局 | 原生逐行单步、LBC 单步、WASM 源码断点 |
 
 `just test-layout` 用 `--bare` 链接 Windows 动态库，执行没有宿主导入的 WASM，再把每个样本与 Windows 命令行程序的结果比对。`just test-layout tower` 追加地块坐标往返与消歧检查。两套测试还覆盖 15 项布局变化，包含实测视口取整和关卡参考框偏移。`just test tower` 通过 `Viewport.push_input` 注入触控，临时把设置按钮移到地块上验证不会扣费或造塔。`just replay tower` 和 `just test-layout tower` 先用无窗口 Godot 在独立副本中导出同一份[地图输入](tower_maps.md)，然后脱离引擎执行原生与 WASM 检查。两次 `scene fixture` 摘要可直接比对，玩家存档不参与。没有定义 `tests/fixture.lin` 的游戏和不带游戏名的 `just test-layout` 跳过场景准备。`just verify-tower` 则读取各平台的运行日志，需先完成对应平台的测试。已有手机记录只对当时的包有效。
+
+### Lin 0.16.1 框架与端侧复测
+
+2026-12-19，沿用 Godot 4.8 Standard。下表使用修正 Android 导入后的原生固定包。下方的升级记录保留当时的环境和计数，旧版手机结论不计入本轮。
+
+| 测试 | 实测结果 |
+|---|---|
+| 服务与压力 | Tower 正常容量和压力配置各 264 项。压力报告中实体从 1,024 回到 0，挂载位从 127 回到原有的 1，通知从 97 回到 0。在读文件的预留字节归零。故意超限留下的拒绝计数不会重置。同步读取抢先完成时，预加载复用同一份缓存，两方释放后可回收。 |
+| 模板和独立 SDK | 默认模板首包 36 项。`just check --starter` 运行默认容量和最小容量两组服务测试，各 268 项。最小容量使用 8 个实体槽、8 个 UI 挂载位、16 个通知位和 1 MiB 缓存。隔离工程验证版本锁、升级保护、回滚、共享场景同步和微信模拟存档恢复，游戏自有文件保持不变。 |
+| 资源与调试 | 活动对局 37 项，含预加载在更新和回退时失效。Windows 回环下载与故障注入 125 项。VS Code 语言服务、断点和性能、内存、事件、对象池监视通过。 |
+| Windows、Linux | Windows 连续两轮、独立导出包和 WSL Linux x86_64 每次 148 项。八波回放与原生、WASM 独立逻辑结果一致。 |
+| Android | 雷电 x86_64 和 ARM64 各 148 项并通过触控回放。ARM64 独立 QA 包两次冷启动读档递增，触控开波、音频启动、写档与后台返回通过。模拟器页大小为 4 KiB。ELF 与 APK 均通过 16 KiB 对齐检查，尚未在 16 KiB 设备上运行。小米真机待复测。 |
+| Web、精简 Web、微信 | Chrome 中各 146 项，三种入口均验证签名资源安装、重试及离线恢复。微信模拟另有 18 个 WASM 场景、11 项触控、胶囊避让和旋转。开发者工具中实测建造、开波、重启读档。新版[微信普通预览真机测试](wechat.md#lin-0161-验证记录)通过。 |
+| iOS、macOS ARM64 | `just probe tower -p ios` 和 `just probe tower -p macos` 通过交叉编译和链接检查。未做 Xcode 打包、签名或设备运行。 |
+
+测试长按时，雷电和微信模拟读取同一份[触控步骤](../examples/tower/tests/touch.json)。按住 800 毫秒并松开，检查金币仍为 180，提示为「拖到空地上松手建造，也可以点选地块」。再次按下并拖到建造位后，金币降到 120。回放保存 `bin/games/tower/android_aarch64/ldplayer/long_press.png` 和 `bin/games/tower/wechat_wasm32/wechat_long_press.png`，用于人工核对提示文字。普通拖动和长按分成两个动作，方便排查重复扣费。
 
 ### Lin 0.16.1 升级时的回归记录
 
@@ -380,6 +400,7 @@ just probe tower -p macos
 - Android 普通包按设备使用兼容渲染，雷电验收包使用模拟器专用渲染配置。真实手机和雷电 ARM64 QA 分开构建，包名末尾为 `.device`。测试会安装对应 QA 包，开始第一波，检查音频通道和存档，切到桌面再返回，冷启动复查读档。运行前让目标设备保持解锁并留在测试状态，按屏幕提示确认安装权限。播放状态需要配合实际听音。
 - `just device tower -p android-arm64` 后执行 `just test-device tower <USB设备序列号>`。雷电使用 `just device tower -p android-arm64 --emulator` 和 `just test-device tower emulator-5554 --emulator`，按实例调整序列号。结果存放在对应设备构建目录下的 `qa/result.json`。
 - 自动方向另跑 `just test-device tower <USB设备序列号> --rotation`。它安装并启动独立 QA 包，只监听游戏日志，最长等待 150 秒。保持手机解锁，竖握后横握、再竖握，每次停约两秒。脚本检查同一进程和同一次游戏初始化、布局方向及触点范围，不注入点击、不修改系统设置。报告在 `bin/games/tower/device/android_aarch64/qa/rotation/result.json`。另一侧横握、文字朝向和操作手感由人确认。
+- 重新打包后，旧的 `result.json` 可能仍在。分别核对启动和转屏报告，只有 `status` 为 `passed`、`lin` 与本次工具链一致、`apk_sha256` 匹配当前 APK 时才计入本轮。真机报告的 `kind` 为 `usb`，雷电为 `emulator`。设备未连接时保留之前的记录。
 - 如果 Android 首帧与系统旋转不同步，测试最多等待 5 秒，直到主屏和当前游戏窗口方向与设计一致。只重读窗口信息，不重复发送触控。失去焦点、点击前窗口切换或等待超时都会停止测试。
 
 ### Lin 0.13.1 升级历史记录（原生 UI 迁移前，2026-12-18）

@@ -17,10 +17,11 @@ struct Cached {
 
 struct Reader { owner: I32 = 0; token: I32 = 0; index: I32 = 0 }
 struct Cache {
-    items: Array[Cached,32] = Array.Zero()
-    readers: Array[Reader,64] = Array.Zero()
+    items: Array[Cached,CAP_ASSETS] = Array.Zero()
+    readers: Array[Reader,CAP_LEASES] = Array.Zero()
     used: I64 = 0
-    limit: I64 = 25165824
+    reserved: I64 = 0
+    limit: I64 = (CAP_CACHE_MIB as I64)*1048576
     clock: I64 = 0
     hits: I64 = 0
     misses: I64 = 0
@@ -34,7 +35,7 @@ def AssetLease {
     pub fun Read(self) -> godot.V {
         if self.token <= 0 || self.context != scope { return godot.V{} }
         let c = &Current().cache
-        let lease = c.readers[self.token % 64]
+        let lease = c.readers[self.token % CAP_LEASES]
         if lease.token != self.token || c.items[lease.index].generation != Generation() { return godot.V{} }
         c.items[lease.index].bytes.Read()
     }
@@ -42,9 +43,10 @@ def AssetLease {
     pub fun Release(self) -> Bool {
         if self.token <= 0 || self.context != scope { return false }
         let c = &Current().cache
-        let lease = c.readers[self.token % 64]
+        let lease = c.readers[self.token % CAP_LEASES]
         if lease.token != self.token { return false }
-        c.readers[self.token % 64] = Reader{}
+        c.readers[self.token % CAP_LEASES] = Reader{}
+        Current().usage.leases.used -= 1
         c.items[lease.index].refs -= 1
         true
     }
@@ -52,6 +54,7 @@ def AssetLease {
 
 pub struct Memory {
     pub bytes: I64
+    pub reserved: I64 = 0
     pub limit: I64
     pub hits: I64
     pub misses: I64
@@ -62,9 +65,9 @@ pub struct Memory {
 
 pub fun CacheStats() -> Memory {
     let c = &Current().cache
-    var stats = Memory{bytes:c.used; limit:c.limit; hits:c.hits; misses:c.misses; evicted:c.evicted}
-    for i in 0..32 { if c.items[i].bytes.ticket != 0 { stats.entries += 1 } }
-    for i in 0..64 { if c.readers[i].token != 0 { stats.leases += 1 } }
+    var stats = Memory{bytes:c.used; reserved:c.reserved; limit:c.limit; hits:c.hits; misses:c.misses; evicted:c.evicted}
+    for i in 0..CAP_ASSETS { if c.items[i].bytes.ticket != 0 { stats.entries += 1 } }
+    for i in 0..CAP_LEASES { if c.readers[i].token != 0 { stats.leases += 1 } }
     stats
 }
 
@@ -73,7 +76,7 @@ fun Evict(index: I32) {
     let slot = &c.items[index]
     for i in 0..slot.depCount { c.items[slot.deps[i]].refs -= 1 }
     _ = slot.name.Release()
-    if slot.bytes.Release() { c.evicted += 1 }
+    if slot.bytes.Release() { c.evicted += 1; Current().usage.assets.used -= 1 }
     c.used -= slot.size
     c.items[index] = Cached{}
 }
@@ -83,7 +86,7 @@ fun Evict(index: I32) {
 fun FindVictim() -> I32 {
     let c = &Current().cache
     var index: I32 = -1
-    for i in 0..32 {
+    for i in 0..CAP_ASSETS {
         let item = &c.items[i]
         if item.refs != 0 || item.name.ticket == 0 { continue }
         if item.generation != Generation() { return i as I32 }
@@ -93,8 +96,8 @@ fun FindVictim() -> I32 {
 }
 
 pub fun TrimAssets(target: I64) -> Bool {
-    if target < 0 { return false }
-    for Current().cache.used > target {
+    if target < Current().cache.reserved { return false }
+    for Current().cache.used+Current().cache.reserved > target {
         let index = FindVictim()
         if index < 0 { return false }
         Evict(index)
@@ -109,22 +112,25 @@ pub fun SetCacheLimit(bytes: I64) -> Bool {
 }
 
 fun DropAssets() {
+    DropAssetJobs(0)
     let c = &Current().cache
-    for i in 0..32 {
+    for i in 0..CAP_ASSETS {
         _ = c.items[i].name.Release()
         _ = c.items[i].bytes.Release()
     }
+    Current().usage.leases.used = 0
+    Current().usage.assets.used = 0
     Current().cache = Cache{}
 }
 
-fun PinAsset(key: godot.V,depth: I32) -> I32 {
+fun PinAsset(key: godot.V,depth: I32,prepared: godot.V,cacheOnly: Bool) -> I32 {
     if key.Type() != 4 || depth >= 16 || scope == 0 { return -1 }
     let base = godot.Mark()
     defer { godot.ReleaseTo(base) }
     let c = &Current().cache
     let generation = Generation()
     var index: I32 = -1
-    for i in 0..32 {
+    for i in 0..CAP_ASSETS {
         let item = &c.items[i]
         if item.name.ticket == 0 { index = i as I32; continue }
         if item.generation != generation || !Same(item.name.Read(),key) { continue }
@@ -135,13 +141,15 @@ fun PinAsset(key: godot.V,depth: I32) -> I32 {
         c.hits += 1
         return i as I32
     }
+    if cacheOnly { return -1 }
     let entry = Manifest().Get("assets").Call("get",key)
     if entry.Type() != 27 { return -1 }
     let size = entry.Get("size").Number() as I64
-    if size < 1 || size > c.limit { return -1 }
+    if size < 1 { return -1 }
+    if size > c.limit { Current().usage.budgetRejected += 1; return -1 }
     if index < 0 {
         index = FindVictim()
-        if index < 0 { return -1 }
+        if index < 0 { Current().usage.assets.rejected += 1; return -1 }
         Evict(index)
     }
     let item = &c.items[index]
@@ -154,29 +162,36 @@ fun PinAsset(key: godot.V,depth: I32) -> I32 {
     if deps.Valid() {
         if deps.Type() != 28 || deps.Size() > 8 { Evict(index); return -1 }
         for i in 0..deps.Size() {
-            let dependency = PinAsset(deps.At(i),depth+1)
+            let dependency = PinAsset(deps.At(i),depth+1,godot.V{},prepared.Valid())
             if dependency < 0 { Evict(index); return -1 }
             item.deps[i] = dependency
             item.depCount += 1
         }
     }
-    if !TrimAssets(c.limit-size) { Evict(index); return -1 }
-    let data = Blob(entry,false)
+    if !TrimAssets(c.limit-size) { Current().usage.budgetRejected += 1; Evict(index); return -1 }
+    let data = if prepared.Valid() { prepared } else { Blob(entry,false) }
     if data.Type() != 29 { Evict(index); return -1 }
     item.bytes = data.Keep()
     if item.bytes.ticket == 0 { Evict(index); return -1 }
     c.clock += 1
     item.stamp = c.clock
+    Claim(&Current().usage.assets)
     item.size = size
     c.used += size
+    TrackAssetBytes()
     index
+}
+
+fun TrackAssetBytes() {
+    let total = Current().cache.used+Current().cache.reserved
+    if Current().usage.bytePeak < total { Current().usage.bytePeak = total }
 }
 
 pub fun AcquireAsset(key: godot.V) -> AssetLease { AcquireOwned(key,0) }
 
 fun DropReaders(owner: I32) {
     let cache = &Current().cache
-    for i in 0..64 {
+    for i in 0..CAP_LEASES {
         let reader = cache.readers[i]
         if reader.owner == owner && reader.token > 0 {
             let lease = AssetLease{token:reader.token;context:scope}
@@ -190,16 +205,18 @@ fun AcquireOwned(key: godot.V,owner: I32) -> AssetLease {
     let start = TimingStart()
     defer { TimingEnd(TIME_ASSET,start) }
     let c = &Current().cache
-    for _ in 0..64 {
+    for _ in 0..CAP_LEASES {
         if assetSerial == 2147483647 { break }
         assetSerial += 1
-        let slot = assetSerial % 64
+        let slot = assetSerial % CAP_LEASES
         if c.readers[slot].token != 0 { continue }
-        let index = PinAsset(key,0)
-        if index < 0 { break }
+        let index = PinAsset(key,0,godot.V{},false)
+        if index < 0 { return AssetLease{} }
+        Claim(&Current().usage.leases)
         c.readers[slot] = Reader{owner:owner; token:assetSerial; index:index}
         return AssetLease{token:assetSerial; context:scope}
     }
+    Current().usage.leases.rejected += 1
     AssetLease{}
 }
 

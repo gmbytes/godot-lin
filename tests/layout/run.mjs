@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {paths} from '../../tools/editor/preview.mjs'
 import {read,write,save,run,temporary,inside,json,digest} from '../../tools/shared/host.mjs'
-import {resolveTap} from '../platforms/touch.mjs'
+import {pressDuration,resolveTap} from '../platforms/touch.mjs'
 
 const id=(process.env.LIN_ARGS||'').trim()
 const lin=path.resolve(process.argv[2])
@@ -102,6 +102,10 @@ try {
     assert.deepEqual(resolveTap([40,20],'',200,80,80,40),[100,40])
     assert.throws(()=>resolveTap({target:'go'},'UI_TARGET go 100 20 100 80',100,80))
     assert.throws(()=>resolveTap({target:'go'},'UI_TARGET go 20 20 100 80',80,100))
+    assert.equal(pressDuration({target:'go'}),0)
+    assert.equal(pressDuration({target:'card',hold_ms:800}),800)
+    for(const hold_ms of [0,1.5,5001,'800']) assert.throws(()=>pressDuration({hold_ms}))
+    assert.throws(()=>pressDuration({hold_ms:800,drop:'plot0'}))
     save('bin/reports/'+(id?id+'_':'')+'layout.json',report)
     console.log('PASS native and WASM screen matrix',report)
 } finally { tmp.close() }

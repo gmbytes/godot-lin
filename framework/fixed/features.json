@@ -3,7 +3,8 @@
     "version": 1,
     "checks": [
       "TestBus",
-      "TestPressure"
+      "TestPressure",
+      "TestServiceLimits"
     ]
   },
   "preferences": {
@@ -28,7 +29,7 @@
     "version": 1,
     "requires": ["layout"],
     "assets": ["ui/mount/ui_root.tscn"],
-    "checks": ["TestMountTree"]
+    "checks": ["TestMountTree", "TestComponents", "TestPointerGesture"]
   },
   "navigation": {
     "requires": [
@@ -42,7 +43,8 @@
     "version": 1,
     "checks": [
       "TestWindows",
-      "TestOwnership"
+      "TestOwnership",
+      "TestAsyncAssets"
     ]
   },
   "settings": {

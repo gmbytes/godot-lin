@@ -1,0 +1,61 @@
+//! Capacity counters belong to a session. No allocation or per-frame scan.
+@file:NoGC
+@file:Unsafe
+import godot
+
+struct Gauge {
+    used: I32 = 0
+    peak: I32 = 0
+    rejected: I64 = 0
+}
+
+struct ServiceUsage {
+    mounts: Gauge = Gauge{}
+    entities: Gauge = Gauge{}
+    listeners: Gauge = Gauge{}
+    timers: Gauge = Gauge{}
+    assets: Gauge = Gauge{}
+    leases: Gauge = Gauge{}
+    requestPeak: I32 = 0
+    requestRejected: I64 = 0
+    bytePeak: I64 = 0
+    budgetRejected: I64 = 0
+}
+
+fun Claim(gauge: *Gauge) {
+    gauge.used += 1
+    if gauge.used > gauge.peak { gauge.peak = gauge.used }
+}
+
+fun DescribeGauge(data: godot.V,name: String,gauge: Gauge,limit: I32) {
+    let mark = godot.Mark()
+    let row = Dict()
+    _ = Set(row,"used",godot.Int(gauge.used as I64))
+    _ = Set(row,"limit",godot.Int(limit as I64))
+    _ = Set(row,"peak",godot.Int(gauge.peak as I64))
+    _ = Set(row,"rejected",godot.Int(gauge.rejected))
+    _ = Set(row,"warning",godot.Flag(gauge.used*10 >= limit*9 || gauge.rejected > 0))
+    _ = Set(data,name,row)
+    godot.ReleaseTo(mark)
+}
+
+pub fun CapacityReport() -> godot.V {
+    let data = Dict()
+    let ctx = Current()
+    let u = &ctx.usage
+    DescribeGauge(data,"entities",u.entities,CAP_ENTITIES)
+    DescribeGauge(data,"mounts",u.mounts,CAP_MOUNTS)
+    DescribeGauge(data,"listeners",u.listeners,CAP_LISTENERS)
+    DescribeGauge(data,"timers",u.timers,CAP_TIMERS)
+    DescribeGauge(data,"requests",Gauge{used:ctx.count;peak:u.requestPeak;rejected:u.requestRejected},CAP_REQUESTS)
+    DescribeGauge(data,"notices",Gauge{used:ctx.events.pending+ctx.events.reserved;peak:ctx.events.peak;rejected:ctx.events.dropped+ctx.events.rejected},CAP_NOTICES)
+    DescribeGauge(data,"assets",u.assets,CAP_ASSETS)
+    DescribeGauge(data,"leases",u.leases,CAP_LEASES)
+    _ = Set(data,"bytes",godot.Int(ctx.cache.used))
+    _ = Set(data,"reserved_bytes",godot.Int(ctx.cache.reserved))
+    DescribeGauge(data,"preloads",ctx.loader.usage,MAX_PRELOADS)
+    _ = Set(data,"limit_bytes",godot.Int(ctx.cache.limit))
+    _ = Set(data,"peak_bytes",godot.Int(u.bytePeak))
+    _ = Set(data,"budget_rejected",godot.Int(u.budgetRejected))
+    data
+}

@@ -394,6 +394,7 @@ pub fun StageCatalog() -> Bool {
         FinishUpdate(UPDATE_IO)
         return false
     }
+    DropAssetJobs(0)
     ctx.previous = Current().catalog
     ctx.nextGeneration += 1
     ctx.swapped = true
@@ -406,6 +407,7 @@ pub fun StageCatalog() -> Bool {
 fun RevertCatalog() {
     let ctx = &Current().updater
     if !ctx.swapped { return }
+    DropAssetJobs(0)
     _ = Current().catalog.mounted.Release()
     _ = Current().catalog.directory.Release()
     Current().catalog = ctx.previous

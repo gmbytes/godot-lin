@@ -138,7 +138,8 @@ Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置�
 | 日常任务 | 入口 |
 |---|---|
 | 运行时预览配置或规则修改 | `just dev tower`，详见[编辑与调试](docs/editor.md) |
-| 验证 UI 和资源 | `just test-layout tower`、`just validate tower`、`just services tower` |
+| 验证 [UI 组件](docs/framework.md#虚拟列表分页红点和手势)和[资源加载](docs/framework.md#分帧加载与成组释放) | `just test-layout tower`、`just validate tower`、`just services tower` |
+| 检查 [NoGC 容量](docs/framework.md#按项目设置-nogc-容量)及[调试面板](docs/editor.md#调试面板与监视) | `just services tower --stress`，在 `just debug tower` 中按 F4 |
 | 对比 Lin、官方 GDScript 与 C# 的 API 调用耗时 | 阅读[性能分析与优化方案](docs/godot_api_performance.md)。用 `just bench-api --dotnet` 运行 [46 项基准](docs/validation.md#godot-api-调用性能)，在 `bin/reports/perf/bindings/index.html` 查看，`just bench-api --verify` 复核结果 |
 | 拆分调用开销和实战耗时 | `just bench-api --profile` 单测实例方法和类型转换，`just bench-api --tower` 测试窗口查询、地图切换、八波战斗的逻辑与节点同步 |
 | 回放八波并核对每一波 | `just replay tower` |

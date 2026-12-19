@@ -16,7 +16,7 @@ async function serve(dir, port, message, transform, snapshot) {
         (exists(dir+'/game.pck') || exists(dir+'/godot.zip')), 'Missing Web output: '+dir)
     const server = http.createServer(async (req,res)=>{
         try {
-            if (snapshot && req.method === 'POST' && /^\/__snapshot\/(left|right|portrait)$/.test(req.url)) {
+            if (snapshot && req.method === 'POST' && /^\/__snapshot\/(left|right|portrait|long_press)$/.test(req.url)) {
                 const chunks=[]
                 let length=0
                 for await (const chunk of req) {

@@ -10,7 +10,7 @@ struct PoolSlot {
     token: I32 = 0
 }
 struct Pool {
-    slots: Array[PoolSlot,64] = Array.Zero()
+    slots: Array[PoolSlot,CAP_ENTITIES] = Array.Zero()
     made: I64 = 0
     reused: I64 = 0
 }
@@ -38,6 +38,7 @@ def Entity {
         if item.token != self.token { return false }
         let node = godot.Node{id:item.child}
         if !node.IsValid() || node.GetParent().id != item.parent {
+            Current().usage.entities.used -= 1
             // A node moved elsewhere no longer belongs to this pool.
             *item = PoolSlot{}
             return false
@@ -47,6 +48,7 @@ def Entity {
         if !owner.RemoveChild(node) { item.token = self.token; return false }
         let actor = node.AsNode2D()
         if actor.id != 0 { _ = actor.SetPosition(0,0) }
+        Current().usage.entities.used -= 1
         item.parent = 0
         item.token = 0
         true
@@ -56,7 +58,7 @@ def Entity {
 pub fun PoolStats() -> PoolInfo {
     let pool = &Current().pool
     var info = PoolInfo{made:pool.made; reused:pool.reused}
-    for i in 0..64 {
+    for i in 0..CAP_ENTITIES {
         if pool.slots[i].child == 0 { continue }
         if pool.slots[i].token == 0 { info.idle += 1 } else { info.busy += 1 }
     }
@@ -75,7 +77,7 @@ pub fun TrimPool(keep: I32) -> I32 {
     if keep < 0 || scope == 0 { return 0 }
     var remaining = PoolStats().idle
     let count = remaining
-    for i in 0..64 {
+    for i in 0..CAP_ENTITIES {
         if remaining <= keep { break }
         if Reclaim(&Current().pool.slots[i]) { remaining -= 1 }
     }
@@ -96,11 +98,12 @@ pub fun RentScene(path: String, parent: godot.Node) -> Entity {
     let pool = &Current().pool
     var index: I32 = -1
     var idle: I32 = -1
-    for i in 0..64 {
+    for i in 0..CAP_ENTITIES {
         let item = &pool.slots[i]
         if item.child == 0 { index = i as I32; continue }
         let node = godot.Node{id:item.child}
         if !node.IsValid() {
+            if item.token > 0 { Current().usage.entities.used -= 1 }
             *item = PoolSlot{}
             index = i as I32
             continue
@@ -115,7 +118,7 @@ pub fun RentScene(path: String, parent: godot.Node) -> Entity {
         idle = i as I32
     }
     if index < 0 && idle >= 0 && Reclaim(&pool.slots[idle]) { index = idle }
-    if index < 0 { return Entity{} }
+    if index < 0 { Current().usage.entities.rejected += 1; return Entity{} }
     let item = &pool.slots[index]
     if item.child == 0 {
         let scene = godot.ResourceLoader.LoadPackedScene(path)
@@ -137,5 +140,6 @@ pub fun RentScene(path: String, parent: godot.Node) -> Entity {
         _ = Reclaim(item)
         return Entity{}
     }
+    Claim(&Current().usage.entities)
     Entity{context:scope; token:token; index:index}
 }

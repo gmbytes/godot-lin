@@ -20,7 +20,7 @@ async function service(t, extra={}) {
         },
         getFileSystemManager:()=>({
             writeFileSync:(name,data)=>files.set(name,data),
-            readFileSync:name=>files.get(name),
+            readFileSync:(name,encoding,start=0,size)=>files.get(name).slice(start,size==null?undefined:start+size),
             statSync:name=>({isFile:()=>files.has(name),size:files.get(name)?.byteLength}),
             renameSync:(name,dest)=>{files.set(dest,files.get(name)); files.delete(name)},
             unlinkSync:name=>files.delete(name)
@@ -149,6 +149,12 @@ test('WeChat user files enforce scope, lengths, temporary rename and owned byte 
     assert.equal(file(1,dest),1)
     assert.equal(file(2,dest,0,2),0)
     assert.deepEqual(labels.get(file(2,dest,0,3)),labels.get(data))
+    assert.equal(file(7,dest,0,0),3)
+    assert.deepEqual(labels.get(file(8,dest,1,2)),new Uint8Array([8,9]))
+    for (const [start,size] of [[-1,1],[3,1],[1,3],[0,0],[0,1048577],[0.5,1],[1,1.5]]) {
+        assert.equal(file(8,dest,start,size),0)
+    }
+    assert.equal(file(8,add('user://lin/../outside'),0,1),0)
     assert.equal(file(4,dest),1)
     assert.equal(files.size,0)
 })

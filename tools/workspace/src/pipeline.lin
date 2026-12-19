@@ -9,7 +9,14 @@ fun Preset(g: Game) -> Bool {
 
 fun Stage(g: Game, root: String) -> List[RuleSet] {
 	let services = ServiceSources()
-	let features = Features(g.path)
+	var features = Features(g.path)
+	if g.purpose == "stress" {
+		Require(g.suite == "services","Stress capacities belong to service tests")
+		let plan = StressCapacity()
+		Require(plan.error == "",plan.error)
+		features.capacity = plan.source
+		Println("Isolated service stress build\n" + plan.source)
+	}
 	let game = if g.suite == "bindings" { List[SourceFile].New() } else { GameSources(g.path) }
 	let work = root + "/source"
 	let modules = root + "/modules"

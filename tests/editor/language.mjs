@@ -49,7 +49,8 @@ try {
     const symbol=recipe.hover ?? 'services.Host'
     const hover = await send('textDocument/hover',{textDocument,position:find(file,symbol.slice(0,-1))})
     assert(JSON.stringify(hover).includes(symbol.split('.').at(-1)))
-    const go = await send('textDocument/definition',{textDocument,position:find(file,'services.Hos')})
+    const definition=recipe.definition ?? 'services.Host'
+    const go = await send('textDocument/definition',{textDocument,position:find(file,definition.slice(0,-1))})
     const target = slash(path.relative(root,fileURLToPath((Array.isArray(go)?go[0]:go).uri)))
     assert.match(target,/^framework\/fixed\/.*\.lin$/)
     console.log('PASS hover and definition',target)

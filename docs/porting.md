@@ -81,6 +81,8 @@ fun ReadView(g: ^Game, kind: I64) -> List[I32]
 
 ## 管理服务
 
+迁移项目后先用 `just services <id>` 检查实际容量，再用 `just services <id> --stress` 验证高压下的拒绝、退订和归还。列表、分页、红点与单指手势可直接复用[通用组件](framework.md#虚拟列表分页红点和手势)，按钮与业务事件仍由项目定义。
+
 [框架服务](../framework/fixed/lin_services/services.lin)和[绑定](../framework/bindings/)使用 `@file:NoGC`，用固定容量队列和句柄跨帧保存数据。游戏源代码和 VM 边界可使用受管对象。每个游戏会话各自拥有事件、资源、音频、存档和更新状态。
 
 在 Lin 文件中 `import services`。下表的函数均使用 `services.` 前缀。
@@ -89,15 +91,15 @@ fun ReadView(g: ^Game, kind: I64) -> List[I32]
 |---|---|---|
 | 日志、诊断、事件 | `Log`、`LogPolicy`、`Emit`、`Listen`、`Unlisten`、`Schedule`、`CancelTimer` | 区分排队请求与立即调用，停止时释放监听。 |
 | UI、流程、场景 | `OpenUI`、`CloseUI`、`EnterFlow`、`ShowScene` | 注册对应的视图或场景后再按 ID 调用。 |
-| 实体与声音 | `RentScene`、`PoolStats`、`TrimPool`、`PlaySound`、`Chime` | 通过 `entity.Node()` 访问实例，归还时调用 `entity.Return()`。再次租用时由游戏重置业务状态。对象池最多 64 项。 |
+| 实体与声音 | `RentScene`、`PoolStats`、`TrimPool`、`PlaySound`、`Chime` | 通过 `entity.Node()` 访问实例，归还时调用 `entity.Return()`。再次租用时由游戏重置业务状态。对象池默认最多 64 项，可按项目配置。 |
 | HTTP、下载、WebSocket | `Fetch`、`Download`、`Enqueue`、`CancelTransfer`、`ConnectChannel`、`SendText`、`DisconnectChannel` | 可排队 8 个下载，按优先级和先后顺序处理。下载校验 SHA-256，再以临时文件替换。 |
 | 资源、配置、语言 | `ReadConfig`、`Translate`、`AcquireAsset`、`CacheStats`、`SetCacheLimit`、`TrimAssets` | 资源使用如 `textures/star` 的逻辑 ID，依赖和缓存见下文。 |
 | 偏好和存档 | `WriteSetting`、`ReadSetting`、`Save`、`Load`、`SaveState`、`LoadRecord`、`Migrate` | 根值为 JSON 对象。`_lin_` 开头的槽位留给框架。主档校验失败时自动尝试备份。 |
 | 版本与恢复 | `PullUpdate`、`CancelUpdate`、`RestoreUpdate`、`UpdateStatus` | 详见[签发和恢复](updates.md)。 |
 
-**异步请求**　带 `reply` 参数时填正数操作码。返回 `true` 只表示请求已入队。每个会话最多排队 32 条，每条的三个字符串参数合计不超过 8192 字节。宿主后续调用 `OnCommand(g, reply, status, source)`。在回调内用 `services.ReplyValue()` 读取 Variant，或用 `services.ReplyBytes()` 读取字节，跨帧使用需单独持有并释放。普通服务成功为 1、失败为 0。HTTP 请求完成时返回状态码，本地错误可为负数。WebSocket 的 1、2、3 分别表示连接、数据、关闭。
+**异步请求**　带 `reply` 参数时填正数操作码。返回 `true` 只表示请求已入队。每个会话默认最多排队 32 条，每条的三个字符串参数合计不超过 8192 字节。宿主后续调用 `OnCommand(g, reply, status, source)`。在回调内用 `services.ReplyValue()` 读取 Variant，或用 `services.ReplyBytes()` 读取字节，跨帧使用需单独持有并释放。普通服务成功为 1、失败为 0。HTTP 请求完成时返回状态码，本地错误可为负数。WebSocket 的 1、2、3 分别表示连接、数据、关闭。
 
-**资源依赖**　在 `game.json` 中增加 `"asset_dependencies": {"config/level": ["textures/star"]}`。资源 ID 要与实际文件对应。构建和加载时检查缺失、重复、循环以及深度，单项最多 8 个直接依赖，链最长 16 层。缓存默认 24 MiB、最多 32 个条目和 64 个持有句柄。`AcquireAsset` 成功后通过 `lease.Read()` 取值，用完调用 `lease.Release()`。仍在使用的条目及依赖不能被淘汰。可参考[资源缓存](../framework/fixed/game_resources/cache.lin)和[服务测试](../tests/runtime/services.lin)。
+**资源依赖**　在 `game.json` 中增加 `"asset_dependencies": {"config/level": ["textures/star"]}`。资源 ID 要与实际文件对应。构建和加载时检查缺失、重复、循环以及深度，单项最多 8 个直接依赖，链最长 16 层。缓存默认 24 MiB、32 个条目和 64 个持有句柄。用 [capacity 配置](framework.md#按项目设置-nogc-容量)调整定长数组，用 [PreloadAsync](framework.md#分帧加载与成组释放)分帧读取整组依赖。`AcquireAsset` 成功后通过 `lease.Read()` 取值，用完调用 `lease.Release()`。仍在使用的条目及依赖不能被淘汰。可参考[资源缓存](../framework/fixed/game_resources/cache.lin)和[服务测试](../tests/runtime/services.lin)。
 
 ## 规则和资源如何升级
 

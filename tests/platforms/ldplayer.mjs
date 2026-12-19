@@ -1,4 +1,4 @@
-import { resolveTap } from './touch.mjs'
+import { pressDuration, resolveTap } from './touch.mjs'
 import { targetReady } from './android_window.mjs'
 // Run against the explicitly selected LDPlayer instance with no ADB bridge.
 import fs from 'node:fs'
@@ -101,8 +101,11 @@ async function play() {
         else if (step.wait) await wait(()=>logs().includes(step.wait),'Missing acknowledgement '+step.wait)
         else {
             const [x,y] = resolveTap(step,logs(),width,height,w,h)
+            const duration = pressDuration(step)
             foreground()
-            if (step.drop) {
+            if (duration) {
+                device('input','swipe',String(x),String(y),String(x),String(y),String(duration))
+            } else if (step.drop) {
                 const [u,v] = resolveTap({target:step.drop},logs(),width,height,w,h)
                 device('input','swipe',String(x),String(y),String(u),String(v),'360')
             } else device('input','tap',String(x),String(y))

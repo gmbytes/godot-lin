@@ -16,7 +16,7 @@ struct Game {
     hud: godot.Node
     bound: Bool
     traces: I64 = 0
-    dragPointer: I64 = -1
+    gesture: services.Gesture = services.Gesture{}
     profile: I64 = 0
     radius: I64 = 61
     settingsOpen: Bool = false

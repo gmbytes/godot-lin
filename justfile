@@ -186,7 +186,7 @@ updates *$LIN_ARGS: _tools
     {{if LIN_ARGS =~ '(^| )wechat( |$)' { 'just plugin' } else { '' } }}
     {{tool}} updates
 
-# 运行本地服务测试
+# 运行本地服务测试，--stress 使用隔离的大容量配置
 services *$LIN_ARGS: _tools
     {{tool}} services
 

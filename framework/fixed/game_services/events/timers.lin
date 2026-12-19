@@ -21,21 +21,24 @@ pub fun ScheduleScene(delay: I64,period: I64,action: I32) -> I32 {
 
 fun ScheduleOwned(owner: I32,delay: I64,period: I64,action: I32) -> I32 {
     if scope == 0 || delay < 1 || delay > 2147483647 || period < 0 || period > 2147483647 || action <= 0 || timerSerial == 2147483647 { return 0 }
-    for i in 0..32 {
+    for i in 0..CAP_TIMERS {
         if Current().events.timers[i].token == 0 {
             timerSerial += 1
+            Claim(&Current().usage.timers)
             Current().events.timers[i] = ClockItem{owner:owner; token:timerSerial; action:action; due:Ticks()+delay; every:period}
             return timerSerial
         }
     }
+    Current().usage.timers.rejected += 1
     0
 }
 
 pub fun CancelTimer(token: I32) -> Bool {
     if token <= 0 { return false }
-    for i in 0..32 {
+    for i in 0..CAP_TIMERS {
         if Current().events.timers[i].token == token {
             Current().events.timers[i] = ClockItem{}
+            Current().usage.timers.used -= 1
             return true
         }
     }
@@ -44,12 +47,12 @@ pub fun CancelTimer(token: I32) -> Bool {
 
 fun TickTimers() {
     let bus = &Current().events
-    for i in 0..32 {
+    for i in 0..CAP_TIMERS {
         let item = &bus.timers[i]
         if item.token == 0 || item.due > Ticks() { continue }
         let empty = godot.V{}
         if NotifyOwner(item.action,1,item.token,empty,item.owner) {
-            if item.every > 0 { item.due = Ticks()+item.every } else { *item = ClockItem{} }
+            if item.every > 0 { item.due = Ticks()+item.every } else { *item = ClockItem{}; Current().usage.timers.used -= 1 }
         }
     }
 }

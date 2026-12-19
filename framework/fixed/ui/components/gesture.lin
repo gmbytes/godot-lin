@@ -1,0 +1,80 @@
+//! Pure single-pointer state. Feed normalized Input, monotonic milliseconds
+//! and a layout or scope version. An empty Input ticks the long-press timer.
+@file:NoGC
+
+pub const GESTURE_DOWN: I32 = 1
+pub const GESTURE_CLICK: I32 = 2
+pub const GESTURE_DRAG_START: I32 = 3
+pub const GESTURE_DRAG: I32 = 4
+pub const GESTURE_DROP: I32 = 5
+pub const GESTURE_HOLD: I32 = 6
+pub const GESTURE_RELEASE: I32 = 7
+pub const GESTURE_CANCEL: I32 = 8
+
+pub struct Gesture {
+    pub change: I32 = 0
+    pub active: Bool = false
+    pub held: Bool = false
+    pub dragging: Bool = false
+    pub pointer: I64 = -1
+    pub x: F64 = 0.0
+    pub y: F64 = 0.0
+    pub dx: F64 = 0.0
+    pub dy: F64 = 0.0
+    originX: F64 = 0.0
+    originY: F64 = 0.0
+    started: I64 = 0
+    last: I64 = 0
+    version: I64 = 0
+    slop2: F64 = 0.0
+    hold: I64 = 0
+}
+
+pub fun StartGesture(event: Input,version: I64,now: I64,slop: F64,holdMs: I64) -> Gesture {
+    if event.kind != 1 || !event.pressed || event.key != 1 || event.cancelled ||
+        now < 0 || !(slop >= 0.0 && slop <= 1048576.0) || holdMs < 0 { return Gesture{} }
+    Gesture{change:GESTURE_DOWN;active:true;pointer:event.pointer;x:event.px;y:event.py;
+        originX:event.px;originY:event.py;started:now;last:now;version:version;slop2:slop*slop;hold:holdMs}
+}
+
+def Gesture {
+    pub fun Cancel(self) -> Gesture {
+        var g = self
+        g.change = if g.active { GESTURE_CANCEL } else { 0 as I32 }
+        g.active = false
+        g.dragging = false
+        g.held = false
+        g
+    }
+
+    pub fun Step(self,event: Input,version: I64,now: I64) -> Gesture {
+        var g = self
+        g.change = 0
+        if !g.active { return g }
+        if version != g.version || now < g.last { return g.Cancel() }
+        g.last = now
+        if event.kind != 0 {
+            if event.pointer != g.pointer || (event.kind != 1 && event.kind != 3) { return g }
+            if event.cancelled { return g.Cancel() }
+            if event.kind == 1 && (event.key != 1 || event.pressed) { return g }
+            g.x = event.px
+            g.y = event.py
+            g.dx = g.x-g.originX
+            g.dy = g.y-g.originY
+            if !g.dragging && g.dx*g.dx+g.dy*g.dy > g.slop2 {
+                g.dragging = true
+                g.change = GESTURE_DRAG_START
+            } else if g.dragging { g.change = GESTURE_DRAG }
+        }
+        if !g.dragging && !g.held && g.hold > 0 && now-g.started >= g.hold {
+            g.held = true
+            g.change = GESTURE_HOLD
+        }
+        if event.kind == 1 {
+            g.active = false
+            if g.dragging { g.change = GESTURE_DROP } else if g.held && g.change != GESTURE_HOLD { g.change = GESTURE_RELEASE } else if !g.held { g.change = GESTURE_CLICK }
+            g.dragging = false
+        }
+        g
+    }
+}

@@ -2,6 +2,10 @@
   "title": "Lin Tower",
   "product": "tower",
   "display": {"orientation": "auto"},
+  "capacity": {
+    "entities": 128, "mounts": 48, "listeners": 48, "timers": 64,
+    "notices": 96, "assets": 48, "leases": 96
+  },
   "features": ["ui_mount", "settings", "confirm", "loading", "retry"],
   "android_id": "org.godotengine.lintower",
   "debug_view": ["state", "tick", "wave", "life", "coins", "kills", "leaks", "skill", "last_hit", "last_pay", "card", "slot", "speed", "power", "reward", "enemies", "shots", "effects", "paused", "autoplay"],

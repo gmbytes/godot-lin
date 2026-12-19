@@ -3,6 +3,7 @@
     {"target":"settings"}, {"wait":"TOWER_SETTINGS open"},
     {"target":"settings_toggle"}, {"wait":"TOWER_SETTINGS changed"},
     {"target":"settings_toggle"}, {"target":"settings_back"}, {"wait":"TOWER_SETTINGS closed"},
+    {"target":"card","hold_ms":800}, {"wait":"TOWER_INPUT op=20 result=180"}, "long_press",
     {"target":"card","drop":"plot0"}, {"wait":"TOWER_INPUT op=30 result=120"}, {"target":"upgrade"},
     {"target":"more"}, {"wait":"UI_TARGET quick_rule1 "}, {"target":"quick_rule1"}, "upgrade",
     {"target":"go"}, 2000,
@@ -11,6 +12,7 @@
   ],
   "expect": [
     "TOWER_SETTINGS open", "TOWER_SETTINGS changed", "TOWER_SETTINGS closed",
+    "TOWER_INPUT op=20 result=180",
     "TOWER_INPUT op=30 result=120",
     "TOWER_INPUT op=40 result=60",
     "TOWER_PROFILE id=1 damage=18 reward=9",

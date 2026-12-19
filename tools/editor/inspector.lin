@@ -90,6 +90,7 @@ fun EditorBreak(game: ^Game) -> Bool {
         let test = godot.Singleton("OS").Call("get_environment",godot.Str("LIN_DEBUG_TEST_COMMAND")).Call("to_int").Integer()
         if test > 0 && test <= 2147483647 { _ = services.Schedule(10,0,test as I32) }
         _ = godot.Obj(services.Host().id).Call("set_process_mode",godot.Int(3))
+        if godot.Singleton("OS").Call("get_environment",godot.Str("LIN_DEBUG_TEST_PANELS")).Is("1") { CheckInspector() }
         reason = "entry"
     } else if debuggerStep { debuggerStep = false; reason = "step" }
     if action.Is("pause") { reason = "pause" }
@@ -110,6 +111,8 @@ fun EditorBreak(game: ^Game) -> Bool {
 }
 
 unsafe var debuggerVisible = false
+unsafe var debugPanel: I64 = 0
+unsafe var debugPage: I64 = 0
 unsafe var timingLine = ""
 unsafe var timingTick: I64 = -30
 unsafe var debuggerLayer = godot.Layer{}
@@ -117,6 +120,8 @@ unsafe var debuggerLayer = godot.Layer{}
 fun EditorRelease() {
     if debuggerLayer.Valid() { debuggerLayer.Close(); debuggerLayer = godot.Layer{} }
     debuggerVisible = false
+    debugPanel = 0
+    debugPage = 0
     timingLine = ""
     timingTick = -30
     debuggerPaused = false
@@ -128,12 +133,40 @@ fun EditorRelease() {
 }
 
 fun EditorInput(input: services.Input) -> Bool {
-    if input.kind != 2 || input.key != 4194334 { return false }
-    if input.pressed {
-        debuggerVisible = !debuggerVisible
-        if debuggerVisible { EditorOverlay() } else if debuggerLayer.Valid() { _ = debuggerLayer.Open() }
+    if input.kind != 2 { return false }
+    let paging = debuggerVisible && debugPanel >= 3 && (input.key == 4194323 || input.key == 4194324)
+    if input.key != 4194334 && input.key != 4194335 && !paging { return false }
+    if !input.pressed { return true }
+    if paging {
+        if input.key == 4194324 { debugPage += 1 } else if debugPage > 0 { debugPage -= 1 }
+    } else {
+        debugPage = 0
+        if input.key == 4194334 {
+            debuggerVisible = !debuggerVisible
+            debugPanel = 0
+        } else {
+            debuggerVisible = true
+            debugPanel = debugPanel%4+1
+        }
     }
+    EditorOverlay()
     true
+}
+
+fun CheckInspector() {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    var ok = true
+    for i in 1..5 {
+        ok = ok && EditorInput(services.Input{kind:2;key:4194335;pressed:true}) && debugPanel == i && debuggerVisible
+        if i > 2 {
+            ok = ok && EditorInput(services.Input{kind:2;key:4194324;pressed:true}) &&
+                EditorInput(services.Input{kind:2;key:4194323;pressed:true})
+        }
+    }
+    if ok && debuggerLayer.Valid() && EditorInput(services.Input{kind:2;key:4194334;pressed:true}) && !debuggerVisible {
+        Trace("LIN_DEBUG_PANELS 4")
+    }
 }
 
 fun Outline(p: godot.Painter,r: services.Bounds,s: F64,tint: I64) {
@@ -156,11 +189,13 @@ fun EditorOverlay() {
     let a = services.Screen()
     if !debuggerLayer.Valid() {
         let font = godot.Singleton("ThemeDB").Call("get_fallback_font")
-        debuggerLayer = godot.Layer.New(services.Host(),4095,font,godot.V{})
+        let parent = if services.HasUIMount() { services.UILayer(services.UI_EXCLUSIVE) } else { services.Host() }
+        debuggerLayer = godot.Layer.New(parent,4095,font,godot.V{})
     }
     if !debuggerLayer.Valid() { return }
     let p = debuggerLayer.Open()
     if !a.ready { return }
+    if debuggerVisible && debugPanel > 0 { InspectorPanel(p,a); return }
     let s = 1.0
     let m = services.Metrics()
     Outline(p,a.safe,s,0x48ffad)
@@ -188,8 +223,138 @@ fun EditorOverlay() {
             "    net " + I64ToString(report.Get("network").Get("p95").Integer()) +
             "    update " + I64ToString(report.Get("updates").Get("p95").Integer())
     }
-    p.Rect(x,y,w,74,0xe3122130)
+    p.Rect(x,y,w,94,0xe3122130)
+    p.Text("F4   performance / memory / events / pool",x,y+84,w,14,0x8ce2b3)
     p.Text(top,x,y+20,w,14,0xb8edff)
     p.Text(bottom,x,y+41,w,14,0xffffff)
     p.Text(timingLine,x,y+62,w,14,0xb8edff)
+}
+
+// Rendered only in the debugger. The four views share the DAP snapshot format.
+fun InspectorNumber(row: godot.V,key: String) -> String {
+    let value = row.Get(key)
+    if value.Type() == 2 { return I64ToString(value.Integer()) }
+    "-"
+}
+
+fun InspectorRow(p: godot.Painter,r: services.Bounds,i: I64,text: String,tint: I64) {
+    let line = r.h/13.0
+    let y = (r.y+line*(i as F64+0.73)) as I64
+    p.Text(text,r.x as I64+8,y,r.w as I64-16,(line*0.6) as I64,tint)
+}
+
+// Each column is positioned independently. Godot's UI font is proportional.
+fun InspectorCell(p: godot.Painter,r: services.Bounds,i: I64,left: F64,width: F64,text: String,tint: I64) {
+    let cell = services.BoxAt(r.x+r.w*left/100.0,r.y,r.w*width/100.0,r.h)
+    InspectorRow(p,cell,i,text,tint)
+}
+
+fun InspectorBar(p: godot.Painter,r: services.Bounds,i: I64,used: I64,peak: I64,limit: I64,warn: Bool) {
+    if limit <= 0 { return }
+    let line = r.h/13.0
+    let x = (r.x+0.20*r.w) as I64
+    let y = (r.y+(i as F64+0.42)*line) as I64
+    let w = (0.20*r.w) as I64
+    let h = (0.18*line) as I64
+    p.Rect(x,y,w,h,0x304a61)
+    if used > 0 { p.Rect(x,y,w*used/limit,h,if warn { 0xffbd74 } else { 0x5ed3bc }) }
+    if peak > 0 { p.Rect(x+(w-2)*peak/limit,y-2,2,h+4,0xe4f3ff) }
+}
+
+fun InspectorTimes(p: godot.Painter,r: services.Bounds) {
+    let report = services.TimingReport()
+    let names: Array[String,5] = ["layout","game","asset","network","updates"]
+    let metrics: Array[String,5] = ["count","p50","p95","p99","peak"]
+    InspectorCell(p,r,1,0.0,20.0,"Time (us)",0x8ac6de)
+    for col in 0..5 {
+        InspectorCell(p,r,1,20.0+16.0*(col as F64),16.0,metrics[col],0x8ac6de)
+    }
+    for i in 0..5 {
+        let v = report.Get(names[i])
+        InspectorCell(p,r,i+2,0.0,20.0,names[i],0xebf5ff)
+        for col in 0..5 {
+            let tint = if col == 2 { 0x8ce2b3 } else { 0xebf5ff }
+            InspectorCell(p,r,i+2,20.0+16.0*(col as F64),16.0,InspectorNumber(v,metrics[col]),tint)
+        }
+    }
+    let fps = godot.Singleton("Engine").Call("get_frames_per_second").Number()
+    InspectorRow(p,r,8,"FPS  "+I64ToString(fps as I64)+"      tick  "+I64ToString(services.Ticks())+
+        "      last 120 samples per stage",0x8ce2b3)
+    InspectorRow(p,r,10,"Peak since timing started. Dashes mean no samples.",0x9cb5c8)
+}
+
+fun InspectorMemory(p: godot.Painter,r: services.Bounds) {
+    let capacity = services.CapacityReport()
+    let m = services.MemoryReport()
+    let info = if m.Get("static_available").Boolean() {
+        "Godot static  "+I64ToString(m.Get("static_bytes").Integer()/1024)+" KiB    peak  "+
+            I64ToString(m.Get("static_peak_bytes").Integer()/1024)+" KiB"
+    } else { "Godot static memory unavailable" }
+    InspectorRow(p,r,1,info,0x8ac6de)
+    InspectorRow(p,r,2,"Cache  "+InspectorNumber(m,"cache_bytes")+" + "+InspectorNumber(m,"reserved_bytes")+
+        " reserved / "+InspectorNumber(m,"limit_bytes")+" B     peak  "+InspectorNumber(m,"peak_bytes"),0x8ce2b3)
+    let names: Array[String,9] = ["entities","mounts","listeners","timers","requests","notices","assets","leases","preloads"]
+    for i in 0..9 {
+        let row = capacity.Get(names[i])
+        let warn = row.Get("warning").Boolean()
+        let tint = if warn { 0xffbd74 } else { 0xebf5ff }
+        InspectorCell(p,r,i+3,0.0,20.0,names[i],tint)
+        InspectorBar(p,r,i+3,row.Get("used").Integer(),row.Get("peak").Integer(),row.Get("limit").Integer(),warn)
+        InspectorCell(p,r,i+3,40.0,20.0,InspectorNumber(row,"used")+" / "+InspectorNumber(row,"limit"),tint)
+        InspectorCell(p,r,i+3,60.0,18.0,"peak "+InspectorNumber(row,"peak"),tint)
+        InspectorCell(p,r,i+3,78.0,22.0,"refused "+InspectorNumber(row,"rejected"),tint)
+    }
+}
+
+fun InspectorItems(p: godot.Painter,r: services.Bounds,events: Bool) {
+    let data = if events { services.InspectEvents(debugPage,8) } else { services.InspectPool(debugPage,8) }
+    debugPage = data.Get("page").Integer()
+    let summary = if events {
+        "Pending  "+InspectorNumber(data,"pending")+"    listeners  "+InspectorNumber(data,"listeners")+
+            "    timers  "+InspectorNumber(data,"timers")+"    dropped  "+InspectorNumber(data,"dropped")
+    } else {
+        "Busy  "+InspectorNumber(data,"busy")+"    idle  "+InspectorNumber(data,"idle")+
+            "    made  "+InspectorNumber(data,"made")+"    reused  "+InspectorNumber(data,"reused")
+    }
+    InspectorRow(p,r,1,summary,0x8ac6de)
+    let rows = data.Get("rows")
+    if rows.Size() == 0 { InspectorRow(p,r,5,"No active entries",0x9cb5c8) }
+    for i in 0..rows.Size() {
+        let base = godot.Mark()
+        let row = rows.At(i)
+        let slot = "#"+InspectorNumber(row,"slot")
+        InspectorCell(p,r,i+2,0.0,12.0,slot,0x8ac6de)
+        if events {
+            let detail = if row.Get("kind").Is("timer") { "due "+InspectorNumber(row,"due")+"  every "+InspectorNumber(row,"every") } else if row.Get("kind").Is("listener") { VmString(row.Get("topic").Call("left",godot.Int(18))) } else { "status "+InspectorNumber(row,"status") }
+            InspectorCell(p,r,i+2,12.0,15.0,VmString(row.Get("kind")),0xebf5ff)
+            InspectorCell(p,r,i+2,27.0,20.0,"action "+InspectorNumber(row,"action"),0xebf5ff)
+            InspectorCell(p,r,i+2,47.0,20.0,"owner "+InspectorNumber(row,"owner"),0xebf5ff)
+            InspectorCell(p,r,i+2,67.0,33.0,detail,0xebf5ff)
+        } else {
+            let state = if !row.Get("valid").Boolean() { "stale" } else if row.Get("busy").Boolean() { "busy" } else { "idle" }
+            let scene = if row.Get("scene").Type() == 4 { VmString(row.Get("scene").Call("get_file").Call("left",godot.Int(23))) } else { "" }
+            InspectorCell(p,r,i+2,12.0,14.0,state,if state == "stale" { 0xffbd74 } else { 0x8ce2b3 })
+            InspectorCell(p,r,i+2,26.0,40.0,scene,0xebf5ff)
+            InspectorCell(p,r,i+2,66.0,34.0,"id "+InspectorNumber(row,"node_id"),0xebf5ff)
+        }
+        godot.ReleaseTo(base)
+    }
+    if rows.Size() > 0 {
+        InspectorRow(p,r,11,"PgUp / PgDn       "+I64ToString(debugPage+1)+" / "+InspectorNumber(data,"pages")+
+            "        "+InspectorNumber(data,"total")+" entries",0x8ce2b3)
+    }
+}
+
+fun InspectorPanel(p: godot.Painter,a: services.LayoutSnapshot) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let w = services.Smaller(840.0,a.safe.w-8.0)
+    let h = services.Smaller(440.0,services.Smaller(a.safe.h-8.0,w*0.55))
+    if w < 160.0 || h < 104.0 { return }
+    let r = services.BoxAt(a.safe.x+(a.safe.w-w)*0.5,a.safe.y+(a.safe.h-h)*0.5,w,h)
+    p.Panel(r.x as I64,r.y as I64,w as I64,h as I64,12,0xf4122130)
+    let tabs: Array[String,4] = ["Performance","Memory & capacity","Events & timers","Object pool"]
+    InspectorRow(p,r,0,tabs[debugPanel-1]+"      "+(if debuggerPaused { "PAUSED" } else { "LIVE" }),0x92edda)
+    if debugPanel == 1 { InspectorTimes(p,r) } else if debugPanel == 2 { InspectorMemory(p,r) } else { InspectorItems(p,r,debugPanel == 3) }
+    InspectorRow(p,r,12,"F4   next panel           F3   close",0x9cb5c8)
 }

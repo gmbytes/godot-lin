@@ -73,6 +73,21 @@ try {
     run(['editor'])
     if(fs.existsSync(src+'/tests/editor.json')) run(['test-editor'])
     run(['test'])
+    const gameFile=src+'/game.json'
+    const config=json(gameFile)
+    if (['ui_mount','settings','confirm','loading','retry'].every(name=>config.features?.includes(name))) {
+        const saved=digest(gameFile)
+        const profile=dir+'/bin/games/'+id+'/windows_x86_64/source/services/_features.lin'
+        const normal=read(profile)
+        assert(normal.includes('CAP_ENTITIES: I32 = '+(config.capacity?.entities??64)+'\n'))
+        const log=run(['services','--stress'])
+        assert.match(log,/SERVICES_RESULT PASS checks=\d+ failures=0/)
+        const limits=read(dir+'/bin/games/'+id+'/stress/windows_x86_64/source/services/_features.lin')
+        assert.match(limits,/CAP_ENTITIES: I32 = 1024\b/)
+        assert.match(limits,/CAP_MOUNTS: I32 = 127\b/)
+        assert.equal(read(profile),normal,'stress changed the normal build')
+        assert.equal(digest(gameFile),saved,'stress changed the game manifest')
+    }
     assert(!fs.existsSync(dir+'/examples'))
     run(['test-layout'])
     const layout=fs.existsSync(src+'/tests/layout.json')

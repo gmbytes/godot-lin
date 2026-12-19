@@ -1,3 +1,11 @@
+// A stationary press is separate from a drag on both simulated platforms.
+export function pressDuration(step) {
+    if (step?.hold_ms===undefined) return 0
+    if (step.drop || !Number.isInteger(step.hold_ms) || step.hold_ms<1 || step.hold_ms>5000)
+        throw Error('Expected a stationary press of 1..5000 ms')
+    return step.hold_ms
+}
+
 // 控件完成布局后从实际场景读取中心，输出到外部设备的坐标使用窗口像素。
 // Older projects may still supply design points and use centered "keep" stretching.
 export function resolveTap(step,log,width,height,w=width,h=height) {

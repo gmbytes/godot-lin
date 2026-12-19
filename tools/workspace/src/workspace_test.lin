@@ -41,6 +41,24 @@ fun TestToolDirectoryInstall(t: ^testing.Test) {
 	t.Equal(Read(other + "/tool"),"other")
 }
 
+@Test
+fun TestCapacityGeneration(t: ^testing.Test) {
+    let pressure = StressCapacity()
+    t.Assert(pressure.error == "" && pressure.source.Contains("CAP_ENTITIES: I32 = 1024\n"),"stress profile")
+    let base = ServiceCapacity("{}")
+    t.Assert(base.error == "" && base.source.Contains("CAP_ENTITIES: I32 = 64\n"),"default slots")
+    let custom = ServiceCapacity("{\"capacity\":{\"entities\":384,\"notices\":117,\"timers\":63}}")
+    t.Assert(custom.error == "" && custom.source.Contains("CAP_ENTITIES: I32 = 384\n") &&
+        custom.source.Contains("CAP_NOTICES: I32 = 117\n"),"allow non-power-of-two storage")
+    t.Assert(ServiceCapacity("{ \"title\": \"A \\\"3.5\\\" { ok }\", \"capacity\": { \"assets\": 8 } }").error == "", "ignore numeric text")
+    t.Assert(ServiceCapacity("{\"capacity\":{},\"capacity\":{}}").error != "", "repeated specification")
+    for value in ["null","[]","{\"requests\":0}","{\"mounts\":129}","{\"cache_mib\":257}","{\"assets\":32.5}","{\"leases\":16e2}","{\"assets\":48,\"assets\":32}",
+            "{\"listeners\":\"12\"}","{\"typo\":100}","{\"notices\":16}","{\"notices\":256,\"assets\":128}"] {
+        let plan = ServiceCapacity("{\"capacity\":"+value+"}")
+        t.Assert(plan.error != "" && plan.source == "","invalid capacity "+value)
+    }
+}
+
 // Exercise the layout of mixed-size generic fields and copies of patch
 // records across List growth. Both paths are used by the release builder.
 struct ReleaseField[T] {
@@ -158,6 +176,7 @@ fun TestTargetLayout(t: ^testing.Test) {
 
 @Test
 fun TestOptions(t: ^testing.Test) {
+	t.Assert(Parse("services",["demo","--stress"]).stress && !Parse("services",["demo"]).stress,"explicit stress profile")
 	t.Equal(Parse("new",["demo"]).orientation,"landscape")
 	t.Equal(Parse("new",["demo"]).output,"")
 	let external = Parse("new",["my_game","--orientation","portrait","--output","../my_game"])
@@ -355,6 +374,17 @@ fun TestReleaseFixture(t: ^testing.Test) {
 	SignCatalog(base,base+"/feed/updates/"+release,dir+"/checkout/keys",os.Env("LIN_TEST_ACTION"),1)
 }
 
+
+@Test
+fun TestElfLibc(t: ^testing.Test) {
+	let names = "\0libc.so\0__errno_location\0"
+	t.Assert(CheckElfLibc(names,"x86_64-linux") == "","Linux uses glibc")
+	for target in ["x86_64-android","aarch64-android"] {
+		t.Assert(CheckElfLibc(names,target).Contains("__errno_location"),"Reject glibc on Android")
+		t.Assert(CheckElfLibc("\0libc.so\0__errno\0",target) == "","Bionic accessor")
+		t.Assert(CheckElfLibc("\0__libc_start_main\0",target) != "","Reject executable startup")
+	}
+}
 
 @Test
 fun TestElfAlignment(t: ^testing.Test) {

@@ -55,7 +55,8 @@ for(const key of ['Node.get_name','Node.set_name','Node.get_process_priority','N
     'Image.create','Tween.interpolate_value']) assert.equal(routes.get(key),'ptrcall',key)
 for(const key of ['Object.call','Object.emit_signal','Node.rpc']) assert(!routes.has(key),key)
 console.log('PASS native / WASM signatures,',routes.size-fallback.length,'ptrcall / typed,',fallback.length,'Variant')
-const probes=['services/services.lin','services/updates.lin','godot/src/variant.lin','godot/src/classes.lin',
+const probes=['services/services.lin','services/updates.lin','services/gesture.lin','services/virtual_rows.lin',
+    'services/preload.lin','services/inspect.lin','services/usage.lin','godot/src/variant.lin','godot/src/classes.lin',
     'godot/src/class_tags.lin','godot/src/ptrcall_native.lin','godot/src/variant_native.lin',
     'godot/src/instances.lin','godot/src/scene.lin']
 for (const name of probes) {

@@ -14,6 +14,7 @@ struct Options {
 	simulate: Bool = false
 	fresh: Bool = false
 	starter: Bool = false
+	stress: Bool = false
 	emulator: Bool = false
 	watch: Bool = false
 	gameArgs: List[String] = []
@@ -54,6 +55,7 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			Println("just new <game> [--orientation landscape|portrait|auto] [--output <directory>]")
 			Println("just migrate <game> [--orientation landscape|portrait|auto]")
 			Println("just build|run|test|export|preview|patch|bench|probe <game> [-p platform]")
+			Println("just services <game> [--stress]")
 			Println("just --list")
 			os.Exit(0)
 		}
@@ -63,6 +65,10 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		}
 		if arg == "--fresh" && cmd == "device" {
 			opt.fresh = true
+			continue
+		}
+		if arg == "--stress" && cmd == "services" {
+			opt.stress = true
 			continue
 		}
 		if arg == "--simulate" && cmd == "wechat-targets" {
@@ -450,7 +456,7 @@ pub fun Main() -> I64 {
 		return 0
 	}
 	if Has(["services", "live", "updates"], cmd) {
-		RuntimeChecks(g,cmd)
+		RuntimeChecks(g,cmd,opt.stress)
 		return 0
 	}
 	if cmd == "export" || cmd == "preview" || cmd == "test" && (opt.packaged || g.target != WINDOWS) {

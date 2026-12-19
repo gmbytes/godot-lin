@@ -126,11 +126,11 @@ _ = button.SetDisabled(false)
 | 运行目标 | 固定包与后端 | 当前验证范围 |
 |---|---|---|
 | Windows x86_64 | 4.8 Standard + Lin DLL | 编辑器、导出包、真实字节码、服务、进程内发布和本地 HTTP 更新 |
-| Linux x86_64 | 4.8 Linux + Lin SO | Lin 0.16.1 测试包在 QEMU 内的 Debian 通过 Tower 146 项检查，退出时句柄与上下文计数归零 |
-| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | Lin 0.16.1 双 ABI 验证包通过 ELF 和 APK 内 16 KiB 对齐检查。历史记录中 Lin 0.14.0 在 [ARM64 手机](../validation.md#lin-0140-真机验收)通过横屏开波、双音、后台恢复和冷启动读档 |
+| Linux x86_64 | 4.8 Linux + Lin SO | Lin 0.16.1 测试包在 WSL 通过 Tower 148 项检查 |
+| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | Lin 0.16.1 双 ABI 均通过雷电 148 项、触控回放及 ELF 和 APK 内 16 KiB 对齐检查。历史记录中 Lin 0.14.0 在 [ARM64 手机](../validation.md#lin-0140-真机验收)通过横屏开波、双音、后台恢复和冷启动读档 |
 | 标准 Web | Godot Web 单线程模板 + Lin WASM | 本机 Chrome WebGL 2，预置规则 |
 | 2D Web | 预制的 4.8 单线程精简模板 | Chrome WebGL 2 验证预置规则、签名资源更新和离线恢复 |
-| 微信小游戏 | 独立 Lin 导出插件、WXWebAssembly 启动模块 | Lin 0.16.1 在 Chrome 模拟微信接口下通过 144 项检查、签名资源更新和离线恢复。[普通预览真机记录](../wechat.md#lin-0140-验收)对应 Lin 0.14.0 |
+| 微信小游戏 | 独立 Lin 导出插件、WXWebAssembly 启动模块 | Lin 0.16.1 在 Chrome 模拟微信接口下通过 146 项检查、签名资源更新和离线恢复。[普通预览真机](../wechat.md#lin-0161-验证记录)通过转屏、长按、拖动、开波双音、后台返回和重启读档 |
 | iOS / macOS ARM64 | 含 Lin Runtime 的静态库 / 动态库，编译内置规则 | 交叉链接通过，Xcode 工程、签名打包和设备运行待验证 |
 
 所有目标固定使用 [Lin 0.16.1](https://github.com/linlang-dev/lin/releases/tag/0.16.1)。WASM 和 macOS 动态库使用官方编译器。Windows 游戏与 Linux x64 共用浮点参数修复。Linux 与 Android 沿用上游的初始化、退出数组，补充 ELF 链接、线程清理和 x64 浮点传参适配。Apple 静态库保留宿主入口和运行时符号修复。细节见[工具链说明](../validation.md#lin-工具链)。更换编译器后重新生成基线、签名和补丁。

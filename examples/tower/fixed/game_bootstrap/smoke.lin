@@ -267,6 +267,31 @@ fun CheckGestures(c: ^Checks,g: ^Game) {
     Restart(g)
 }
 
+fun CheckPreload(c: ^Checks) {
+    let frame = godot.Mark()
+    defer { godot.ReleaseTo(frame) }
+    let keys = services.Parse(godot.Str("[\"config/bloom\",\"config/solar\"]"))
+    let before = services.CacheStats().leases
+    let cold = services.TrimAssets(0)
+    _ = services.SetPreloadChunk(16)
+    let job = services.PreloadAsync(keys)
+    services.Pump()
+    Check(c,cold && job.Progress().state == services.PRELOAD_PENDING && job.Progress().read == 16 &&
+        services.CacheStats().reserved > 16,"split reads across service pumps")
+    for _ in 0..32 {
+        if job.Progress().state != services.PRELOAD_PENDING { break }
+        services.Pump()
+    }
+    _ = services.SetPreloadChunk(65536)
+    let group = job.Take()
+    let valid = group.Ready() && group.count == 2 &&
+        ValidateConfig(services.Parse(group.Read(0).Call("get_string_from_utf8"))) &&
+        ValidateConfig(services.Parse(group.Read(1).Call("get_string_from_utf8")))
+    let released = group.Release()
+    Check(c,valid && released && !group.Release() && services.CacheStats().leases == before &&
+        services.CacheStats().reserved == 0,"async profile group verified and released")
+}
+
 fun RunSmoke(g: ^Game) {
     let c = box Checks{}
     Check(c,services.Host().GetParent().id != 0,"live host")
@@ -275,6 +300,7 @@ fun RunSmoke(g: ^Game) {
     Check(c,godot.LabelApi.GetText(godot.Obj(g.coins.id)).Is("180") && godot.LabelApi.GetText(godot.Obj(g.life.id)).Is("12"),"HUD")
     Check(c,g.play.b.guards[2].rank == 1 && g.play.b.guards[0].rank == 0,"initial guard")
     Security(c,g)
+    CheckPreload(c)
     CheckMaps(c,g)
     Check(c,Command(g,30) == -6,"no implicit purchase")
     let layout = g.layout

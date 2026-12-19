@@ -26,9 +26,22 @@ code godot_lin.code-workspace
 
 ### 条件断点与诊断页
 
-在 `OnTick` 入口添加条件断点。可比较 `Game` 的快照整数、`Services.ticks` 或 `Services.command`。例如 `Services.ticks >= 7`、`Game.life < 5` 或 `Services.command == 20`。命令断点记录命中命令，在下一帧边界停止。监视路径支持 `Game`、`Services`、`Pages` 与 `Log`，不能执行任意代码。游戏的 `OnCommand` 入口按模板保留 `if DebugBuild() { EditorCommand(op) }`。
+在 `OnTick` 入口添加条件断点。可比较 `Game` 的快照整数、`Services.ticks` 或 `Services.command`。例如 `Services.ticks >= 7`、`Game.life < 5` 或 `Services.command == 20`。命令断点记录命中命令，在下一帧边界停止。监视路径支持 `Game`、`Services`、`Pages`、`Log` 和下文的五个诊断作用域，不能执行任意代码。游戏的 `OnCommand` 入口按模板保留 `if DebugBuild() { EditorCommand(op) }`。
 
 调试窗口按 F3 显示或隐藏安全区、世界与操作区、最后触点和缓存等信息。停止时仍可看到布局。`just native-debug tower OnCommand` 通过可用的 LLDB 调试 Windows 固定 DLL，`just native-debug tower --check` 做一次函数入口和调用栈检查。可用 `LIN_LLDB` 指定本机 LLDB。当前工具链的函数体行表不足以保证语句单步，LBC 和 WASM 也没有在这个流程下验证源码单步。
+
+### 调试面板与监视
+
+使用 `just debug tower` 或 VS Code 的「Lin · 调试游戏帧」。在游戏窗口按 F3 检查布局，F4 依次打开下表的四个面板。事件和对象池面板可按 PageUp、PageDown 翻页。暂停在帧边界时依然可以翻页，按 F3 关闭面板。开发预览 `just dev` 有独立的 F4 网络检查，普通发行包不包含编辑器面板。
+
+| 面板 | VS Code 只读监视示例 | 如何解读 |
+|---|---|---|
+| Performance | `Performance.game.p95` | 逻辑回调最近 120 次样本的 P95，单位微秒 |
+| Memory & capacity | `Memory.cache_bytes`、`Memory.reserved_bytes`、`Capacity.entities.peak` | 横条表示当前占用，白线标出峰值。占用达到 90% 或已有拒绝记录时显示橙色。缓存和在读预留分开统计。仅当 `Memory.static_available` 为真时解读 Godot 静态内存数值，不能据此计算进程总内存 |
+| Events & timers | `Events.pending`、`Events.listeners`、`Events.timers` | 依次列出待处理通知、订阅和计时器，保留作用域与操作码，省略消息载荷 |
+| Object pool | `Pool.busy`、`Pool.idle`、`Pool.reused` | 对照场景路径和父节点查找未归还的实例，检查它们是否仍有效 |
+
+调试快照保留事件与对象池的前 8 行。游戏内可调用 `services.InspectEvents(page,size)` 和 `services.InspectPool(page,size)` 查询其他页，页号从 0 开始，每页 1 至 32 行。读取只生成诊断数据，不会取走通知或租借对象。按需调用，避免把诊断开销引入平时的每帧循环。
 
 ### 读懂调试耗时
 
@@ -40,7 +53,7 @@ code godot_lin.code-workspace
 | `game` | 游戏的 `OnTick` 回调 |
 | `network` | 传输队列与 WebSocket 轮询 |
 | `updates` | 更新事务的轮询 |
-| `asset` | 每次资源租用，含依赖和命中缓存的路径 |
+| `asset` | 每次资源租用和分帧加载的推进，含依赖与缓存命中。推进内的租用会单独采样 |
 
 这些计时会包含调用的子操作，不能相加估算整帧时长。它们没有统计 GPU、异步等待全程或单独的 GC 暂停。发行配置默认关闭计时。仅在检查快照或刷新诊断页时计算分位数。
 
@@ -62,7 +75,7 @@ just dev tower --check
 
 `just test-editor <id>` 会启动真实 LSP 和 Godot 进程，验证版本、诊断、未保存编辑、撤销、补全、跳转、断点、单步、继续、暂停与退出。若提示编译器版本不符，先执行 `just lin version` 与 `just editor`，再检查 VS Code 是否打开了工作区文件。
 
-不传 ID 时，交互式终端会提示选择游戏。每个项目用 `tests/editor.json` 描述自己的源码、符号、监视值与可选的命令回放。`just bench-editor <id>` 分别对补全、诊断和配置保存做一次预热及 50 次测量。声明 `preview_rule` 的游戏额外测量规则保存。用例修改隔离副本，实际预览终点为运行进程确认激活。`bin/reports/<id>_*.json` 保留原始毫秒值、失败数和各分位数。若出现未确认的更新则停止该项，避免把后续样本混入统计。
+不传 ID 时，交互式终端会提示选择游戏。每个项目用 `tests/editor.json` 描述自己的源码、符号、监视值与可选的命令回放。`definition` 指定用于验证跳转和补全的服务符号，默认 `services.Host`，起步模板使用 `services.Screen`。`just bench-editor <id>` 分别对补全、诊断和配置保存做一次预热及 50 次测量。声明 `preview_rule` 的游戏额外测量规则保存。用例修改隔离副本，实际预览终点为运行进程确认激活。`bin/reports/<id>_*.json` 保留原始毫秒值、失败数和各分位数。若出现未确认的更新则停止该项，避免把后续样本混入统计。
 
 ### 本机实测
 

@@ -45,9 +45,9 @@ async function sandbox(wx) {
             const dir=files.get(name)===null
             return {size:dir?0:file(name).byteLength,isDirectory:()=>dir,isFile:()=>!dir}
         },
-        readFileSync(name) {
+        readFileSync(name,encoding,start=0,length) {
             if (name==='engine/godot.zip') return readPack(name)
-            return file(name).slice(0)
+            return file(name).slice(start,length==null?undefined:start+length)
         },
         mkdirSync(name, recursive) {
             check(recursive && !files.has(safe(name)),'Already exists')

@@ -6,6 +6,7 @@ struct FeaturePlan {
 	order: List[String]
 	assets: List[String]
 	autoRotate: Bool
+	capacity: String
 }
 
 fun ResolveFeature(spec: ^json.JsonValue,key: String,stack: Set[String],order: List[String]) {
@@ -46,9 +47,12 @@ fun IncludeAsset(relative: String,files: List[String],seen: Set[String]) {
 
 fun Features(folder: String) -> FeaturePlan {
 	let spec = Json(FIXED + "/features.json")
-	let cfg = Json(folder + "/game.json")
+	let raw = Read(folder + "/game.json")
+	let cfg = json.JsonValue.Parse(raw)
 	let list = cfg.Get("features")
-	let result = FeaturePlan{order:[]; assets:[]; autoRotate:Orientation(cfg) == "auto"}
+	let capacity = ServiceCapacity(raw)
+	Require(capacity.error == "",folder + "/game.json " + capacity.error)
+	let result = FeaturePlan{capacity:capacity.source; order:[]; assets:[]; autoRotate:Orientation(cfg) == "auto"}
 	Require(list.Stringify() == "null" || list.Stringify().StartsWith("["),"Expected features array in " + folder + "/game.json")
 	let requested: Set[String] = Set.New()
 	let active: Set[String] = Set.New()
@@ -94,6 +98,7 @@ fun StageFeatures(work: String,plan: FeaturePlan,preview: Bool) {
 	let spec = Json(FIXED + "/features.json")
 	let source = StringBuilder.New()
 	source.Append("@file:NoGC\npub fun HasUIMount() -> Bool { " + Has(plan.order,"ui_mount").ToString() + " }\n")
+	source.Append(plan.capacity)
 	source.Append("pub fun AutoRotate() -> Bool { " + plan.autoRotate.ToString() + " }\n")
 	source.Append("pub fun InitializePages() -> Bool {\n")
 	for name in plan.order {

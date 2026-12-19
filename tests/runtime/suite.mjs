@@ -251,8 +251,35 @@ async function services() {
         })
     })
     await listen()
-    await verify(game([String(server.address().port)],'services.log'),'SERVICES_RESULT')
+    const output=await verify(game([String(server.address().port)],'services.log'),'SERVICES_RESULT')
     assert.deepEqual([transient,timeout],[2,1],'Only idempotent opt-in requests should be retried')
+    const snapshot=tag=>{
+        const lines=output.split(/\r?\n/).filter(line=>line.startsWith(tag+' '))
+        assert.equal(lines.length,1,tag)
+        return JSON.parse(lines[0].slice(tag.length+1))
+    }
+    const loaded=snapshot('SERVICE_LOADED'), recovered=snapshot('SERVICE_RECOVERED')
+    const memory=snapshot('SERVICE_MEMORY')
+    for(const key of ['entities','notices','mounts','timers','listeners','requests','assets','leases','preloads']) {
+        const row=recovered[key]
+        const before=loaded[key]
+        for(const sample of [before,row]) {
+            assert(sample.limit>0 && sample.used>=0 && sample.used<=sample.peak && sample.peak<=sample.limit,key)
+            assert.equal(sample.warning,sample.used*10>=sample.limit*9 || sample.rejected>0,key)
+        }
+        assert.equal(row.limit,before.limit,key)
+        assert(row.peak>=before.peak && row.rejected>=before.rejected,key)
+    }
+    assert.equal(loaded.entities.used,loaded.entities.limit)
+    assert.equal(loaded.notices.used,loaded.notices.limit)
+    assert.equal(memory.cache_bytes,loaded.bytes)
+    assert.equal(memory.reserved_bytes,loaded.reserved_bytes)
+    assert.equal(memory.limit_bytes,loaded.limit_bytes)
+    assert.equal(recovered.reserved_bytes,0,'retained a partial file')
+    assert(memory.cache_bytes+memory.reserved_bytes<=memory.limit_bytes)
+    save(root+'/capacity.json',{game:id,loaded,memory,recovered})
+    console.log('PASS simultaneous capacity',loaded.entities.used,'entities,',loaded.mounts.used,'mounts,',
+        loaded.notices.used,'notices. Report',root+'/capacity.json')
 }
 try {
     if (cmd==='services') await services()

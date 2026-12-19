@@ -118,6 +118,7 @@ async function test(mode='test') {
         assert(result.includes(token),'Missing '+token+'\n'+result)
     if (recipe.auto_rotate) {
         for (const name of ['left','portrait','right']) assert(messages.includes('WX_FRAME '+name),result)
+        if (recipe.steps.includes('long_press')) assert(messages.includes('WX_FRAME long_press'),result)
         assert.equal(messages.filter(m=>m.startsWith('LIN_GAME_READY ')).length,1,result)
         console.log('PASS accelerometer-driven portrait and both landscape directions in one game session')
     }

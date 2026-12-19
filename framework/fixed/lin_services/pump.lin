@@ -69,6 +69,7 @@ pub fun Pump() {
     let snapshot = ctx.count
     for _ in 0..snapshot { DispatchService(Take()) }
     TickTimers()
+    TickAssetJobs()
     let netStart = TimingStart()
     TickTransfer()
     TickSockets()

@@ -82,6 +82,17 @@
             const data = fs.readFileSync(name);
             return data instanceof ArrayBuffer && data.byteLength === info.size ? putBytes(data) : 0;
           }
+          // A private-file preload verifies the size before the first read.
+          // Ranges are in bytes. Reject runtimes that silently ignore them.
+          if (op === 7 || op === 8) {
+            const info = fs.statSync(name, false);
+            if (!info.isFile() || !Number.isSafeInteger(info.size) || info.size < 1 || info.size > maxBytes) return 0;
+            if (op === 7) return info.size;
+            if (!Number.isInteger(other) || other < 0 || !Number.isInteger(limit) ||
+                limit < 1 || limit > 1048576 || other > info.size - limit) return 0;
+            const part = fs.readFileSync(name, undefined, other, limit);
+            return part instanceof ArrayBuffer && part.byteLength === limit ? putBytes(part) : 0;
+          }
           if (op === 3) {
             try { fs.mkdirSync(name, true); }
             catch (_) { if (!fs.statSync(name, false).isDirectory()) return 0; }

@@ -21,7 +21,8 @@ def Message {
 
 fun Request(action: I32, key: String, value: String, extra: String, reply: I32) -> Bool {
     let ctx = Current()
-    if ctx.token == 0 || ctx.count >= 32 || reply < 0 || key.Len()+value.Len()+extra.Len() > 8192 { return false }
+    if ctx.token == 0 || reply < 0 || key.Len()+value.Len()+extra.Len() > 8192 { return false }
+    if ctx.count >= CAP_REQUESTS { ctx.usage.requestRejected += 1; return false }
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let msg = Message{
@@ -32,8 +33,9 @@ fun Request(action: I32, key: String, value: String, extra: String, reply: I32) 
     }
     if msg.key.ticket == 0 || msg.value.ticket == 0 || msg.extra.ticket == 0 { msg.Close(); return false }
     if reply > 0 && !ReserveReply() { msg.Close(); return false }
-    ctx.outbox[(ctx.first+ctx.count)%32] = msg
+    ctx.outbox[(ctx.first+ctx.count)%CAP_REQUESTS] = msg
     ctx.count += 1
+    if ctx.count > ctx.usage.requestPeak { ctx.usage.requestPeak = ctx.count }
     true
 }
 

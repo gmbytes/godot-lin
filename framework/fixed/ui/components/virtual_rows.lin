@@ -1,0 +1,100 @@
+//! A fixed pool of plain Control children represents a much larger data set.
+//! All pixel arguments use the same design-space units as the layout snapshot.
+@file:NoGC
+import godot
+
+pub struct RowWindow {
+    pub first: I64 = 0
+    pub end: I64 = 0
+    pub scroll: I64 = 0
+    pub extent: I64 = 0
+    pub height: I64 = 0
+    pub viewport: I64 = 0
+}
+
+def RowWindow {
+    // Stable modulo mapping retains the physical row while its data is visible.
+    pub fun Index(self,slot: I64,slots: I64) -> I64 {
+        if slot < 0 || slot >= slots || slots < self.end-self.first || self.first >= self.end { return -1 }
+        let start = self.first%slots
+        let delta = if slot >= start { slot-start } else { slots-start+slot }
+        if delta >= self.end-self.first { return -1 }
+        self.first+delta
+    }
+}
+
+pub fun VirtualRows(total: I64,scroll: I64,viewport: I64,height: I64,overscan: I64) -> RowWindow {
+    if total < 0 || total > 2147483647 || viewport <= 0 || viewport > 1048576 ||
+        height <= 0 || height > 1048576 || overscan < 0 || overscan > 4096 { return RowWindow{} }
+    let extent = total*height
+    let maxScroll = if extent > viewport { extent-viewport } else { 0 }
+    let y = if scroll < 0 { 0 } else if scroll > maxScroll { maxScroll } else { scroll }
+    let a = y/height-overscan
+    let b = (y+viewport+height-1)/height+overscan
+    RowWindow{first:if a < 0 { 0 } else { a }; end:if b > total { total } else { b };
+        scroll:y; extent:extent; height:height; viewport:viewport}
+}
+
+// The game owns row contents. Validate capacity before changing any child.
+// The parent must be a plain Control with top-left anchored rows, not a Container.
+pub fun ArrangeRows(root: godot.Node,window: RowWindow,width: F64) -> Bool {
+    let slots = root.GetChildCount() ?? -1
+    if window.height <= 0 || window.viewport <= 0 || window.first < 0 || window.end < window.first ||
+        !(width > 0.0 && width <= 1048576.0) || slots < window.end-window.first || root.AsControl().id == 0 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if godot.Obj(root.id).Call("is_class",godot.Str("Container")).Boolean() { return false }
+    for slot in 0..slots {
+        if root.GetChild(slot).AsControl().id == 0 { return false }
+    }
+    _ = godot.Obj(root.id).Call("set_clip_contents",godot.Flag(true))
+    for slot in 0..slots {
+        let index = window.Index(slot,slots)
+        let row = root.GetChild(slot)
+        if !row.AsCanvasItem().SetVisible(index >= 0) { return false }
+        if index >= 0 && !PlaceControl(row,BoxAt(0.0,(index*window.height-window.scroll) as F64,width,window.height as F64)) { return false }
+    }
+    true
+}
+
+pub struct PageRange {
+    pub page: I64 = 0
+    pub pages: I64 = 0
+    pub first: I64 = 0
+    pub end: I64 = 0
+    pub valid: Bool = false
+}
+
+// Both item and page indices are zero based. The end index is exclusive.
+pub fun Paginate(total: I64,page: I64,size: I64) -> PageRange {
+    if size <= 0 || total < 0 { return PageRange{} }
+    if total == 0 { return PageRange{valid:true} }
+    let pages = 1+(total-1)/size
+    let p = if page < 0 { 0 } else if page >= pages { pages-1 } else { page }
+    let start = p*size
+    PageRange{valid:true; page:p; pages:pages; first:start; end:if total-start < size { total } else { start+size }}
+}
+
+pub fun BindPager(prev: godot.Button,next: godot.Button,caption: godot.Label,page: PageRange) -> Bool {
+    if !page.valid || prev.id == next.id || !prev.IsValid() || !next.IsValid() || !caption.IsValid() { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let display = if page.pages == 0 { 0 } else { page.page+1 }
+    let text = Join(Join(Decimal(display),godot.Str(" / ")),Decimal(page.pages))
+    _ = godot.Obj(caption.id).Call("set_text",text)
+    prev.SetDisabled(page.page == 0) && next.SetDisabled(display == page.pages)
+}
+
+// Use a styled Control as a dot (limit == 0) or a Label for capped counts.
+pub fun BindBadge(node: godot.Node,unread: I64,limit: I64) -> Bool {
+    if unread < 0 || limit < 0 || node.AsControl().id == 0 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let view = godot.Obj(node.id)
+    if view.Call("is_class",godot.Str("Label")).Boolean() {
+        let text = if limit == 0 || unread == 0 { godot.Str("") } else if unread > limit { Join(Decimal(limit),godot.Str("+")) } else { Decimal(unread) }
+        _ = view.Call("set_text",text)
+    } else if limit > 0 { return false }
+    _ = view.Call("set_mouse_filter",godot.Int(2))
+    node.AsCanvasItem().SetVisible(unread > 0)
+}

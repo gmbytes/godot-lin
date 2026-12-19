@@ -31,7 +31,7 @@ pub struct UIHandle {
 }
 
 fun LiveUI(h:UIHandle) -> Bool {
-    h.context > 0 && h.context == scope && h.index >= 0 && h.index < 32 && h.generation > 0 &&
+    h.context > 0 && h.context == scope && h.index >= 0 && h.index < CAP_MOUNTS && h.generation > 0 &&
         Current().instances[h.index].generation == h.generation
 }
 
@@ -51,7 +51,7 @@ fun SortUI(handle:UIHandle) -> Bool {
     let parent = godot.Node{id:item.parent}
     let key = item.key.Read()
     var pos = (parent.GetChildCount() ?? 0)-1
-    for i in 0..32 {
+    for i in 0..CAP_MOUNTS {
         let other = ctx.instances[i]
         if other.parent != item.parent || i == index as I64 || !InPlace(other) { continue }
         if other.spec.order > item.spec.order ||
@@ -71,6 +71,7 @@ fun RetireUI(index:I32,detach:Bool) {
     if item.generation == 0 { return }
     // Invalidate before synchronous Godot callbacks or listener cleanup.
     ctx.instances[index] = UIInstance{}
+    ctx.usage.mounts.used -= 1
     let key = item.key.Read()
     if ctx.navigation.exclusive == item.node { SetExclusive(0) }
     if item.spec.layer == UI_MODAL {
@@ -91,7 +92,7 @@ fun RetireUI(index:I32,detach:Bool) {
 fun ReleaseMounts() {
     let ctx = Current()
     // At viewport teardown the scene tree already owns the attached nodes.
-    for i in 0..32 {
+    for i in 0..CAP_MOUNTS {
         if ctx.instances[i].generation > 0 { _ = ctx.instances[i].key.Release() }
     }
 }
@@ -168,7 +169,7 @@ pub fun MountUI(name:String,node:godot.Node,spec:MountSpec) -> UIHandle {
     }
     let ctx = Current()
     var index:I32 = -1
-    for i in 0..32 {
+    for i in 0..CAP_MOUNTS {
         let item = ctx.instances[i]
         if item.generation > 0 && !InPlace(item) { RetireUI(i as I32,false) }
         if ctx.instances[i].generation == 0 {
@@ -183,7 +184,7 @@ pub fun MountUI(name:String,node:godot.Node,spec:MountSpec) -> UIHandle {
     }
     if node.GetParent().IsValid() || Store("panels").Call("has",key).Boolean() ||
         Store("ui_owners").Call("has",key).Boolean() { return UIHandle{error:MOUNT_CONFLICT} }
-    if index < 0 { return UIHandle{error:MOUNT_FULL} }
+    if index < 0 { ctx.usage.mounts.rejected += 1; return UIHandle{error:MOUNT_FULL} }
     let generation = NewOwner()
     let held = key.Keep()
     if held.ticket == 0 || generation == 0 { _ = held.Release(); return UIHandle{error:MOUNT_FAILED} }
@@ -199,6 +200,7 @@ pub fun MountUI(name:String,node:godot.Node,spec:MountSpec) -> UIHandle {
         _ = held.Release()
         return UIHandle{error:MOUNT_FAILED}
     }
+    Claim(&ctx.usage.mounts)
     ctx.instances[index] = UIInstance{key:held;node:node.id;parent:parent.id;spec:spec;generation:generation}
     let handle = UIHandle{context:scope;index:index;generation:generation}
     if spec.layer != UI_MODAL && !SortUI(handle) {

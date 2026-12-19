@@ -56,6 +56,18 @@ try {
     for (const [key,value] of Object.entries(recipe.inspect ?? {})) assert.equal(await read(key),String(value))
     assert.equal(await read('Services.ticks'),'0')
     assert(Number(await read('Services.cache_bytes'))>0)
+    for(const name of ['Performance','Memory','Capacity','Events','Pool']) {
+        const scope=scopes.find(v=>v.name===name)
+        assert(scope)
+        assert((await send('variables',{variablesReference:scope.variablesReference})).variables.length>0)
+    }
+    assert.equal(await read('Performance.enabled'),'true')
+    assert.equal(await read('Capacity.entities.limit'),String(cfg.capacity?.entities??64))
+    assert.equal(await read('Memory.cache_bytes'),await read('Services.cache_bytes'))
+    assert.equal(await read('Pool.busy'),await read('Services.entities'))
+    assert.equal(await read('Events.pending'),await read('Services.pending'))
+    assert.match(output.join(''),/LIN_DEBUG_PANELS 4/)
+    console.log('PASS four in-game panels, paging and diagnostic scopes')
     await send('evaluate',{expression:'Game.'+cfg.debug_view[0]+' = 999'},false)
     console.log('PASS Godot debug entry, source, scopes, locals and read-only watches')
     const source=frame0.source

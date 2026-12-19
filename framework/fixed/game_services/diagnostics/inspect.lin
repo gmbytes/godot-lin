@@ -1,0 +1,142 @@
+//! Explicit, bounded diagnostics. The read path never dequeues messages,
+//! rents nodes or retains payloads. No collection runs on a normal game tick.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub fun MemoryReport() -> godot.V {
+    let data = Dict()
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let os = godot.Singleton("OS")
+    let used = os.Call("get_static_memory_usage").Integer()
+    let peak = os.Call("get_static_memory_peak_usage").Integer()
+    let ctx = Current()
+    _ = Set(data,"static_available",godot.Flag(used > 0 && peak >= used))
+    _ = Set(data,"static_bytes",godot.Int(used))
+    _ = Set(data,"static_peak_bytes",godot.Int(peak))
+    _ = Set(data,"cache_bytes",godot.Int(ctx.cache.used))
+    _ = Set(data,"reserved_bytes",godot.Int(ctx.cache.reserved))
+    _ = Set(data,"limit_bytes",godot.Int(ctx.cache.limit))
+    _ = Set(data,"peak_bytes",godot.Int(ctx.usage.bytePeak))
+    _ = Set(data,"evicted",godot.Int(ctx.cache.evicted))
+    _ = Set(data,"budget_rejected",godot.Int(ctx.usage.budgetRejected))
+    data
+}
+
+fun InspectPage(data: godot.V,rows: godot.V,page: PageRange,total: I64) {
+    _ = Set(data,"rows",rows)
+    _ = Set(data,"total",godot.Int(total))
+    _ = Set(data,"page",godot.Int(page.page))
+    _ = Set(data,"pages",godot.Int(page.pages))
+}
+
+fun EventRow(kind: String,index: I64,action: I32,owner: I32) -> godot.V {
+    let row = Dict()
+    _ = Set(row,"kind",godot.Str(kind))
+    _ = Set(row,"slot",godot.Int(index))
+    _ = Set(row,"action",godot.Int(action as I64))
+    _ = Set(row,"owner",godot.Int(owner as I64))
+    row
+}
+
+pub fun InspectEvents(page: I64,size: I64) -> godot.V {
+    if scope == 0 || size < 1 || size > 32 { return godot.V{} }
+    let data = Dict()
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let bus = &Current().events
+    let counts = &Current().usage
+    let total = (bus.pending+counts.listeners.used+counts.timers.used) as I64
+    let part = Paginate(total,page,size)
+    let rows = Parse(godot.Str("[]"))
+    InspectPage(data,rows,part,total)
+    _ = Set(data,"pending",godot.Int(bus.pending as I64))
+    _ = Set(data,"reserved",godot.Int(bus.reserved as I64))
+    _ = Set(data,"listeners",godot.Int(counts.listeners.used as I64))
+    _ = Set(data,"timers",godot.Int(counts.timers.used as I64))
+    _ = Set(data,"dropped",godot.Int(bus.dropped))
+    _ = Set(data,"rejected",godot.Int(bus.rejected))
+    for i in 0..bus.pending {
+        if i < part.first { continue }
+        if i >= part.end { break }
+        let slot = (bus.first+i as I32)%CAP_NOTICES
+        let m = &bus.inbox[slot]
+        let base = godot.Mark()
+        let row = EventRow("pending",slot as I64,m.action,m.owner)
+        _ = Set(row,"status",godot.Int(m.status as I64))
+        _ = Set(row,"source",godot.Int(m.source as I64))
+        _ = rows.Call("append",row)
+        godot.ReleaseTo(base)
+    }
+    var cursor = bus.pending as I64
+    for i in 0..CAP_LISTENERS {
+        if cursor >= part.end { break }
+        let listener = &bus.listeners[i]
+        if listener.action <= 0 { continue }
+        if cursor >= part.first {
+            let base = godot.Mark()
+            let row = EventRow("listener",i,listener.action,listener.owner)
+            _ = Set(row,"topic",listener.key.Read())
+            _ = Set(row,"once",godot.Flag(listener.once))
+            _ = rows.Call("append",row)
+            godot.ReleaseTo(base)
+        }
+        cursor += 1
+    }
+    for i in 0..CAP_TIMERS {
+        if cursor >= part.end { break }
+        let timer = &bus.timers[i]
+        if timer.token <= 0 { continue }
+        if cursor >= part.first {
+            let base = godot.Mark()
+            let row = EventRow("timer",i,timer.action,timer.owner)
+            _ = Set(row,"due",godot.Int(timer.due))
+            _ = Set(row,"every",godot.Int(timer.every))
+            _ = rows.Call("append",row)
+            godot.ReleaseTo(base)
+        }
+        cursor += 1
+    }
+    data
+}
+
+pub fun InspectPool(page: I64,size: I64) -> godot.V {
+    if scope == 0 || size < 1 || size > 32 { return godot.V{} }
+    let data = Dict()
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let pool = &Current().pool
+    let stats = PoolStats()
+    let total = (stats.busy+stats.idle) as I64
+    let part = Paginate(total,page,size)
+    let rows = Parse(godot.Str("[]"))
+    InspectPage(data,rows,part,total)
+    _ = Set(data,"busy",godot.Int(stats.busy as I64))
+    _ = Set(data,"idle",godot.Int(stats.idle as I64))
+    _ = Set(data,"made",godot.Int(stats.made))
+    _ = Set(data,"reused",godot.Int(stats.reused))
+    _ = Set(data,"limit",godot.Int(CAP_ENTITIES as I64))
+    var cursor = 0
+    for i in 0..CAP_ENTITIES {
+        if cursor >= part.end { break }
+        let slot = &pool.slots[i]
+        if slot.child == 0 { continue }
+        if cursor >= part.first {
+            let base = godot.Mark()
+            let row = Dict()
+            let child = godot.Node{id:slot.child}
+            let live = child.IsValid()
+            _ = Set(row,"slot",godot.Int(i))
+            _ = Set(row,"node_id",godot.Int(slot.child))
+            _ = Set(row,"parent_id",godot.Int(slot.parent))
+            _ = Set(row,"busy",godot.Flag(slot.token != 0))
+            _ = Set(row,"valid",godot.Flag(live && child.GetParent().id == slot.parent))
+            if live { _ = Set(row,"scene",godot.Obj(slot.child).Call("get_scene_file_path")) }
+            _ = rows.Call("append",row)
+            godot.ReleaseTo(base)
+        }
+        cursor += 1
+    }
+    data
+}

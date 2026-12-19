@@ -23,7 +23,7 @@ pub fun RegisterUI(name: String,node: godot.Node) -> Bool {
     if PanelNode(key).IsValid() { return false }
     if panels.Call("has",key).Boolean() { ForgetPanel(key) }
     if Store("ui_owners").Call("has",key).Boolean() { return false }
-    if panels.Size() >= 64 || !Put(panels,key,godot.Int(node.id)) { return false }
+    if panels.Size() >= CAP_MOUNTS as I64 + 32 || !Put(panels,key,godot.Int(node.id)) { return false }
     _ = target.SetVisible(false)
     true
 }
@@ -98,7 +98,7 @@ pub fun UnregisterUI(name: String) -> Bool {
     // leave a live handle capable of opening a later panel with the same key.
     if HasUIMount() {
         let id = Store("panels").Call("get",key).Integer()
-        for i in 0..32 {
+        for i in 0..CAP_MOUNTS {
             let entry = Current().instances[i]
             if entry.spec.layer == UI_MODAL && entry.node == id && Same(entry.key.Read(),key) {
                 RetireUI(i as I32,true)

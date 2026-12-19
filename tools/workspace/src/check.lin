@@ -1,4 +1,5 @@
 import std.fs
+import std.json
 import std.os
 import process
 import std.path
@@ -214,14 +215,37 @@ fun LogicChecks(cmd: String,id: String) {
 	Run("node",args,"","")
 }
 
-fun RuntimeChecks(g: Game,cmd: String) {
-	var probe = LoadGame(g.id,g.path,g.output + "/suites",g.keys,"windows")
+fun RuntimeChecks(g: Game,cmd: String,stress: Bool) {
+	let out = if stress { "/stress" } else { "/suites" }
+	var probe = LoadGame(g.id,g.path,g.output + out,g.keys,"windows")
+	if stress {
+		Require(cmd == "services","Only the services suite supports --stress")
+		probe.purpose = "stress"
+	}
 	probe.suite = cmd
 	Compile(probe)
 	let project = Materialize(probe,false)
 	if cmd == "services" { Copy("tests/runtime/actor.tscn",project+"/qa_actor.tscn") }
 	ImportProject(project,probe.root + "/import.log")
 	Run("node", ["tests/runtime/suite.mjs", cmd, g.id, g.path, probe.root, g.keys, TargetCompiler(probe.target)], "", "")
+}
+
+// Exercise user-provided minimum capacities through the real manifest parser.
+// Keep both the generated files and the service build outside the starter tree.
+fun CheckStarterMinimum(tmp: String,id: String,keys: String) {
+	let folder = tmp + "/minimum"
+	RenderStarter(folder,id,"landscape")
+	let manifest = folder + "/game.json"
+	let cfg = Json(manifest)
+	let low = json.JsonValue.Parse("{\"entities\":8,\"mounts\":8,\"listeners\":8,\"timers\":8,\"requests\":8,\"notices\":16,\"assets\":8,\"leases\":8,\"cache_mib\":1}")
+	Members(cfg).Push(json.JsonEntry{key:"capacity"; val:low})
+	Write(manifest,cfg.Stringify())
+	let plan = Features(folder)
+	Require(plan.capacity.Contains("CAP_ENTITIES: I32 = 8\n") && plan.capacity.Contains("CAP_CACHE_MIB: I32 = 1\n"),
+		"Starter minimum capacity fixture missing")
+	let small = LoadGame(id,folder,tmp + "/minimum_products/" + id,keys,"windows")
+	RuntimeChecks(small,"services",false)
+	Println("PASS starter minimum capacities and 1 MiB cache")
 }
 
 fun CheckStarter(platform: String,orientation: String) {
@@ -249,7 +273,8 @@ fun CheckStarter(platform: String,orientation: String) {
 		Smoke(g,1)
 		Require(Files(g.packages + "/hot",[]).Len() == 0,"Starter contains an unexpected patch")
 		if platform == "windows" && !rendered {
-			for suite in ["services","live","updates"] { RuntimeChecks(g,suite) }
+			for suite in ["services","live","updates"] { RuntimeChecks(g,suite,false) }
+			CheckStarterMinimum(tmp,id,g.keys)
 		}
 	}
 	RemoveTree(tmp)

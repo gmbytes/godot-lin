@@ -40,6 +40,16 @@ test('hosted Lin ELF loaders accept executable constructors for all three target
     assert.deepEqual(checkGameElf(fixture(),arm),{init:0x4100,fini:0x4110})
     for(const target of ['x86_64-linux','x86_64-android']) checkGameElf(fixture(62),target)
 })
+test('Android expects Bionic errno while Linux retains the glibc import',()=>{
+    for(const target of [arm,'x86_64-android','x86_64-linux']) {
+        const data=fixture(target===arm?183:62)
+        data.write('__errno_location\0',513)
+        if(target.endsWith('-android')) assert.throws(()=>checkGameElf(data,target),/Bionic/)
+        else checkGameElf(data,target)
+        data.write('__errno\0',513)
+        checkGameElf(data,target)
+    }
+})
 test('catch missing Android constructors and unusable entry points before installation',()=>{
     for(const [offset,value,failure] of [
         [320,21,/DT_INIT/],[336,21,/DT_FINI/],[328,0,/DT_INIT/],[344,0x4240,/must differ/],

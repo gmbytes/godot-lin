@@ -19,6 +19,7 @@ function condition(expression) {
     if (field===null || (scope==='Game' && field<0) || field>1023 || value< -2147483648 || value>2147483647) return false
     return {field,op:['==','!=','>','>=','<','<='].indexOf(cmp),value}
 }
+const scopes=['Game','Services','Pages','Log','Performance','Memory','Capacity','Events','Pool']
 const objects = new Map()
 const write = msg=>process.stdout.write(frame({seq:++seq,...msg}))
 const event = (event,body={})=>write({type:'event',event,body})
@@ -66,7 +67,8 @@ function handleLine(line) {
     const {view=[],log=[],pages={},reason,...services} = snapshot
     const values = Object.fromEntries(view.map((v,i)=>[debug.labels[i] ?? '['+i+']',v]))
     objects.clear()
-    for (const [i,v] of [values,services,pages,log].entries()) objects.set(i+1,v)
+    const tables=[values,services,pages,log,services.timing_us,services.memory,services.capacity,services.events,services.pool]
+    for (const [i,v] of tables.entries()) objects.set(i+1,v)
     stopped=true
     event('stopped',{threadId:1,reason:breakpoint() && reason!=='pause'?'breakpoint':reason,allThreadsStopped:true})
 }
@@ -76,7 +78,7 @@ function start() {
     if (debug.headless) args.unshift('--headless')
     if (fs.existsSync(debug.control)) fs.unlinkSync(debug.control)
     child=spawn(debug.engine,args,{cwd:debug.root,stdio:['ignore','pipe','pipe'],windowsHide:true,
-        env:{...process.env,LIN_DEBUG_TEST_COMMAND:String(debug.op),APPDATA:path.join(debug.root,'bin/editor/appdata',debug.id)}})
+        env:{...process.env,LIN_DEBUG_TEST_COMMAND:String(debug.op),LIN_DEBUG_TEST_PANELS:debug.headless?'1':'0',APPDATA:path.join(debug.root,'bin/editor/appdata',debug.id)}})
     createInterface({input:child.stdout}).on('line',handleLine)
     createInterface({input:child.stderr}).on('line',line=>output(line,'stderr'))
     child.on('error',e=>output(e.message,'stderr'))
@@ -131,14 +133,14 @@ function request(r) {
         }
         case 'threads': return reply(r,{threads:[{id:1,name:'Godot · Lin'}]})
         case 'stackTrace': return reply(r,{stackFrames:stopped?[{id:1,name:'OnTick',source:source(debug.file),line:debug.line,column:1}]:[],totalFrames:stopped?1:0})
-        case 'scopes': return reply(r,{scopes:['Game','Services','Pages','Log'].map((name,i)=>({name,variablesReference:i+1,expensive:false}))})
+        case 'scopes': return reply(r,{scopes:scopes.map((name,i)=>({name,variablesReference:i+1,expensive:false}))})
         case 'variables': return reply(r,{variables:Object.entries(objects.get(a.variablesReference)??{}).map(([k,v])=>describe(k,v))})
         case 'evaluate': {
             const [scope,...parts]=a.expression.trim().split('.')
-            const index=['game','services','pages','log'].indexOf(scope.toLowerCase())+1
+            const index=scopes.findIndex(name=>name.toLowerCase()===scope.toLowerCase())+1
             let v = objects.get(index)
             for(const p of parts) v = v!=null && Object.hasOwn(v,p)?v[p]:undefined
-            assert(stopped && v!==undefined,'Read-only watch paths start with Game, Services, Pages or Log')
+            assert(stopped && v!==undefined,'Use a read-only path under '+scopes.join(', '))
             const data=describe(a.expression,v)
             return reply(r,{result:data.value,variablesReference:data.variablesReference,type:data.type})
         }

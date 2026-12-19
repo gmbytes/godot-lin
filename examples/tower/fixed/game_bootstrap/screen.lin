@@ -10,6 +10,18 @@ import src.gameplay.field
 
 fun N(i: I64) -> String { I64ToString(i) }
 
+fun CancelCard(g: ^Game) {
+    g.dragging = -1
+    g.gesture = g.gesture.Cancel()
+}
+
+fun AdvanceCard(g: ^Game,event: services.Input) {
+    if g.dragging < 0 { return }
+    g.gesture = g.gesture.Step(event,g.layout.version,services.Milliseconds())
+    if g.gesture.change == services.GESTURE_HOLD { Tip(g,"拖到空地上松手建造，也可以点选地块") }
+    if !g.gesture.active { g.dragging = -1 }
+}
+
 fun ApplyLayout(g: ^Game) {
     let screen = services.Screen()
     if g.layout.version == screen.version { return }
@@ -21,7 +33,7 @@ fun ApplyLayout(g: ^Game) {
     if a.grid.centerOnly { a.ready = false }
     g.layout = a
     g.dirty = true
-    g.dragging = -1
+    CancelCard(g)
     g.menuOpen = false
     _ = g.roster.fieldNode.AsCanvasItem().SetVisible(a.ready)
     _ = g.report.AsCanvasItem().SetVisible(a.ready && g.modal != 0)
@@ -87,12 +99,12 @@ fun OnTick(g: ^Game) {
         g.dirty = true
         g.settingsOpen = true
         g.hadSound = services.EffectsEnabled()
-        g.dragging = -1
+        CancelCard(g)
         TraceSettings(g)
         Trace("TOWER_SETTINGS open")
     } else if g.settingsOpen && !services.PageActive() {
         g.settingsOpen = false
-        g.dragging = -1
+        CancelCard(g)
         Trace("TOWER_SETTINGS closed")
     } else if g.settingsOpen && g.hadSound != services.EffectsEnabled() {
         g.hadSound = services.EffectsEnabled()
@@ -120,6 +132,10 @@ fun OnTick(g: ^Game) {
         return
     }
     if g.capture || g.modal != 0 || !g.layout.ready || services.PageActive() { RefreshUI(g); return }
+    if g.dragging >= 0 {
+        let input = services.LastInput()
+        AdvanceCard(g,if input.kind == 3 { input } else { services.Input{} })
+    }
     if g.flash > 0 { g.flash -= 1; if g.flash == 0 { g.dirty = true } }
     if !g.play.paused && !battle.Finished(g.play.b) {
         if g.play.autoPlay {
@@ -244,7 +260,7 @@ fun Go(g: ^Game) {
 fun Popup(g: ^Game,id: I64) {
     if g.modal == 0 && id > 0 && !services.OpenUI("report") { return }
     if g.modal > 0 && id == 0 { _ = services.CloseUI("report") }
-    g.dragging = -1
+    CancelCard(g)
     g.modal = id
     g.menuOpen = false
     g.dirty = true
@@ -292,14 +308,15 @@ fun HudAction(g: ^Game,op: I64) -> I64 {
     if op >= ui.DROP && op < ui.DROP+3 {
         // Godot 保留按钮的拖动捕获。松开时只检查战场地块，不检查任何 UI 矩形。
         if g.dragging != op-ui.DROP { return 0 }
-        g.dragging = -1
-        let e = services.LastInput()
-        if e.kind == 1 && e.key == 1 && !e.pressed && !e.cancelled && e.pointer == g.dragPointer && services.PressLayout() == g.layout.version {
-            SelectPlot(g,e.px,e.py,true)
+        AdvanceCard(g,services.LastInput())
+        let drop = g.gesture
+        CancelCard(g)
+        if drop.change == services.GESTURE_DROP && services.PressLayout() == g.layout.version {
+            SelectPlot(g,drop.x,drop.y,true)
         }
         return 0
     }
-    g.dragging = -1
+    CancelCard(g)
     g.menuOpen = op == ui.MORE && !g.menuOpen
     if g.menuOpen { g.traces = 1; _ = services.Host().AsNode2D().QueueRedraw() }
     g.dirty = true
@@ -319,8 +336,8 @@ fun HudAction(g: ^Game,op: I64) -> I64 {
         } else {
             let e = services.LastInput()
             if e.kind == 1 && e.pressed && e.key == 1 {
-                g.dragging = i
-                g.dragPointer = e.pointer
+                g.gesture = services.StartGesture(e,g.layout.version,services.Milliseconds(),g.layout.touch*0.12,500)
+                if g.gesture.active { g.dragging = i }
             }
             _ = Command(g,20+i)
         }
@@ -331,7 +348,7 @@ fun HudAction(g: ^Game,op: I64) -> I64 {
 
 fun OnInput(g: ^Game,event: services.Input) {
     ApplyLayout(g)
-    if event.cancelled { g.dragging = -1; return }
+    if event.cancelled { CancelCard(g); return }
     if !g.layout.ready || services.PageActive() || services.ExclusiveActive() || !event.pressed { return }
     if g.modal > 0 {
         if event.kind == 2 && event.key == 4194305 { Dismiss(g) }
@@ -347,7 +364,7 @@ fun OnInput(g: ^Game,event: services.Input) {
     if event.kind != 1 { return }
     if event.key == 2 { _ = Command(g,43); return }
     if event.key != 1 { return }
-    g.dragging = -1
+    CancelCard(g)
     if DeviceTest() && !g.writeOk { DeviceCue(g) }
     SelectPlot(g,event.px,event.py,false)
 }
@@ -357,7 +374,7 @@ fun OnStop(g: ^Game) {
     view.Retire(g.roster)
 }
 fun OnPause(g: ^Game, hidden: Bool) {
-    g.dragging = -1
+    CancelCard(g)
     g.menuOpen = false
     Trace("DEVICE_LIFECYCLE hidden="+hidden.ToString()+" resumes="+N(services.Resumes())+" tick="+N(g.play.b.tick)+" coins="+N(g.play.b.coins))
     g.dirty = true

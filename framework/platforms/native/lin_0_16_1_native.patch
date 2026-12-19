@@ -1,7 +1,41 @@
 diff --git a/compiler/backend/linker_elf64.lin b/compiler/backend/linker_elf64.lin
 --- a/compiler/backend/linker_elf64.lin
 +++ b/compiler/backend/linker_elf64.lin
-@@ -193,7 +193,7 @@ pub fun LinkELF64Exe(var lk: NatLinker) -> List[U8] {
+@@ -10,7 +10,14 @@
+ 	"libc.so.6"
+ }
+ 
++// Lin 0.16.1 runtime/platform.lin names the glibc errno accessor on Android.
++// Bionic uses __errno. Keep the relocation keys and exported names intact.
++fun ElfImportName(spec: target.TargetSpec, lib: String, sym: String) -> String {
++	if spec.IsAndroid() && lib == "libc.so" && sym == "__errno_location" { return "__errno" }
++	sym
++}
++
+ fun ElfInterpStr(spec: target.TargetSpec) -> String {
+ 	if spec.IsFreeBSD() { return "/libexec/ld-elf.so.1" }
+ 	if spec.IsAndroid() { return "/system/bin/linker64" }
+ 	if spec.IsOhos() {
+@@ -68,7 +75,7 @@
+ 	let symStrOffs: List[I64] = []
+ 	for sym in lk.usedExterns {
+ 		symStrOffs.Push(lk.rdata.Len() - dynstrOff)
+-		lk.rdata.EmitCStr(sym)
++		lk.rdata.EmitCStr(ElfImportName(lk.target, lk.externLibs.GetOr(sym, defaultLibc), sym))
+ 	}
+ 	let expStrOffs: List[I64] = []
+ 	for ex in expSyms {
+@@ -125,7 +132,8 @@
+ 	si = 0
+ 	for si < nExterns {
+ 		let symIdx = 1 + si
+-		let b = NatElfHash(lk.usedExterns[si]) % nbucket
++		let sym = lk.usedExterns[si]
++		let b = NatElfHash(ElfImportName(lk.target, lk.externLibs.GetOr(sym, defaultLibc), sym)) % nbucket
+ 		chains[symIdx] = buckets[b]
+ 		buckets[b] = symIdx
+ 		si += 1
+@@ -193,7 +201,7 @@ pub fun LinkELF64Exe(var lk: NatLinker) -> List[U8] {
  	lk.data.EmitZeros(dynSize)
  
  	// Compute page-aligned file offsets and virtual RVAs (`p_vaddr = imgBase + rva`, `p_offset = rva`)
@@ -10,7 +44,7 @@ diff --git a/compiler/backend/linker_elf64.lin b/compiler/backend/linker_elf64.l
  	let interpStr = ElfInterpStr(lk.target)
  	let interpOff = 512 // 64 (Ehdr) + 8 * 56 (Phdrs) = 512
  	let interpLen = interpStr.Len() + 1
-@@ -380,7 +380,7 @@ pub fun LinkELF64Exe(var lk: NatLinker) -> List[U8] {
+@@ -380,7 +388,7 @@ pub fun LinkELF64Exe(var lk: NatLinker) -> List[U8] {
  	elf.Emit16LE(64)   // e_ehsize
  	elf.Emit16LE(56)   // e_phentsize
  	let isDyn = lk.usedExterns.Len() > 0 || lk.isShared
@@ -19,7 +53,7 @@ diff --git a/compiler/backend/linker_elf64.lin b/compiler/backend/linker_elf64.l
  	elf.Emit16LE(phNum) // e_phnum
  	elf.Emit16LE(64)   // e_shentsize
  	elf.Emit16LE(0)    // e_shnum
-@@ -404,6 +404,10 @@ pub fun LinkELF64Exe(var lk: NatLinker) -> List[U8] {
+@@ -404,6 +412,10 @@ pub fun LinkELF64Exe(var lk: NatLinker) -> List[U8] {
  		EmitElfPhdr(var elf, 1, if lk.isShared && nRelAbs > 0 { 6 } else { 4 }, rdataFileOff, imgBase + rdataRva, rdataVirtSize, rdataVirtSize, pageSize) // PT_LOAD (.rdata R or RW for rel.ro)
  		EmitElfPhdr(var elf, 1, 6, dataFileOff, imgBase + dataRva, dataFileSize, dataVirtSize, pageSize) // PT_LOAD (.data RW + .bss)
  		EmitElfPhdr(var elf, 2, 6, dataFileOff + dynOff, imgBase + dataRva + dynOff, dynSize, dynSize, 8) // PT_DYNAMIC
@@ -30,7 +64,26 @@ diff --git a/compiler/backend/linker_elf64.lin b/compiler/backend/linker_elf64.l
  		EmitElfPhdr(var elf, 0x6474E551, 6, 0, 0, 0, 0, 16) // PT_GNU_STACK (RW)
  		if !lk.isShared {
  			// PT_INTERP string at offset 512
-@@ -843,7 +847,7 @@ pub fun LinkELF64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
+@@ -625,7 +637,7 @@
+ 		let symStrOffs: List[I64] = []
+ 		for sym in lk.usedExterns {
+ 			symStrOffs.Push(lk.rdata.Len() - dynstrOff)
+-			lk.rdata.EmitCStr(sym)
++			lk.rdata.EmitCStr(ElfImportName(lk.target, lk.externLibs.GetOr(sym, defaultLibc), sym))
+ 		}
+ 		let expStrOffs: List[I64] = []
+ 		for ex in expSyms {
+@@ -673,7 +685,8 @@
+ 		si = 0
+ 		for si < nExterns {
+ 			let symIdx = 1 + si
+-			let b = NatElfHash(lk.usedExterns[si]) % nbucket
++			let sym = lk.usedExterns[si]
++			let b = NatElfHash(ElfImportName(lk.target, lk.externLibs.GetOr(sym, defaultLibc), sym)) % nbucket
+ 			chains[symIdx] = buckets[b]
+ 			buckets[b] = symIdx
+ 			si += 1
+@@ -843,7 +856,7 @@ pub fun LinkELF64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
  		relAbsIdx += 1
  	}
  
@@ -39,7 +92,7 @@ diff --git a/compiler/backend/linker_elf64.lin b/compiler/backend/linker_elf64.l
  	var elf = NatBuf.New()
  	elf.Emit8(0x7F); elf.Emit8(b'E' as I64); elf.Emit8(b'L' as I64); elf.Emit8(b'F' as I64)
  	elf.Emit8(2); elf.Emit8(1); elf.Emit8(1); elf.Emit8(if lk.target.IsFreeBSD() { 9 } else { 0 })
-@@ -880,6 +884,9 @@ pub fun LinkELF64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
+@@ -880,6 +893,9 @@ pub fun LinkELF64Arm64Exe(var lk: Arm64Linker) -> List[U8] {
  		EmitElfPhdr(var elf, 1, if lk.isShared && nRelAbs > 0 { 6 } else { 4 }, rdataRva, imgBase + rdataRva, rdataVirtSize, rdataVirtSize, pageSize)
  		EmitElfPhdr(var elf, 1, 6, dataRva, imgBase + dataRva, dataFileSize, dataVirtSize, pageSize)
  		EmitElfPhdr(var elf, 2, 6, dataRva + dynOff, imgBase + dataRva + dynOff, dynSize, dynSize, 8)

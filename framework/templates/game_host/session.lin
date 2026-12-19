@@ -163,7 +163,8 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
         _ = vm.node.AsNode2D().QueueRedraw()
     } else if let .Some(game) = vm.game {
         if (what == -3 || what == -1) && services.CancellingPointer() { return }
-        if (what == 16 && EditorBreak(game)) || (what == -1 && EditorStopped()) { return }
+        if what == 16 && EditorBreak(game) { return }
+        if what == -1 && EditorStopped() { _ = EditorInput(services.UnhandledInput(event)); return }
         // 第一轮物理回调可能早于 Container 的首次排序，在首帧之后再注入测试事件。
         if what == 16 && services.IsTesting() && !vm.presented { return }
         if what == 16 && services.Advance() {

@@ -41,7 +41,7 @@ panel.Close()
 _ = node.FreeDetached()
 ```
 
-上例按顺序演示生命周期。实际项目在入口保存句柄，在页面回调中显示和挂起，在退出时关闭并归还节点。挂载失败时检查 `panel.error`，节点仍归调用方。只有 `UI_MAIN` 需要传 `slot`。每个宿主最多 32 个动态挂载，静态 HUD 和公共页面不占这些名额。`Close` 可以重复调用，旧句柄无法关闭后续同名实例。
+上例按顺序演示生命周期。实际项目在入口保存句柄，在页面回调中显示和挂起，在退出时关闭并归还节点。挂载失败时检查 `panel.error`，节点仍归调用方。只有 `UI_MAIN` 需要传 `slot`。每个宿主默认最多 32 个动态挂载，静态 HUD 和公共页面不占这些名额。`Close` 可以重复调用，旧句柄无法关闭后续同名实例。
 
 ## 添加 HUD 按钮
 
@@ -115,6 +115,21 @@ let layout = services.Screen()
 
 当 `layout.grid.stacked` 为真时，`Left` 和 `Right` 分别变成中间区域上、下方的横排，`Bottom` 占一整行，两个底角动作放在最下方。容器内控件由游戏按可用空间排列。安全区小于 272 × 512 逻辑单位或空间不足时，函数返回 `false` 并保留原有布局，游戏仍可用 `SpanMiddleRow`。示例见 [Tower 重排](../examples/tower/fixed/game_bootstrap/screen.lin)和[控件排列](../examples/tower/fixed/game_bootstrap/ui/arrange.lin)。起步模板使用自己的中行和设置按钮。
 
+### 虚拟列表、分页、红点和手势
+
+[通用组件](../framework/fixed/ui/components/)随 `services` 提供，数据、主题和按钮命令留在游戏中。列表父节点使用普通 `Control`，行节点左上锚定。不要用会自动重排孩子的 `Container`。例如可视区高 200、行高 50、上下各预留一行时，提前创建 7 个行节点即可覆盖任意滚动位置。
+
+```lin
+let window = services.VirtualRows(100000,scroll,200,50,1)
+if !services.ArrangeRows(root,window,600.0) { return false }
+let index = window.Index(0,7)
+```
+
+- `scroll` 和宽高均为设计单位。内容总高用 `window.extent`，实际滚动量用 `window.scroll`。依次用 `Index(slot,slots)` 得到各物理行对应的数据下标，返回 -1 表示隐藏。只在下标或数据改变时重绑内容。行池放不下整个窗口时排版返回失败。
+- `Paginate(total,page,size)` 使用从 0 开始的页号和左闭右开的 `[first,end)`，自动夹紧越界页。检查 `valid` 后传给 `BindPager(prev,next,caption,page)`，显示从 1 开始的页号，空表显示 `0 / 0`。翻页操作由游戏处理。
+- `BindBadge(node,unread,limit)` 在未读数为 0 时隐藏。正上限使用 Label 显示数字和超限加号，上限 0 可使用带样式的 Control 作为红点。组件会设置鼠标穿透。
+- 主指按下时保存 `g = services.StartGesture(event,layout.version,now,12.0,500)`，阈值单位是设计单位和毫秒。后续每个输入都要接收返回值 `g = g.Step(event,layout.version,now)`。无输入的帧传 `services.Input{}` 推进长按计时。用单调时钟，按 `g.change` 处理点击、拖动、放下和长按。布局版本改变自动取消，失焦、遮罩出现或页面退出时主动执行 `g = g.Cancel()`。参考 [Tower 手势接入](../examples/tower/fixed/game_bootstrap/screen.lin)。
+
 ## 调用 Godot API
 
 在场景就绪或租到实例时取得节点，把句柄保存在游戏对象里。更新时调用实例方法。下面的四个方法随基础绑定一起生成，游戏无需额外配置 `api_classes`。
@@ -179,13 +194,52 @@ fun Configure(root: godot.Node) -> Bool {
 
 | 能力 | 入口与容量 | 失败时怎么处理 |
 |---|---|---|
-| 请求与完成通知 | 每会话 32 条排队请求、64 个通知位置。带正数回复 ID 的请求先预留终态位置 | 拒绝时返回 false 或 0，调用方可稍后重试。普通事件不挤占预留空间。用 `Diagnostics` 查看 `inbox_peak`、`replies_reserved`、`replies_rejected` 和 `events_dropped` |
-| 监听与计时器 | 各 32 项。`Listen` 支持一次性订阅，`Schedule` 使用逻辑帧 | 短生命期优先使用 `Page` 或 `Scene` 作用域。停止后不复用旧令牌 |
+| 请求与完成通知 | 每会话默认 32 条排队请求、64 个通知位置。带正数回复 ID 的请求先预留终态位置 | 拒绝时返回 false 或 0，调用方可稍后重试。普通事件不挤占预留空间。用 `Diagnostics` 查看 `inbox_peak`、`replies_reserved`、`replies_rejected` 和 `events_dropped` |
+| 监听与计时器 | 默认各 32 项。`Listen` 支持一次性订阅，`Schedule` 使用逻辑帧 | 短生命期优先使用 `Page` 或 `Scene` 作用域。停止后不复用旧令牌 |
 | HTTP、下载和 WebSocket | 8 个下载任务、8 个连接。`EnqueueGet` 只对显式选择的 GET 重试，最多 3 次 | `CancelTransfer` 只接受一次有效取消。超时为 -2，取消为 -4，摘要不符为 -5，落盘失败为 -6，回复内容无法保留为 -7。交易类请求由游戏处理幂等性 |
 | 资源 | `Preload` 一次最多 8 个根，依赖共享缓存。默认 24 MiB、32 个条目、64 个租约 | 先检查 `Ready()`，读完 `Release()`。`SceneAssets` 在切换前取得整组依赖，失败保留旧场景 |
-| 池、配置与数据 | `RentScene` 管理最多 64 个实体槽，`IndexRows` 验证并建立索引，`PutValue` 写入会话数据 | 重用前由业务重置对象。重复主键拒绝整批新数据，旧表仍可读 |
+| 池、配置与数据 | `RentScene` 默认管理 64 个实体槽，`IndexRows` 验证并建立索引，`PutValue` 写入会话数据 | 重用前由业务重置对象。重复主键拒绝整批新数据，旧表仍可读 |
 
 详细接口和版本约束见[移植指南](porting.md)及[服务回归用例](../tests/runtime/services.lin)。使用 `just dev tower` 后按 F4，可在开发预览执行本机网络检查。无需外部服务器。生产启动不依赖这个检查。
+
+### 按项目设置 NoGC 容量
+
+在项目 `game.json` 中按需写入 `capacity`。省略字段使用表中默认值。构建时生成定长数组和对应的 `services.CAP_*` 常量，修改后要重建固定包。以下示例只扩大实体池、计时器和通知队列。
+
+```json
+{
+  "capacity": { "entities": 128, "timers": 64, "notices": 96 }
+}
+```
+
+| 字段 | 默认 | 范围 | 用途 |
+|---|---:|---:|---|
+| `entities` | 64 | 8–1024 | 包含忙碌与闲置节点的实体槽 |
+| `mounts` | 32 | 8–128 | 动态 UI 实例 |
+| `listeners` | 32 | 8–128 | 事件监听 |
+| `timers` | 32 | 8–256 | 逻辑帧计时器 |
+| `requests` | 32 | 8–64 | 待执行请求 |
+| `notices` | 64 | 16–256 | 待投递事件及预留回复 |
+| `assets` | 32 | 8–128 | 缓存条目，含依赖 |
+| `leases` | 64 | 8–256 | 同时持有的资源租约 |
+| `cache_mib` | 24 | 1–256 | 初始资源字节预算，单位 MiB |
+
+只接受不重复的已知字段和整数值。`notices >= requests`，并且 `mounts + listeners + 3 × requests + notices + 2 × assets <= 448`。进程的 512 个跨帧 Variant 槽还供其他会话、音频和临时工作共用。满足公式仍要检查申请结果，避免把每个值都调到上限。
+
+用 `CapacityReport()` 查看每项的 `used`、`peak`、`limit` 和累计 `rejected`。当前占用达到 90% 或发生过拒绝时 `warning` 为真。`notices` 包含预留回复。用 `just services <id>` 检查实际配置，再用 `just services <id> --stress` 验证独立高压配置，输出在 `bin/games/<id>/stress/`。独立工程运行 `just services --stress`。高压配置会替换本次测试的容量参数，不会写回游戏清单。
+
+两种服务测试都生成 `capacity.json`。普通测试的路径为 `bin/games/<id>/suites/windows_x86_64/capacity.json`，压力测试把 `suites` 换成 `stress`。在 `loaded` 下查看同一时刻的实体、通知和 UI 挂载占用，`memory` 记录当时的内存数据，`recovered` 记录清理后占用。重点核对 `used` 是否回到游戏已有的占用值。拒绝次数和峰值会保留。没有启用 `ui_mount` 的工程只进行实体和通知联合满载。
+
+### 分帧加载与成组释放
+
+[预加载队列](../framework/fixed/game_resources/preload.lin)按提交顺序推进，最多同时持有 4 个任务，包含尚未领取的终态。每个任务接收一个 Godot 数组，包含 1 至 8 个互不重复的资源 ID。先按依赖顺序去重，条目总数不得超过 `assets`。
+
+1. 用 `PreloadAsync(keys)` 提交并保存返回的 `AssetJob`。页面和场景优先使用 `PreloadPageAsync(page,keys)`、`PreloadSceneAsync(keys)`。在对应作用域生效后提交，退出时自动回收。
+2. 在后续帧查询 `job.Progress()`。状态 0 表示提交未成功或句柄已失效。`PRELOAD_PENDING` 时由宿主的 `Pump` 继续推进，`done/total` 统计含依赖的条目，`read` 只统计实际读取字节。不要在游戏回调中忙等。
+3. `PRELOAD_READY` 后用 `let group = job.Take()` 领取一次。检查 `group.Ready()`，按提交时根资源顺序用 `group.Read(0)` 等读取，用完执行 `group.Release()`。中途放弃或遇到 `PRELOAD_BUDGET`、`PRELOAD_IO`、`PRELOAD_INVALID`、`PRELOAD_FULL` 时调用 `job.Cancel()` 释放任务。资源清单切换后要重新提交旧任务。
+4. 每次推进处理一个缓存命中或一个文件块，默认 64 KiB，`SetPreloadChunk(bytes)` 可设置 1 至 1,048,576 字节。这是协作式分帧读取，文件打开、校验及完成回调仍会消耗当前帧时间。微信私有目录的更新文件按偏移和长度分块读取，包内文件走 Godot 文件接口。长度或摘要不符时拒绝入缓存。
+
+`CacheStats()` 分开报告缓存字节和在读文件的预留字节。`SetCacheLimit(bytes)` 运行时调整预算，`TrimAssets(target)` 按最近最少使用顺序淘汰空闲条目。若受租约、依赖或预留保护的字节过多，缩减失败，原预算仍有效。字节预算只计算原始资源数据，不涵盖解码纹理、Godot 对象、瞬时副本或进程全部内存。
 
 ## 配置表如何更换
 
@@ -245,6 +299,7 @@ just rollback-framework --apply
 | `just check --starter` | 模板首版、共用服务、临时首次更新与回退。追加 `--orientation auto`、`--orientation portrait` 或 `--orientation landscape` 检查按对应方向生成的首版。所有入口均在隔离目录验证 |
 | `just test-layout`、`just test-layout tower`、`just replay tower` | 屏幕布局、命中反算和八波回放。Tower 先在隔离的无窗口场景中提取输入，再由原生和 WASM 分别验证纯 Lin 逻辑 |
 | `just services tower` | 页面和场景各 100 次开关或替换，资源预算、队列过载、取消和重试 |
+| `just services tower --stress` | 用 1,024 个实体槽、127 个挂载位和非二次幂队列检查满载拒绝与回收 |
 | `just live tower`、`just updates tower` | 活动对局更新、签名、故障注入、离线恢复与回退 |
 | `just test-editor tower`、`just dev tower --check`、`just bench-editor tower` | 真实语言服务和帧调试、进程内预览、预热后各 50 次测量。详见[编辑手册](editor.md) |
 | `just test tower -p <平台>` | 分平台回归。模拟、链接和真机验收的区分见[验证手册](validation.md) |

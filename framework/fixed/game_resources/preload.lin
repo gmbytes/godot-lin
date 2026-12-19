@@ -1,0 +1,288 @@
+//! Cooperative FIFO. One verified chunk or one cached dependency per service pump.
+//! Every handle is scoped. Terminal handles remain queryable until Take or Cancel.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub const MAX_PRELOADS: I32 = 4
+pub const PRELOAD_PENDING: I32 = 1
+pub const PRELOAD_READY: I32 = 2
+pub const PRELOAD_BUDGET: I32 = -1
+pub const PRELOAD_IO: I32 = -2
+pub const PRELOAD_INVALID: I32 = -3
+pub const PRELOAD_FULL: I32 = -4
+
+struct PreloadSlot {
+    token: I32 = 0
+    owner: I32 = 0
+    state: I32 = 0
+    roots: godot.Retained = godot.Retained{}
+    order: godot.Retained = godot.Retained{}
+    pins: Array[I32,CAP_ASSETS] = Array.Zero()
+    done: I32 = 0
+    total: I32 = 0
+    read: I64 = 0
+    group: AssetGroup = AssetGroup{}
+}
+
+struct AssetStream {
+    token: I32 = 0
+    mobile: Bool = false
+    file: godot.Retained = godot.Retained{}
+    hash: godot.Retained = godot.Retained{}
+    buffer: godot.Retained = godot.Retained{}
+    offset: I64 = 0
+}
+
+struct AssetLoader {
+    jobs: Array[PreloadSlot,MAX_PRELOADS] = Array.Zero()
+    stream: AssetStream = AssetStream{}
+    block: I64 = 65536
+    usage: Gauge = Gauge{}
+}
+
+pub struct PreloadProgress {
+    pub state: I32 = 0
+    pub done: I32 = 0
+    pub total: I32 = 0
+    pub read: I64 = 0
+}
+
+unsafe var preloadSerial: I32 = 0
+pub struct AssetJob { token: I32 = 0; context: I32 = 0 }
+
+def AssetJob {
+    pub fun Progress(self) -> PreloadProgress {
+        if self.token <= 0 || scope != self.context { return PreloadProgress{} }
+        let item = &Current().loader.jobs[self.token%MAX_PRELOADS]
+        if item.token != self.token { return PreloadProgress{} }
+        PreloadProgress{state:item.state;done:item.done;total:item.total;read:item.read}
+    }
+
+    // Taking a pending result is harmless. A successful transfer preserves its owner.
+    pub fun Take(self) -> AssetGroup {
+        let status = self.Progress().state
+        if status == 0 || status == PRELOAD_PENDING { return AssetGroup{} }
+        let item = &Current().loader.jobs[self.token%MAX_PRELOADS]
+        let result = item.group
+        item.group = AssetGroup{}
+        DisposePreload(item)
+        result
+    }
+
+    pub fun Cancel(self) -> Bool {
+        if self.Progress().state == 0 { return false }
+        DisposePreload(&Current().loader.jobs[self.token%MAX_PRELOADS])
+        true
+    }
+}
+
+pub fun SetPreloadChunk(bytes: I64) -> Bool {
+    if scope == 0 || bytes < 1 || bytes > 1048576 { return false }
+    Current().loader.block = bytes
+    true
+}
+
+pub fun PreloadAsync(keys: godot.V) -> AssetJob { QueuePreload(keys,0) }
+pub fun PreloadPageAsync(page: String,keys: godot.V) -> AssetJob {
+    let owner = PageOwner(page)
+    if owner <= 0 { return AssetJob{} }
+    QueuePreload(keys,owner)
+}
+pub fun PreloadSceneAsync(keys: godot.V) -> AssetJob {
+    if Current().sceneOwner <= 0 { return AssetJob{} }
+    QueuePreload(keys,Current().sceneOwner)
+}
+
+// The signed catalog has already passed ValidDependencies. Build a unique
+// post-order list up front so planning never pins a partially validated graph.
+fun PlanAsset(assets: godot.V,key: godot.V,order: godot.V,depth: I32) -> Bool {
+    if key.Type() != 4 || depth >= 16 { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if order.Call("has",key).Boolean() { return true }
+    let entry = assets.Call("get",key)
+    if entry.Type() != 27 { return false }
+    let deps = entry.Get("dependencies")
+    if deps.Valid() {
+        if deps.Type() != 28 || deps.Size() > 8 { return false }
+        for i in 0..deps.Size() {
+            if !PlanAsset(assets,deps.At(i),order,depth+1) { return false }
+        }
+    }
+    let size = order.Size()
+    if size >= CAP_ASSETS as I64 { return false }
+    _ = order.Call("append",key)
+    order.Size() == size+1
+}
+
+fun QueuePreload(keys: godot.V,owner: I32) -> AssetJob {
+    if scope == 0 || keys.Type() != 28 || keys.Size() < 1 || keys.Size() > 8 { return AssetJob{} }
+    let loader = &Current().loader
+    if loader.usage.used >= MAX_PRELOADS || preloadSerial > 2147483647-MAX_PRELOADS {
+        loader.usage.rejected += 1
+        return AssetJob{}
+    }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let assets = Manifest().Get("assets")
+    let order = Parse(godot.Str("[]"))
+    if assets.Type() != 27 || order.Type() != 28 { return AssetJob{} }
+    for i in 0..keys.Size() {
+        let key = keys.At(i)
+        if keys.Call("count",key).Integer() != 1 || !PlanAsset(assets,key,order,0) { return AssetJob{} }
+    }
+    for _ in 0..MAX_PRELOADS {
+        preloadSerial += 1
+        let item = &loader.jobs[preloadSerial%MAX_PRELOADS]
+        if item.token != 0 { continue }
+        let roots = keys.Call("duplicate").Keep()
+        let plan = order.Keep()
+        if roots.ticket == 0 || plan.ticket == 0 {
+            _ = roots.Release()
+            _ = plan.Release()
+            loader.usage.rejected += 1
+            return AssetJob{}
+        }
+        *item = PreloadSlot{token:preloadSerial; owner:owner; state:PRELOAD_PENDING; roots:roots; order:plan; total:order.Size() as I32}
+        Claim(&loader.usage)
+        return AssetJob{token:preloadSerial; context:scope}
+    }
+    AssetJob{}
+}
+
+fun CloseAssetStream(token: I32) {
+    let r = &Current().loader.stream
+    if token == 0 || r.token != token { return }
+    let mark = godot.Mark()
+    if r.file.ticket > 0 && !r.mobile { _ = r.file.Read().Call("close") }
+    _ = r.file.Release()
+    _ = r.hash.Release()
+    _ = r.buffer.Release()
+    Current().cache.reserved = 0
+    *r = AssetStream{}
+    godot.ReleaseTo(mark)
+}
+
+fun FinishPreload(item: *PreloadSlot,status: I32) {
+    if item.state != PRELOAD_PENDING { return }
+    CloseAssetStream(item.token)
+    for i in 0..item.done { Current().cache.items[item.pins[i]].refs -= 1 }
+    _ = item.order.Release()
+    _ = item.roots.Release()
+    item.state = status
+}
+
+fun DisposePreload(item: *PreloadSlot) {
+    FinishPreload(item,0)
+    _ = item.group.Release()
+    *item = PreloadSlot{}
+    Current().loader.usage.used -= 1
+}
+
+fun DropAssetJobs(owner: I32) {
+    for i in 0..MAX_PRELOADS {
+        let item = &Current().loader.jobs[i]
+        if item.token != 0 && (owner == 0 || item.owner == owner) { DisposePreload(item) }
+    }
+}
+
+fun OpenAssetStream(item: *PreloadSlot,path: godot.V,size: I64) -> Bool {
+    let c = &Current().cache
+    if size > c.limit || !TrimAssets(c.limit-size) {
+        Current().usage.budgetRejected += 1
+        FinishPreload(item,PRELOAD_BUDGET)
+        return false
+    }
+    let r = &Current().loader.stream
+    r.token = item.token
+    c.reserved = size
+    TrackAssetBytes()
+    r.mobile = MobilePath(path)
+    let file = if r.mobile { path } else { godot.Static("FileAccess","open",path,godot.Int(1)) }
+    let length = if !file.Valid() { -1 } else if r.mobile { MobileFile(7,path.slot,0,0) as I64 } else { file.Call("get_length").Integer() }
+    if length != size {
+        FinishPreload(item,PRELOAD_IO)
+        return false
+    }
+    r.file = file.Keep()
+    let hash = godot.NewObject("HashingContext")
+    let buffer = godot.NewObject("StreamPeerBuffer")
+    if !hash.Valid() || !buffer.Valid() || hash.Call("start",godot.Int(2)).Integer() != 0 {
+        FinishPreload(item,PRELOAD_IO)
+        return false
+    }
+    r.hash = hash.Keep()
+    r.buffer = buffer.Keep()
+    if r.file.ticket == 0 || r.hash.ticket == 0 || r.buffer.ticket == 0 {
+        FinishPreload(item,PRELOAD_FULL)
+        return false
+    }
+    true
+}
+
+fun ReadAssetChunk(item: *PreloadSlot,entry: godot.V) -> godot.V {
+    if entry.Type() != 27 || !IntRange(entry.Get("size"),1,16777216) {
+        FinishPreload(item,PRELOAD_INVALID)
+        return godot.V{}
+    }
+    let r = &Current().loader.stream
+    let size = entry.Get("size").Number() as I64
+    if r.token == 0 {
+        let path = BlobPath(entry,false)
+        if !OpenAssetStream(item,path,size) { return godot.V{} }
+    }
+    let block = Current().loader.block
+    let n = if size-r.offset > block { block } else { size-r.offset }
+    let file = r.file.Read()
+    let part = if r.mobile {
+        godot.V{slot:MobileFile(8,file.slot,r.offset as I32,n as I32)}
+    } else { file.Call("get_buffer",godot.Int(n)) }
+    let hash = r.hash.Read()
+    let buffer = r.buffer.Read()
+    if part.Type() != 29 || part.Size() != n || hash.Call("update",part).Integer() != 0 || buffer.Call("put_data",part).Integer() != 0 {
+        FinishPreload(item,PRELOAD_IO)
+        return godot.V{}
+    }
+    item.read += n
+    r.offset += n
+    if r.offset < size { return godot.V{} }
+    let result = buffer.Call("get_data_array")
+    if result.Type() != 29 || result.Size() != size || !Same(hash.Call("finish").Call("hex_encode"),entry.Get("sha256")) {
+        FinishPreload(item,PRELOAD_INVALID)
+        return godot.V{}
+    }
+    result
+}
+
+fun TickAssetJobs() {
+    let loader = &Current().loader
+    if loader.usage.used == 0 { return }
+    var first: I32 = -1
+    for i in 0..MAX_PRELOADS {
+        let task = &loader.jobs[i]
+        if task.state != PRELOAD_PENDING { continue }
+        if first < 0 || task.token < loader.jobs[first].token { first = i as I32 }
+    }
+    if first < 0 { return }
+    let mark = godot.Mark()
+    let start = TimingStart()
+    defer { godot.ReleaseTo(mark); TimingEnd(TIME_ASSET,start) }
+    let item = &loader.jobs[first]
+    let key = item.order.Read().At(item.done as I64)
+    var index = PinAsset(key,0,godot.V{},true)
+    if index < 0 {
+        let entry = Manifest().Get("assets").Call("get",key)
+        let bytes = ReadAssetChunk(item,entry)
+        if !bytes.Valid() { return }
+        CloseAssetStream(item.token)
+        index = PinAsset(key,0,bytes,false)
+        if index < 0 { FinishPreload(item,PRELOAD_FULL); return }
+    } else { CloseAssetStream(item.token) }
+    item.pins[item.done] = index
+    item.done += 1
+    if item.done < item.total { return }
+    // All roots and dependencies are pinned. No file I/O occurs here.
+    item.group = PreloadOwned(item.roots.Read(),item.owner)
+    FinishPreload(item,if item.group.Ready() { PRELOAD_READY } else { PRELOAD_FULL })
+}

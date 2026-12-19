@@ -69,6 +69,14 @@ fun AndroidRelro(loads: List[ElfLoad], start: I64, end: I64, page: I64) -> Bool 
 	false
 }
 
+fun CheckElfLibc(names: String, target: String) -> String {
+	if names.Contains("__libc_start_main\0") { return "Executable startup in Lin shared library" }
+	if target.EndsWith("-android") && names.Contains("\0__errno_location\0") {
+		return "Android Bionic requires __errno instead of __errno_location"
+	}
+	""
+}
+
 // 谷歌的兼容性检查适用于 APK 内所有 64 位动态库。只有 libgame.so 使用 Lin 运行时。
 fun InspectElf(data: String, target: String, hosted: Bool) {
 	let arm = target == "aarch64-android"
@@ -133,6 +141,7 @@ fun InspectElf(data: String, target: String, hosted: Bool) {
 	Require(init != fini, "ELF constructors must differ")
 	let length = tags.GetOr(10,0)
 	let offset = ElfOffset(loads,tags.GetOr(5,0),length,"DT_STRTAB")
-	Require(!data.Slice(offset,offset+length).Contains("__libc_start_main\0"), "Executable startup in Lin shared library")
+	let issue = CheckElfLibc(data.Slice(offset,offset+length),target)
+	Require(issue == "",issue)
 	Println("PASS Lin shared runtime " + target + " INIT_ARRAY=" + init.ToString() + " FINI_ARRAY=" + fini.ToString() + " page=" + page.ToString())
 }

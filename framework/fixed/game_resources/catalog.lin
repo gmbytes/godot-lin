@@ -223,13 +223,18 @@ pub fun VerifiedBlob(entry: godot.V,data: godot.V) -> Bool {
     data.Size() == size && Same(Digest(data),entry.Get("sha256"))
 }
 
-fun Blob(entry: godot.V,code: Bool) -> godot.V {
+fun BlobPath(entry: godot.V,code: Bool) -> godot.V {
     if entry.Type() != 27 { return godot.V{} }
     let dir = Current().catalog.directory.Read()
     let file = entry.Get("file")
     let folder = if code { dir } else { Join(dir,godot.Str("resources/")) }
     let raw = Join(folder,file)
-    let path = if !code && dir.Is("res://packages/") { Join(raw,godot.Str(".bin")) } else { raw }
+    if !code && dir.Is("res://packages/") { Join(raw,godot.Str(".bin")) } else { raw }
+}
+
+fun Blob(entry: godot.V,code: Bool) -> godot.V {
+    let path = BlobPath(entry,code)
+    if !path.Valid() { return godot.V{} }
     let data = ReadBytes(path,entry.Get("size").Number() as I64)
     if VerifiedBlob(entry,data) { return data }
     godot.V{}

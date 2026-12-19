@@ -77,7 +77,9 @@ export function checkGameElf(bytes,target) {
     const section=loads.find(s=>str>=s.addr && str-s.addr+len<=s.size)
     check(section && len>0,'invalid dynamic string table')
     const strings=section.off+(str-section.addr)
-    check(!bytes.subarray(strings,strings+len).includes('__libc_start_main\0'),'executable libc startup in a shared library')
+    const names = bytes.subarray(strings,strings+len)
+    check(!names.includes('__libc_start_main\0'),'executable libc startup in a shared library')
+    if(target.endsWith('-android')) check(!names.includes('\0__errno_location\0'),'Android Bionic requires __errno instead of __errno_location')
     check(relro,'missing PT_GNU_RELRO')
     if(target.endsWith('-android')) {
         check(relro.end%16384===0 || loads.some(s=>s.addr<=relro.addr && s.addr+s.mem===relro.end),

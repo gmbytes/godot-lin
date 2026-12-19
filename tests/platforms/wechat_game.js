@@ -1,4 +1,4 @@
-import {resolveTap} from './touch.js'
+import {pressDuration,resolveTap} from './touch.js'
 // 仅由本机测试页加载。保留导出的 game.js 和两个 WASM，用 Chrome 提供 WebGL。
 const stage = document.getElementById('canvas')
 let {width:windowWidth,height:windowHeight} = stage
@@ -115,6 +115,7 @@ async function frame(name) {
 }
 
 async function tap(step) {
+    const duration=pressDuration(step)
     const [clientX,clientY] = resolveTap(step,messages.join('\n'),windowWidth,windowHeight)
     const point = {identifier:1,clientX,clientY,pageX:clientX,pageY:clientY,screenX:clientX,screenY:clientY}
     await delay(300)
@@ -128,7 +129,7 @@ async function tap(step) {
             handlers.move({changedTouches:[point],touches:[point],timeStamp:performance.now()})
         }
     }
-    await delay(80)
+    await delay(duration || 80)
     handlers.end({changedTouches:[point],touches:[],timeStamp:performance.now()})
 }
 
@@ -220,6 +221,10 @@ async function play() {
     let lastAction=0
     for (const step of steps) {
         if (typeof step === 'string') {
+            if (auto_rotate && step==='long_press') {
+                await delay(100)
+                await frame(step)
+            }
             if (step === pause?.after) await pauseAndResume()
             continue
         }
