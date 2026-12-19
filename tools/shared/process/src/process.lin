@@ -72,7 +72,7 @@ pub unsafe fun Wide(p: String) -> *U16 {
 	let s = p + "\0"
 	unsafe {
 		let data = ffi.AllocBytes(2 * s.Len()) as *U16
-		pin (s) {
+		fixed (s) {
 			Check(Convert(65001, 8, s.AsPtr(), s.Len() as I32, data, s.Len() as I32) > 0, "无效的 UTF-8 参数")
 		}
 		data

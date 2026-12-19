@@ -11,9 +11,19 @@ fun Check(ok: Bool, msg: String) {
 	}
 }
 
+fun Read(path: String) -> String {
+	match fs.ReadText(path) {
+		.Ok(text) => text
+		.Err(err) => {
+			Println("FAIL " + err.message)
+			os.Exit(1)
+		}
+	}
+}
+
 fun Expected() -> List[String] {
 	let waves: List[String] = []
-	let scenarios = json.JsonValue.Parse(fs.ReadText("examples/tower/tests/wasm.json"))
+	let scenarios = json.JsonValue.Parse(Read("examples/tower/tests/wasm.json"))
 	match *scenarios {
 		.Arr(rows) => {
 			for row in rows {
@@ -44,7 +54,7 @@ pub fun Main() -> I64 {
 			if !fs.Exists(log) { continue }
 			var wave = 0
 			var runs = 0
-			for raw in fs.ReadText(log).Split("\n") {
+			for raw in Read(log).Split("\n") {
 				var line = raw.Trim()
 				if android {
 					let at = line.IndexOf("TOWER_")

@@ -106,11 +106,6 @@ def V {
     }
     pub unsafe fun InvokeUtf8(self, data: *U8, length: I64, args: Slice[V]) -> V {
         if self.slot <= 0 || !ValidBytes(data,length) || length <= 0 || length > 256 || args.Len() > 16 { return V{} }
-        var values: Array[I32,16] = Array.Zero()
-        for i in 0..args.Len() {
-            if args[i].slot <= 0 { return V{} }
-            values[i] = args[i].slot
-        }
-        V{ slot: StackCall(self.slot,data,length as I32,values.AsPtr(),args.Len() as I32) }
+        V{ slot: StackCall(self.slot,data,length as I32,args,args.Len() as I32) }
     }
 }

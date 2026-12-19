@@ -32,8 +32,8 @@ fun WebObject(value: V, owner: String, id: I32, required: Bool) -> Bool {
 // a static method. Return kind -1 is void, 0 is a genuine Variant.
 fun WebTyped(receiver: I32, owner: String, method: String, args: USize, count: I32, returns: I32, dest: USize) -> I32 {
     if SizeOf[WebArg]() != 12 { return 0 }
-    pin (owner) {
-        pin (method) {
+    fixed (owner) {
+        fixed (method) {
             return Typed32(1,receiver,owner.AsPtr() as I32,owner.Len() as I32,method.AsPtr() as I32,method.Len() as I32,
                 args as I32,count,returns,dest as I32)
         }
@@ -55,7 +55,7 @@ fun ArrayElement(slot: I32, index: I64) -> V {
 }
 
 fun DictionaryElement(slot: I32, key: String) -> V {
-    pin (key) {
+    fixed (key) {
         var arg = WebArg{kind:4;data:key.AsPtr() as I32;size:key.Len() as I32}
         return V{slot:WebTyped(slot,"Dictionary","get",(&arg) as USize,1,0,0)}
     }

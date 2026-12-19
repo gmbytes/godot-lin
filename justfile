@@ -43,8 +43,9 @@ binding-scenes: binding plugin
     {{tool}} binding-browser
 
 # 不需要 Godot，单独验证所有生成的 Lin 入口可以脱离托管运行时
+[working-directory: 'plugins/godot-lin-binding']
 binding-nogc: _tools
-    node tests/binding_nogc.mjs
+    node tests/nogc.mjs
 
 # 为七个目标编译裸绑定和按需生成的 API，检查 ELF 对齐，不安装游戏
 binding-all: _tools binding binding-nogc

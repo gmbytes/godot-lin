@@ -5,7 +5,7 @@
 
 fun FromText(kind: I32, text: String) -> V {
     if text.Len() > 16777216 { return V{} }
-    pin (text) { return V{ slot: StackPut(kind,text.AsPtr() as USize,text.Len() as I32) } }
+    fixed (text) { return V{ slot: StackPut(kind,text.AsPtr() as USize,text.Len() as I32) } }
 }
 
 pub fun Str(text: String) -> V { FromText(4,text) }
@@ -32,18 +32,28 @@ pub fun HasSingleton(name: String) -> Bool {
 
 pub fun Static(owner: String, method: String, args: ...V) -> V {
     if args.Len() > 14 { return V{} }
-    var all: Array[I32,16] = Array.Zero()
-    all[0] = Key(owner).slot
-    all[1] = Key(method).slot
-    for i in 0..args.Len() { all[i + 2] = args[i].slot }
+    // Check the caller's slots before any temporary name can occupy them.
+    let top = Mark()
+    var all: Array[V,16] = Array.Zero()
+    for i in 0..args.Len() {
+        let value = args[i]
+        if value.slot <= 0 || value.slot > top { return V{} }
+        all[i + 2] = value
+    }
+    all[0] = Key(owner)
+    all[1] = Key(method)
     let name = "class_call_static"
     let db = Singleton("ClassDB")
-    pin (name) { return V{ slot: StackCall(db.slot,name.AsPtr(),name.Len() as I32,all.AsPtr(),(args.Len()+2) as I32) } }
+    fixed (name) {
+        let slot = StackCall(db.slot,name.AsPtr(),name.Len() as I32,all.AsSlice(),(args.Len()+2) as I32)
+        if slot == 0 { ReleaseTo(top) }
+        return V{ slot:slot }
+    }
 }
 
 def V {
     pub fun Call(self, name: String, args: ...V) -> V {
-        pin (name) { return self.InvokeUtf8(name.AsPtr(),name.Len(),args) }
+        fixed (name) { return self.InvokeUtf8(name.AsPtr(),name.Len(),args) }
     }
     pub fun Is(self, text: String) -> Bool {
         if self.Type() != 4 || text.Len() > 4096 { return false }

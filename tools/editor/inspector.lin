@@ -70,7 +70,7 @@ fun EditorSnapshot(game: ^Game, reason: String) {
     _ = services.Set(report,"reason",godot.Str(reason))
     let data = VmBytes(services.Json(report).Call("to_utf8_buffer"),262144)
     if data.Len() > 0 {
-        pin (data) { Trace("LIN_DEBUG " + ffi.StringFromBytes(data.AsPtr(),data.Len())) }
+        fixed (data) { Trace("LIN_DEBUG " + ffi.StringFromBytes(data.AsPtr(),data.Len())) }
     } else { Trace("LIN_DEBUG {\"reason\":\"pause\",\"error\":\"Snapshot exceeds 256 KiB\"}") }
 }
 

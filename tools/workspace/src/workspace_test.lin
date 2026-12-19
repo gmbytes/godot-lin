@@ -1,11 +1,45 @@
 @file:When(BuildTarget.IS_TEST)
 
 import std.testing
-import std.os
+import std.ffi
+import std.time
 import std.hash
-import std.fs
+import std.os
 import process
 import std.json
+
+@Test
+fun TestToolDirectoryInstall(t: ^testing.Test) {
+	let tmp = Temp(CACHE)
+	defer { RemoveTree(tmp) }
+	let src = tmp + "/new"
+	let dst = tmp + "/installed"
+	let other = tmp + "/other"
+	Write(src + "/tool","payload")
+	Write(other + "/tool","other")
+	// Open a directory without FILE_SHARE_DELETE, then release it during the retry.
+	let handle = unsafe {
+		let name = process.Wide(Disk(src))
+		defer { ffi.Free(name as *ffi.CVoid) }
+		OpenExclusive(name,0x80000000 as U32,0,0,3,0x02000000,0)
+	}
+	t.Assert(handle != -1, "open tool directory")
+	if handle == -1 { return }
+	let blocked = !TryRename(src,dst,false)
+	let done = Channel[Bool].New(1)
+	_ = spawn {
+		time.SleepMillis(180)
+		ReleaseBuildLock(handle)
+		_ = done <- true
+	}
+	let code = MoveToolDirectory(src,dst)
+	let closed = (<-done) ?? false
+	t.Assert(blocked && closed, "directory was temporarily locked")
+	t.Equal(code,0 as U32)
+	t.Assert(MoveToolDirectory(other,dst) != 0, "do not overwrite an existing tool")
+	t.Equal(Read(dst + "/tool"),"payload")
+	t.Equal(Read(other + "/tool"),"other")
+}
 
 // Exercise the layout of mixed-size generic fields and copies of patch
 // records across List growth. Both paths are used by the release builder.
@@ -171,11 +205,46 @@ fun TestStandalonePublication(t: ^testing.Test) {
 }
 
 @Test
+fun TestDiagnosticPaths(t: ^testing.Test) {
+	let tmp = Temp(CACHE)
+	defer { RemoveTree(tmp) }
+	let file = "src/game.lin"
+	let message = ":18:4: error[SEM010]: check D:\\bin\\x.lin:3"
+	let note = "\n  note: ./src/game.lin:2: declared here\n"
+	let raw = "\n  help: src/game.lin:4: ignore\nsrc/other.lin:8:1: warning"
+	Write(tmp+"/source_map.json","["+MapEntry(file,"game/main.lin")+"]")
+	Write(tmp+"/candidate_map.json","["+MapEntry(file,"game/new.lin")+"]")
+	for cwd in ["source","candidate"] {
+		let source = if cwd == "source" { "game/main.lin" } else { "game/new.lin" }
+		let root = tmp+"/"+cwd
+		let path = Absolute(root+"/"+file).Replace("/","\\")
+		t.Equal(MapDiagnostic(root,path+message+note+raw),source+message+"\n  note: "+source+":2: declared here\n"+raw)
+		t.Equal(MapDiagnostic(root,file+message),source+message)
+	}
+	t.Equal(ReadOptional(tmp+"/unwritten"),"")
+}
+
+@Test
 fun TestDirectArguments(t: ^testing.Test) {
 	t.Equal(process.Arg("a\"b"), "\"a\\\"b\"")
 	t.Equal(process.Arg("foo\\"), "\"foo\\\\\"")
 	t.Equal(process.Arg("%PATH% & x!"), "\"%PATH% & x!\"")
 	t.Equal(process.Arg(""), "\"\"")
+}
+
+@Test
+fun TestZipHeaders(t: ^testing.Test) {
+	let tmp = Temp(CACHE)
+	defer { RemoveTree(tmp) }
+	let zip = NewZip()
+	ZipAppend(zip,"资源/空.txt","",0,0,0)
+	ZipAppend(zip,"bin/game.x86_64","payload",7,0x422c6a15,0)
+	ZipAppend(zip,"sample","\x01\x02\x00\xfd\xffab",2,0x9e83486d,8)
+	ZipFinish(zip,tmp+"/test.zip")
+	let bytes = Read(tmp+"/test.zip")
+	t.Equal(ZipDirectory(bytes,false).Len(),3)
+	// Freeze the complete ZIP32 bytes, including UTF-8 lengths, mode and offsets.
+	t.Equal(hash.Sha256Hex(bytes),"d86c2d0547fadb4fe68af7cc88a31fac3072fc316dc82f8b4de6581afcb2f89c")
 }
 
 @Test
@@ -189,7 +258,7 @@ fun TestTemplateRange(t: ^testing.Test) {
 	let header = LE(0x04034b50,4) + LE(20,2) + LE(2,2) + LE(8,2) + LE(0,4) + LE(hash.Crc32(payload) as I64,4)
 	let size = LE(compressed.Len(),4) + LE(payload.Len(),4) + LE(name.Len(),2) + LE(2,2)
 	UnpackTemplate(header + size + name + "xx" + compressed + "unused", "demo", compressed.Len(), tmp)
-	t.Equal(fs.ReadText(tmp + "/out"), payload)
+	t.Equal(Read(tmp + "/out"), payload)
 }
 
 @Test
@@ -224,6 +293,8 @@ fun TestBundleFiltering(t: ^testing.Test) {
 	let src = tmp + "/files"
 	Write(src+"/文本.txt","hello")
 	Write(src+"/other/.keep","")
+	t.Equal(FileSize(src+"/文本.txt"),5)
+	t.Equal(FileSize(src+"/other/.keep"),0)
 	t.Equal(PackZip(src,tmp+"/a.zip"),2)
 	t.Equal(PackZip(src,tmp+"/b.zip"),2)
 	t.Equal(Digest(tmp+"/a.zip"),Digest(tmp+"/b.zip"))
@@ -285,9 +356,12 @@ fun TestBuildPolicy(t: ^testing.Test) {
 	for name in ["tools/just/lin.just","tools/editor/language.mjs","tests/suite.mjs","framework/platforms/web/lin_host.js","tools/workspace/src/elf.lin"] {
 		t.Assert(BuildFileAllowed(name),name)
 	}
-	for line in ["#!/bin/bash","python build.py","cmd.exe /c something","powershell -file run","node tools/pack.mjs","curl x && other"] {
+	for line in ["[working-directory: 'plugins/godot-lin-binding']","node tests/nogc.mjs","node tests/smoke.mjs","{{mini}} export-env"] {
+		t.Assert(JustLineAllowed(line),line)
+	}
+	for line in ["#!/bin/bash","python build.py","cmd.exe /c something","powershell -file run","set windows-shell := [\"powershell.exe\", \"-Command\"]","node tools/pack.mjs","curl x && other"] {
 		t.Assert(!JustLineAllowed(line),line)
 	}
-	for version in ["0.14.0","0.1.0-rc1","12.0.42"] { t.Assert(SdkVersion(version),version) }
+	for version in ["0.16.0","0.1.0-rc1","12.0.42"] { t.Assert(SdkVersion(version),version) }
 	for version in ["../1.2.3","1..3","1.2.3-","1.2","a.b.c","1.2.3-abc-xyz"] { t.Assert(!SdkVersion(version),version) }
 }

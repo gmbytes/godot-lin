@@ -1,8 +1,19 @@
 //! 收集示例中的显示文本，保留原字体的授权信息，固定名称、时间和校验和。
 import std.fs
+import std.io
 import std.os
 import std.json
 import std.strings
+
+fun RequireIo[T](result: T ! io.IoError) -> T {
+	match result {
+		.Ok(value) => value
+		.Err(err) => {
+			Println("ERROR: " + err.message)
+			os.Exit(1)
+		}
+	}
+}
 
 fun Check(ok: Bool) {
 	if !ok {
@@ -28,11 +39,11 @@ fun Text(data: String, out: StringBuilder) {
 }
 
 fun Collect(root: String, out: StringBuilder) {
-	for name in fs.ListEntries(root) {
+	for name in RequireIo(fs.ListEntries(root)) {
 		if name.StartsWith(".") { continue }
 		let file = root + "/" + name
-		if fs.IsDirectory(file) { Collect(file, out) } else if name.EndsWith(".lin") || name.EndsWith(".tscn") { Text(fs.ReadText(file), out) } else if name.EndsWith(".json") {
-			match *json.JsonValue.Parse(fs.ReadText(file)) {
+		if fs.IsDirectory(file) { Collect(file, out) } else if name.EndsWith(".lin") || name.EndsWith(".tscn") { Text(RequireIo(fs.ReadText(file)), out) } else if name.EndsWith(".json") {
+			match *json.JsonValue.Parse(RequireIo(fs.ReadText(file))) {
 				.Obj(entries) => {
 					for entry in entries {
 						match *entry.val {
@@ -158,6 +169,11 @@ fun Meadow(data: String) -> String {
 
 pub fun Main() -> I64 {
 	let args = os.Args()
-	if args.Len() == 3 && args[1] == "text" { Check(fs.WriteText(args[2], TowerText())) } else if args.Len() == 4 && args[1] == "rename" { Check(fs.WriteText(args[3], Meadow(fs.ReadText(args[2])))) } else { return 1 }
+	if args.Len() == 3 && args[1] == "text" {
+		RequireIo(fs.WriteText(args[2], TowerText()))
+	} else if args.Len() == 4 && args[1] == "rename" {
+		let source = RequireIo(fs.ReadText(args[2]))
+		RequireIo(fs.WriteText(args[3], Meadow(source)))
+	} else { return 1 }
 	0
 }

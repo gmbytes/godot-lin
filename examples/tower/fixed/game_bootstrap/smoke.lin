@@ -24,7 +24,7 @@ fun Security(c: ^Checks,g: ^Game) {
     let damaged = VmBytes(proof,256)
     if damaged.Len() == 256 {
         damaged.Set(0,damaged[0] ^ (1 as U8))
-        let forged = unsafe { pin (damaged) godot.Bytes(damaged.AsPtr(),256) }
+        let forged = unsafe { fixed (damaged) godot.Bytes(damaged.AsPtr(),256) }
         Check(c,!services.Verify(raw,forged),"reject changed signature")
     } else { Check(c,false,"RSA proof unavailable") }
     for field in ["build","target","channel","game","lin","mode","abi"] {

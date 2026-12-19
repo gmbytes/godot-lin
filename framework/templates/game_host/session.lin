@@ -17,7 +17,7 @@ fun VmBytes(value: godot.V, limit: I64) -> List[U8] {
     let n = value.Copy(&empty,0)
     if n <= 0 || n > limit { return bytes }
     for _ in 0..n { bytes.Push(0) }
-    pin (bytes) { if value.Copy(bytes.AsPtr(),n) != n { bytes.Clear() } }
+    fixed (bytes) { if value.Copy(bytes.AsPtr(),n) != n { bytes.Clear() } }
     bytes
 }
 

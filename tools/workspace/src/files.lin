@@ -1,5 +1,6 @@
 //! Paths used by the builder are relative to the workspace. Never traverse a junction.
 import std.fs
+import std.io
 import std.os
 import std.strings
 import std.ffi
@@ -33,6 +34,27 @@ fun Require(ok: Bool, detail: String) {
 	if !ok {
 		Println("ERROR: " + detail)
 		os.Exit(1)
+	}
+}
+
+fun RequireIo[T](result: T ! io.IoError) -> T {
+	match result {
+		.Ok(value) => value
+		.Err(err) => {
+			Println("ERROR: " + err.message)
+			os.Exit(1)
+		}
+	}
+}
+
+fun ReadOptional(p: String) -> String {
+	match fs.ReadText(Disk(p)) {
+		.Ok(value) => value
+		.Err(err) => {
+			if err.kind == .NotFound { return "" }
+			Println("ERROR: " + err.message)
+			os.Exit(1)
+		}
 	}
 }
 
@@ -107,7 +129,7 @@ unsafe fun MoveFile(src: *U16, dst: *U16, flags: U32) -> I32
 unsafe fun OpenExclusive(name: *U16, access: U32, sharing: U32, security: I64, creation: U32, flags: U32, template: I64) -> I64
 
 @Extern("GetLastError", lib: "kernel32")
-unsafe fun BuildLockError() -> U32
+unsafe fun LastWindowsError() -> U32
 
 @Extern("CloseHandle", lib: "kernel32")
 unsafe fun CloseBuildHandle(handle: I64) -> I32
@@ -124,7 +146,7 @@ fun BuildLock(name: String) -> I64 {
 			// GENERIC_WRITE, no sharing, OPEN_ALWAYS.
 			let handle = OpenExclusive(file, 0x40000000, 0, 0, 4, 0x80, 0)
 			if handle != -1 { return handle }
-			let code = BuildLockError()
+			let code = LastWindowsError()
 			Require(code == 32, "Cannot lock " + path + " (Windows " + code.ToString() + ")")
 			if i == 0 { Println("Waiting for " + name) }
 			time.SleepMillis(100)
@@ -173,14 +195,38 @@ fun TryRename(src: String, dst: String, replace: Bool) -> Bool {
 
 // Callers must validate both paths. Only standalone project creation accepts an external destination.
 fun MoveOnDisk(src: String, dst: String, replace: Bool) -> Bool {
+	MoveError(src,dst,replace) == 0
+}
+
+fun MoveError(src: String, dst: String, replace: Bool) -> U32 {
 	unsafe {
 		let a = process.Wide(Disk(src))
 		let b = process.Wide(Disk(dst))
 		let ok = MoveFile(a, b, if replace { 1 as U32 } else { 0 as U32 })
+		let code = if ok != 0 { 0 as U32 } else { LastWindowsError() }
 		ffi.Free(a as *ffi.CVoid)
 		ffi.Free(b as *ffi.CVoid)
-		return ok != 0
+		return code
 	}
+}
+
+// Extracted tools can still be open when tar exits. Retry only access,
+// sharing and lock errors, under the install lock, without replacing a target.
+fun MoveToolDirectory(src: String, dst: String) -> U32 {
+	var code: U32 = 0
+	for attempt in 0..101 {
+		if attempt > 0 { time.SleepMillis(100) }
+		SafePath(src)
+		SafePath(dst)
+		code = MoveError(src,dst,false)
+		if (code != 5 && code != 32 && code != 33) || fs.Exists(Disk(dst)) { break }
+	}
+	code
+}
+
+fun InstallToolDirectory(src: String, dst: String) {
+	let code = MoveToolDirectory(src,dst)
+	Require(code == 0, "Cannot install " + src + " to " + dst + " (Windows " + code.ToString() + ")")
 }
 
 fun Rename(src: String, dst: String, replace: Bool) {
@@ -190,7 +236,7 @@ fun Rename(src: String, dst: String, replace: Bool) {
 fun Dir(p: String) {
 	if p == "" { return }
 	SafePath(p)
-	Require(fs.EnsureDir(Disk(p)), "Cannot create directory " + p)
+	RequireIo(fs.EnsureDir(Disk(p)))
 }
 
 fun Temp(base: String) -> String {
@@ -201,8 +247,13 @@ fun Temp(base: String) -> String {
 }
 
 fun Read(p: String) -> String {
-	Require(fs.Exists(Disk(p)) && !fs.IsDirectory(Disk(p)), "Missing file: " + p)
-	fs.ReadText(Disk(p))
+	RequireIo(fs.ReadText(Disk(p)))
+}
+
+fun FileSize(p: String) -> I64 {
+	let info = RequireIo(fs.Stat(Disk(p)))
+	if !info.isFile { Require(false,"Expected a file: " + p) }
+	info.size
 }
 
 fun Json(p: String) -> ^json.JsonValue {
@@ -216,7 +267,7 @@ fun Digest(p: String) -> String {
 fun Write(p: String, content: String) {
 	Dir(Parent(p))
 	CheckLink(p)
-	Require(fs.WriteText(Disk(p), content), "Cannot write " + p)
+	RequireIo(fs.WriteText(Disk(p), content))
 }
 
 fun Copy(src: String, dest: String) {
@@ -225,7 +276,7 @@ fun Copy(src: String, dest: String) {
 }
 
 fun Entries(dir: String) -> List[String] {
-	let list = fs.ListEntries(Disk(dir))
+	let list = RequireIo(fs.ListEntries(Disk(dir)))
 	list.Sort()
 	list
 }
@@ -274,11 +325,13 @@ fun RemoveTree(p: String) {
 			RemoveTree(p + "/" + name)
 		}
 	}
-	// 新生成的二进制文件偶尔会被 Windows 扫描器短暂占用。
+	// 新生成的二进制文件偶尔被扫描器短暂占用。fs.Remove 用 Other
+	// 表示系统删除失败，构造错误后再取 GetLastError 已不可靠。
 	for attempt in 0..11 {
-		if fs.Remove(Disk(p)) { return }
-		let error = unsafe { BuildLockError() }
-		if error != 5 && error != 32 && error != 33 && error != 145 { break }
+		match fs.Remove(Disk(p)) {
+			.Ok(_) => { return }
+			.Err(err) => { if err.kind != .Other { Require(false,err.message) } }
+		}
 		time.SleepMillis(50*(attempt+1))
 		CheckLink(p)
 	}

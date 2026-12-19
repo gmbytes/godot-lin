@@ -1,18 +1,23 @@
 //! ZIP32 目录和确定性元数据由 Lin 处理，压缩与解压交给系统 tar。
+import core.mem
 import std.strings
 import std.fs
 import std.hash
 
 fun ReadLE(data: String, at: I64, width: I64) -> I64 {
-	Require(at >= 0 && at + width <= data.Len() && width > 0 && width <= 8, "文件字段越界")
+	Require(at >= 0 && width > 0 && width <= 8 && at <= data.Len() - width, "文件字段越界")
 	var n = 0
 	for i in 0..width { n |= (data.ByteAt(at + i) as I64) << (8 * i) }
 	n
 }
 
+fun AppendLE(data: StringBuilder, n: I64, width: I64) {
+	for i in 0..width { data.AppendByte((n >> (8 * i)) as U8) }
+}
+
 fun LE(n: I64, width: I64) -> String {
 	let data = StringBuilder.New()
-	for i in 0..width { data.AppendByte((n >> (8 * i)) as U8) }
+	AppendLE(data,n,width)
 	data.Build()
 }
 
@@ -20,29 +25,70 @@ struct ZipWriter {
 	data: StringBuilder
 	index: StringBuilder
 	count: I64 = 0
-	offset: I64 = 0
 }
 
 fun NewZip() -> ^ZipWriter {
 	box ZipWriter{data: StringBuilder.New(); index: StringBuilder.New()}
 }
 
+// 构建工具运行在小端 Windows。两个 ZIP32 记录共用这 26 字节，BitCast 在编译期核对长度。
+@Packed
+struct ZipFields {
+	version: U16 = 20
+	flags: U16 = 0x800
+	method: U16
+	dosTime: U16 = 0
+	dosDate: U16 = 33 // 1980-01-01
+	crc: U32
+	compressed: U32
+	size: U32
+	nameBytes: U16
+	extraBytes: U16 = 0
+}
+
 fun ZipAppend(zip: ^ZipWriter, name: String, body: String, size: I64, crc: I64, method: I64) {
-	Require(name.Len() < 65536 && size >= 0 && size < 0xffffffff && (method == 0 || method == 8), "无效 ZIP 条目 " + name)
-	let header = LE(20,2) + LE(0x800,2) + LE(method,2) + LE(0,2) + LE(33,2) + LE(crc,4) + LE(body.Len(),4) + LE(size,4) + LE(name.Len(),2) + LE(0,2)
+	let offset = zip.data.Len()
+	if name.Len() >= 65536 || size < 0 || size >= 0xffffffff || body.Len() >= 0xffffffff ||
+		offset >= 0xffffffff || (method != 0 && method != 8) {
+		Require(false,"无效 ZIP 条目 " + name)
+	}
+	let fields = ZipFields{
+		method: method as U16
+		crc: crc as U32
+		compressed: body.Len() as U32
+		size: size as U32
+		nameBytes: name.Len() as U16
+	}
+	let header = unsafe { mem.BitCast[Array[U8,26],ZipFields](fields) }
 	let mode = if name.EndsWith(".x86_64") { 0x81ed } else { 0x81a4 }
-	zip.data.Append(LE(0x04034b50,4) + header + name)
+	AppendLE(zip.data,0x04034b50,4)
+	AppendLE(zip.index,0x02014b50,4)
+	AppendLE(zip.index,0x314,2)
+	for b in header {
+		zip.data.AppendByte(b)
+		zip.index.AppendByte(b)
+	}
+	zip.data.Append(name)
 	zip.data.Append(body)
-	zip.index.Append(LE(0x02014b50,4) + LE(0x314,2) + header + LE(0,8) + LE(mode,2) + LE(zip.offset,4) + name)
+	AppendLE(zip.index,0,8)
+	AppendLE(zip.index,mode,2)
+	AppendLE(zip.index,offset,4)
+	zip.index.Append(name)
 	zip.count += 1
-	zip.offset += 30 + name.Len() + body.Len()
 }
 
 fun ZipFinish(zip: ^ZipWriter, output: String) {
+	let offset = zip.data.Len()
 	let index = zip.index.Build()
-	Require(zip.count > 0 && zip.count < 65535 && zip.offset + index.Len() < 0xffffffff, "ZIP32 容量超限")
+	Require(zip.count > 0 && zip.count < 65535 && offset + index.Len() < 0xffffffff, "ZIP32 容量超限")
 	zip.data.Append(index)
-	zip.data.Append(LE(0x06054b50,4) + LE(0,4) + LE(zip.count,2) + LE(zip.count,2) + LE(index.Len(),4) + LE(zip.offset,4) + LE(0,2))
+	AppendLE(zip.data,0x06054b50,4)
+	AppendLE(zip.data,0,4)
+	AppendLE(zip.data,zip.count,2)
+	AppendLE(zip.data,zip.count,2)
+	AppendLE(zip.data,index.Len(),4)
+	AppendLE(zip.data,offset,4)
+	AppendLE(zip.data,0,2)
 	Write(output, zip.data.Build())
 }
 

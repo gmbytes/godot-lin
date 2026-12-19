@@ -122,7 +122,7 @@ fun SigningKey(pem: String) -> I64 {
 		defer { _ = FreeKey(provider) }
 		let format = process.Wide("PKCS8_PRIVATEKEY")
 		defer { ffi.Free(format as *ffi.CVoid) }
-		pin (data) {
+		fixed (data) {
 			CryptoStatus(ImportPrivate(provider, 0, format, 0, &key, data.AsPtr(), data.Len() as U32, 0x40), "ImportPrivate")
 		}
 		key
@@ -156,7 +156,7 @@ fun Proof(key: I64, message: String) -> String {
 		let signature = ffi.AllocBytes(256) as *U8
 		defer { ffi.Free(signature as *ffi.CVoid) }
 		var bytes: U32 = 0
-		pin (digest) {
+		fixed (digest) {
 			CryptoStatus(SignHash(key, &alg, digest.AsPtr(), 32, signature, 256, &bytes, 2), "SignHash")
 		}
 		Require(bytes == 256, "Expected RSA-2048")
@@ -172,7 +172,7 @@ fun VerifyProof(pem: String, message: String, proof: String) -> Bool {
 		let info = ffi.AllocBytes(4096) as *U8
 		defer { ffi.Free(info as *ffi.CVoid) }
 		var size: U32 = 4096
-		pin (der) {
+		fixed (der) {
 			Require(DecodePublic(1, 8, der.AsPtr(), der.Len() as U32, 0, 0, info, &size) != 0, "Invalid public key")
 		}
 		var key: I64 = 0
@@ -186,8 +186,8 @@ fun VerifyProof(pem: String, message: String, proof: String) -> Bool {
 		var alg = process.Wide("SHA256")
 		defer { ffi.Free(alg as *ffi.CVoid) }
 		var valid = false
-		pin (digest) {
-			pin (proof) {
+		fixed (digest) {
+			fixed (proof) {
 				valid = VerifyHash(key, &alg, digest.AsPtr(), 32, proof.AsPtr(), 256, 2) == 0
 			}
 		}

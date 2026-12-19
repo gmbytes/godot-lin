@@ -20,7 +20,7 @@ fun EditorProject(game: Game) -> String {
     for file in ServiceSources() {
         pairs.Push(SourcePair(file.source,work + "/services/" + file.relative))
     }
-    for file in fs.ListWithExt("framework/bindings",".lin") {
+    for file in RequireIo(fs.ListWithExt("framework/bindings",".lin")) {
         pairs.Push(SourcePair("framework/bindings/" + file,work + "/godot/src/" + file))
     }
     for name in ["session","native","bytecode"] {

@@ -2,7 +2,6 @@
 import std.fs
 import std.os
 import process
-import std.strings
 
 fun MapEntry(to: String,from: String) -> String { "["+Quote(to)+","+Quote(from)+"]" }
 
@@ -19,7 +18,7 @@ fun MapBuild(g: Game,root: String,game: List[SourceFile],shared: List[SourceFile
     let pairs: List[String] = []
     for file in game { pairs.Push(MapEntry("src/"+file.relative,file.source)) }
     for file in shared { pairs.Push(MapEntry("services/"+file.relative,file.source)) }
-    for path in fs.ListWithExt("framework/bindings",".lin") { pairs.Push(MapEntry("godot/src/"+path,"framework/bindings/"+path)) }
+    for path in RequireIo(fs.ListWithExt("framework/bindings",".lin")) { pairs.Push(MapEntry("godot/src/"+path,"framework/bindings/"+path)) }
     if g.purpose == "dev" { pairs.Push(MapEntry("src/_inspector.lin","tools/editor/network_check.lin")) }
     if g.purpose == "debug" { pairs.Push(MapEntry("src/_inspector.lin","tools/editor/inspector.lin")) }
     pairs.Push(MapEntry("src/_session.lin",GAME_HOST+"/session.lin"))
@@ -31,11 +30,27 @@ fun MapBuild(g: Game,root: String,game: List[SourceFile],shared: List[SourceFile
     Write(root+"/source_map.json","["+String.Join(pairs,",")+"]\n")
 }
 
+// Lin emits file:line:column diagnostics and indented secondary locations.
+// Only rewrite a mapped path. Preserve the message, including Windows paths.
+fun SourceDiagnostic(line: String, prefix: String, sources: Map[String,String]) -> String {
+    let note = "  note: "
+    let start = if line.StartsWith(note) { note.Len() } else { 0 }
+    let marker = line.IndexOf(".lin:")
+    if marker < start { return line }
+    let end = marker + 4
+    let file = line.Slice(start,end).Replace("\\","/")
+    let src = if file.StartsWith(prefix) {
+        file.Slice(prefix.Len(),file.Len())
+    } else if file.StartsWith("./") { file.Slice(2,file.Len()) } else { file }
+    if !sources.Has(src) { return line }
+    line.Slice(0,start) + sources.GetOr(src,"") + line.Slice(end,line.Len())
+}
+
 fun MapDiagnostic(cwd: String,output: String) -> String {
     if cwd == "" || !Has(["source","candidate"],Base(cwd)) { return output }
     let map = Parent(cwd) + "/source_map.json"
     if !fs.Exists(map) { return output }
-    let lines = StringBuilder.New()
+    let lines: List[String] = []
     let sources: Map[String,String] = Map.New()
     for path in [map,Parent(cwd)+"/candidate_map.json"] {
         if path != map && (Base(cwd) != "candidate" || !fs.Exists(path)) { continue }
@@ -45,16 +60,8 @@ fun MapDiagnostic(cwd: String,output: String) -> String {
         }
     }
     let prefix = Absolute(cwd).Replace("\\","/")+"/"
-    for line in output.Split("\n") {
-        let normalized = line.Replace("\\","/").Replace(prefix,"")
-        let file = normalized.Split(": line ")[0]
-        let src = if file.StartsWith("./") { file.Slice(2,file.Len()) } else { file }
-        if sources.Has(src) && src.Len() < normalized.Len() {
-            lines.Append(sources.GetOr(src,"")+normalized.Slice(file.Len(),normalized.Len()))
-        } else { lines.Append(line) }
-        lines.Append("\n")
-    }
-    lines.Build()
+    for line in output.Split("\n") { lines.Push(SourceDiagnostic(line,prefix,sources)) }
+    String.Join(lines,"\n")
 }
 
 

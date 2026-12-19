@@ -29,11 +29,11 @@ just setup
 just run tower
 ```
 
-`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.14.0** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
+`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.16.0** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
 
 **构建约定**　项目脚本统一使用 Just，复杂逻辑使用编译后的 Lin。项目不引入 Python 或 Shell 构建脚本。第三方库和 Godot 源码构建可使用上游自己的工具链。详见[工程约定](AGENTS.md)和[工具目录](tools/readme.md)。
 
-**升级 Lin**　执行 `just setup` 和 `just lin version`，再为各目标重新构建固定包和更新包。不要把旧版 `game.lbc` 投放到新版运行时。Windows 与 WASM 使用官方编译器，Linux、Android 和 Apple 的宿主适配及检查方法见[工具链说明](docs/validation.md#lin-工具链)。
+**升级 Lin**　源码、插件和模板只支持[依赖清单](plugins/third-party/dependencies.json)锁定的版本。升级时直接迁移源码，移除旧版适配。执行 `just setup` 和 `just lin version`，再为各目标重新构建固定包和更新包。不要把旧版 `game.lbc` 投放到新版运行时。Windows 与 WASM 使用官方编译器，Linux、Android 和 Apple 的宿主适配及检查方法见[工具链说明](docs/validation.md#lin-工具链)。
 
 从旧版本更新 Git 工作区时用 `git pull --recurse-submodules` 同步锁定的子模块。源码 ZIP 由 `just bundle` 生成，已包含绑定源码。原有游戏的服务调用迁移见[移植指南](docs/porting.md)。
 

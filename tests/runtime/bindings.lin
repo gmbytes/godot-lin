@@ -71,10 +71,43 @@ fun CheckMath(t: ^Suite) {
     if let .Some(_) = godot.Int(7).AsVector2() { Probe(t,false,"wrong math type") } else { Probe(t,true,"wrong math type") }
 }
 
+fun CheckDynamicArgs(t: ^Suite, node: godot.V) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let method = node.Get("get_class")
+    let a = godot.Int(7)
+    let b = godot.Int(22)
+    let bound = method.Call("bind",a,godot.Int(8),godot.Int(9),godot.Int(10),
+        godot.Int(11),godot.Int(12),godot.Int(13),godot.Int(14),godot.Int(15),godot.Int(16),
+        godot.Int(17),godot.Int(18),godot.Int(19),godot.Int(20),godot.Int(21),b)
+    let args = bound.Call("get_bound_arguments")
+    var ordered = args.Size() == 16
+    for i in 0..16 { ordered = ordered && args.At(i).Integer() == i + 7 }
+    Probe(t,ordered,"dynamic call preserves all 16 slots in order")
+    let base = godot.Mark()
+    let invalid = godot.V{ slot:base + 1 }
+    Probe(t,method.Call("bind",a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,b,b).slot == 0 &&
+        method.Call("bind",a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,godot.V{}).slot == 0 &&
+        method.Call("bind",invalid).slot == 0 &&
+        godot.Mark() == base,"overflow and invalid trailing slots are rejected before dispatch")
+    Probe(t,godot.Static("JSON","stringify",invalid).slot == 0 &&
+        godot.Static("JSON","stringify",godot.V{}).slot == 0 &&
+        godot.Static("JSON","stringify",a,a,a,a,a,a,a,a,a,a,a,a,a,a,b).slot == 0 &&
+        godot.Mark() == base,"static method prefixes must not make invalid slots valid")
+    // Leave room for the two names and ClassDB, but no result on the 8192-slot stack.
+    for _ in 0..(8189 - (base as I64)) { _ = godot.Nil() }
+    let restored = godot.Mark() == 8189 && godot.Static("JSON","stringify",b).slot == 0 &&
+        godot.Mark() == 8189
+    godot.ReleaseTo(base)
+    Probe(t,restored,"failed static calls release their temporary names and receiver")
+    Probe(t,godot.Static("JSON","stringify",b).Is("22"),"static call with class and method prefix")
+}
+
 fun CheckNodeCalls(t: ^Suite, button: godot.V) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let node = godot.NodeApi.New()
+    CheckDynamicArgs(t,node)
     let invalid = godot.Int(1)
     let start = godot.Mark()
     Probe(t,godot.NodeApi.SetProcessPriority(node,-77) &&

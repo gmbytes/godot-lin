@@ -57,6 +57,7 @@ try {
     run(['setup','--core'])
     assert.equal(digest(dir+'/framework/license.txt'),digest('LICENSE'))
     run(['lin','version'])
+    run(['binding-nogc'])
     run(['check'])
     run(['validate'])
     run(['index',id])

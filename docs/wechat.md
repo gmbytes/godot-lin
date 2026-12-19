@@ -76,6 +76,12 @@ Tower 选用[自动横竖屏](framework.md#自动横竖屏)。导出器在 `game
 
 验收游戏按钮时先收起胶囊。点击后展开的服务提供方提示由微信绘制。游戏会[读取胶囊位置](https://developers.weixin.qq.com/minigame/dev/api/ui/menu/wx.getMenuButtonBoundingClientRect.html)避让，无法单独移动它。无传感器读数的开发者工具会显示正向竖排。更新验收包后重新编译并生成普通预览码，退出手机上一次预览后再扫新码。
 
+### Lin 0.16.0 模拟记录
+
+2026-12-19，`just test tower -p wechat` 在本机 Chrome 模拟入口通过 144 项检查、18 个 WASM 场景和 10 项触控检查，覆盖安全区、旋转、暂停与恢复。`just updates tower -p wechat` 验证资源更新重试、篡改拒绝和离线恢复。`just test-sdk tower --wechat` 在隔离工程完成 4 次启动、2 次触控循环及存档备份恢复。新建竖屏模板另通过 36 项检查。
+
+这些结果来自浏览器模拟。本轮未使用微信开发者工具或手机预览，实际音频、胶囊和后台切换仍需按上面的步骤验收。
+
 ### Lin 0.14.0 验收
 
 2026-12-19，使用 `just device tower -p wechat` 生成验收包。自动版的 `lin.wasm` SHA-256 前 12 位为 `13c0feffe0e4`。开发者工具竖屏启动后，通过新的普通预览码在手机上确认正向竖排、左右横握切换和游戏操作。

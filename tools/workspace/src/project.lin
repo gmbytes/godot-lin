@@ -45,9 +45,18 @@ fun GamePath(id: String) -> String {
 	game
 }
 
-fun Games() -> List[String] {
+// A fresh checkout may have no games yet. Standalone SDKs omit examples.
+fun GameFolders() -> List[String] {
 	let out: List[String] = []
 	for root in ["examples", "games"] {
+		if fs.Exists(root) { out.Push(root) }
+	}
+	out
+}
+
+fun Games() -> List[String] {
+	let out: List[String] = []
+	for root in GameFolders() {
 		for name in Entries(root) {
 			if fs.Exists(root + "/" + name + "/game.json") {
 				_ = GamePath(name)
@@ -195,13 +204,10 @@ fun PrepareStarter(temp: String, id: String, orientation: String) {
 fun Create(id: String, path: String, orientation: String) {
 	Require(ValidID(id) && !fs.Exists(path), "Game already exists or invalid name: " + id)
 	let pkg = "org.godotengine.lin." + id
-	for root in ["examples","games"] {
-		for entry in Entries(root) {
-			let file = root + "/" + entry + "/game.json"
-			if !fs.Exists(file) { continue }
-			SafePath(file)
-			Require(Field(Json(file),"android_id") != pkg,"Duplicate Android ID in " + file)
-		}
+	for entry in Games() {
+		let file = GamePath(entry) + "/game.json"
+		SafePath(file)
+		Require(Field(Json(file),"android_id") != pkg,"Duplicate Android ID in " + file)
 	}
 	let temp = Temp("bin/games")
 	PrepareStarter(temp,id,orientation)

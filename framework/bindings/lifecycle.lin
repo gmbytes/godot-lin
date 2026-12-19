@@ -23,7 +23,7 @@ fun BindExtraName(signal: Signal, name: *TextArg) -> Bool {
     defer { ReleaseTo(mark) }
     let text = ExtraSignal(signal.kind,Obj(signal.source))
     if text.Len() == 0 { return false }
-    pin (text) { return InitText(name,text.AsPtr(),text.Len(),21) }
+    fixed (text) { return InitText(name,text.AsPtr(),text.Len(),21) }
 }
 
 fun HostVirtual(data: USize, name: *USize, hash: U32) -> USize {

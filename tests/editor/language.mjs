@@ -8,6 +8,7 @@ import {pathToFileURL,fileURLToPath} from 'node:url'
 import {root,read,slash,spec} from '../../tools/shared/host.mjs'
 import {frame,decode} from '../../tools/editor/protocol.mjs'
 import {locations,applyChanges,mappedPath} from '../../tools/editor/language.mjs'
+import {generatedApi} from '../../tools/editor/godot_completion.mjs'
 
 assert.equal(applyChanges('字😀a\nb',[{range:{start:{line:0,character:3},end:{line:1,character:0}},text:'-'}]),'字😀-b')
 assert.equal(mappedPath(['a/bin/games/g/editor/source/first','a/bin/games/g/editor/versions/v0002/other'],{game:'g',version:2}),'a/bin/games/g/editor/versions/v0002/other')
@@ -64,7 +65,12 @@ try {
     assert(lookup.some(entry=>entry.label===label),JSON.stringify(lookup.slice(0,4)))
     if (/^godot\.\w+Api\./.test(member)) {
         const mapped=mappedPath(locations().direct.get(slash(path.resolve(source)).toLowerCase()),{game:id})
-        const actual=await sdkCompletion(mapped,file,find(file,member.slice(0,-label.length)))
+        const position=find(file,member.slice(0,-label.length))
+        const actual=await sdkCompletion(mapped,file,position)
+        // A silent fallback to the SDK would also return the right list, but miss the index.
+        const indexed=generatedApi()(mapped,{text:file},position)
+        assert(indexed?.length,'The generated class index did not recognize the active Godot binding')
+        assert.deepEqual(indexed,actual)
         assert.deepEqual(lookup,actual)
         const partial=await send('textDocument/completion',{textDocument,position:find(file,member.slice(0,member.length-label.length+2))})
         assert.deepEqual(partial,actual)

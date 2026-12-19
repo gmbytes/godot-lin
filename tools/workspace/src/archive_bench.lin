@@ -1,0 +1,26 @@
+//! Isolate ZIP metadata and package size checks from compression and signing.
+@file:When(BuildTarget.MODE == .Bench)
+import std.testing
+import std.strings
+
+@Bench
+fun ZipHeaders(b: ^testing.Bench) {
+	let names: List[String] = []
+	for i in 0..256 { names.Push("framework/资源/" + i.ToString() + ".lin") }
+	b.Iter { =>
+		let zip = NewZip()
+		for name in names { ZipAppend(zip,name,"payload",7,0x422c6a15,0) }
+		b.Keep(zip.data.Len()+zip.index.Len())
+	}
+}
+
+@Bench
+fun PackageFileSize(b: ^testing.Bench) {
+	let tmp = Temp(CACHE)
+	defer { RemoveTree(tmp) }
+	let file = tmp+"/引擎.wasm.br"
+	let block = "0123456789abcdef".Repeat(4096)
+	Write(file,block.Repeat(80))
+	Require(FileSize(file) == 5242880,"Invalid size fixture")
+	b.Iter { => b.Keep(FileSize(file)) }
+}

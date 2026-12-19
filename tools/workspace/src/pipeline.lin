@@ -219,7 +219,7 @@ fun Materialize(g: Game, editor: Bool) -> String {
 	Write(addon + "/game.gdextension", ext)
 	let registry = project + "/.godot/extension_list.cfg"
 	let entry = "res://addons/godot_lin/game.gdextension"
-	let registered = fs.ReadText(registry).Replace("\r", "")
+	let registered = ReadOptional(registry).Replace("\r", "")
 	if !Has(registered.Split("\n"), entry) {
 		let prefix = if registered.Trim() == "" { "" } else { registered.Trim() + "\n" }
 		Write(registry, prefix + entry + "\n")
@@ -276,12 +276,12 @@ fun StageBinding(work: String, web: Bool, classes: List[String], all: Bool) {
 	Copy(BINDING + "/lin.toml", work + "/godot/lin.toml")
 	// The game host supplies the native lifecycle hooks. Web and WeChat share
 	// a generated implementation of the binding's Web transport.
-	for name in fs.ListWithExt(BINDING + "/src", ".lin") {
+	for name in RequireIo(fs.ListWithExt(BINDING + "/src", ".lin")) {
 		if name == "lifecycle.lin" || (web && name == "web.lin") { continue }
 		Copy(BINDING + "/src/" + name, work + "/godot/src/" + name)
 	}
 	if web { Write(work + "/godot/src/web.lin",godot_bindgen.WebRoutes(Json(BINDING + "/src/schema.json"))) }
-	for file in fs.ListWithExt("framework/bindings", ".lin") {
+	for file in RequireIo(fs.ListWithExt("framework/bindings", ".lin")) {
 		Copy("framework/bindings/" + file, work + "/godot/src/" + file)
 	}
 	ApiClasses(work + "/godot/src",classes,all,web)

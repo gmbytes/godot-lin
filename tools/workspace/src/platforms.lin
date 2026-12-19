@@ -86,7 +86,7 @@ fun Android(g: Game, project: String, dest: String, smoke: Bool, bare: Bool) {
 	if smoke {
 		Write(flag, "smoke")
 	} else if fs.Exists(flag) {
-		Require(fs.Remove(flag), flag)
+		RequireIo(fs.Remove(flag))
 	}
 	let arm = g.platform == "android-arm64"
 	let abi = if arm { "arm64-v8a" } else { "x86_64" }

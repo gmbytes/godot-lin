@@ -48,7 +48,7 @@ fun EditorTests(game: String, bench: Bool) {
 	}
 }
 
-// ELF 和 Apple 沿用游戏使用的编译器。
+// 与游戏产物一致，只有 ELF 和 Apple 静态库使用相应的修正版。
 fun CheckBindingTargets() {
 	let dest = "bin/reports/bindings"
 	Dir(dest)
@@ -58,8 +58,7 @@ fun CheckBindingTargets() {
 	StageApiProbe(work + "/web",true,false)
 	for platform in ["windows", "web", "linux", "android", "android-arm64", "macos", "ios"] {
 		let local = platform == "windows" || platform == "web"
-		let apple = platform == "ios" || platform == "macos"
-		let compiler = if local { Compiler() } else { PatchedCompiler(if apple { "apple" } else { "elf" }) }
+		let compiler = if local || platform == "macos" { Compiler() } else { PatchedCompiler(if platform == "ios" { "apple" } else { "elf" }) }
 		let mode = if platform == "ios" { "--static" } else { "--shared" }
 		let ext = match platform {
 			"windows" => ".dll"
@@ -87,7 +86,7 @@ fun CheckBindingTargets() {
 		if ext == ".so" { CheckElf(output,target) }
 		Println("PASS " + target + " hosted API (compile only)")
 	}
-	Run("node", ["tests/binding_nogc.mjs", Absolute(PatchedCompiler("elf")), Absolute(PatchedCompiler("apple"))], "", "")
+	Run("node", ["tests/nogc.mjs", Absolute(PatchedCompiler("elf")), Absolute(PatchedCompiler("apple"))], BINDING, "")
 	Println("PASS Godot.Lin bare cross-builds (compile only)")
 }
 
@@ -253,7 +252,7 @@ fun IsExact(p: String) -> Bool {
 	if !fs.Exists(p) { return false }
 	var dir = "."
 	for part in p.Split("/") {
-		if !Has(fs.ListEntries(dir), part) { return false }
+		if !Has(RequireIo(fs.ListEntries(dir)), part) { return false }
 		dir += "/" + part
 	}
 	true
@@ -323,7 +322,9 @@ fun Links(file: String) {
 }
 
 fun SourceFolders() -> List[String] {
-	["docs", "examples", "framework", "games", "tests", "tools"]
+	let folders = ["docs", "framework", "tests", "tools"]
+	for dir in GameFolders() { folders.Push(dir) }
+	folders
 }
 
 fun SourceFiles() -> List[String] {
@@ -366,8 +367,13 @@ fun CheckBuildFile(file: String) {
 }
 
 fun CheckWorkspace() {
-	for name in fs.ListEntries(".") {
+	for name in Entries(".") {
 		if !fs.IsDirectory(name) { CheckBuildFile(name) }
+	}
+	// Standalone plugin recipes are kept in their source checkouts, outside SDK archives.
+	for plugin in [BINDING, PLUGIN] {
+		let recipe = plugin + "/justfile"
+		if fs.Exists(recipe) { CheckBuildFile(recipe) }
 	}
 	CheckFeatureContracts()
 	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/lifecycle.lin", "src/web.lin", "src/codes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml", "tools/bindgen/host_api.lin", "tools/bindgen/host_web.lin"] {
@@ -386,7 +392,7 @@ fun CheckWorkspace() {
 	for name in ["tools", "tests", "docs", FIXED, PLATFORMS, STARTER, GAME_HOST, "tools/workspace/lin.toml", "tools/workspace/src/main.lin", "tools/workspace/src/bundle.lin", "tools/shared", "tools/just", "tools/workspace/src/release.lin", "tests/platforms", "tests/runtime"] {
 		Require(IsExact(name), name)
 	}
-	for file in fs.ListEntries("tools") {
+	for file in Entries("tools") {
 		Require(file == "readme.md" || fs.IsDirectory("tools/" + file), "Keep each tool in its own folder: " + file)
 	}
 	Require(!fs.Exists("templates") && !fs.Exists("platform") && !fs.Exists("runtime"), "Obsolete root folders")

@@ -55,7 +55,7 @@ fun WebSource(variant: String) -> String {
 		Rename(stage, dir, false)
 		Write(stamp, version)
 	}
-	Require(fs.ReadText(stamp) == version, "请移走过期的引擎构建缓存 " + base)
+	Require(ReadOptional(stamp) == version, "请移走过期的引擎构建缓存 " + base)
 	let dest = base + "/modules/lin_host/"
 	// 直接复用此 Godot 版本的通用 C++ 模块规则，保持上游文件原样。
 	for file in ["SCsub", "config.py"] { Copy(dir + "/modules/bmp/" + file, dest + file) }

@@ -22,12 +22,7 @@ fun BenchInstall(id: String) -> String {
 		let tmp = Temp(BENCH_DEPS)
 		Run("tar.exe", ["-xf",zip,"-C",tmp],"","")
 		Require(fs.Exists(tmp + "/" + Field(spec,"executable")), "Unexpected benchmark archive " + zip)
-		// Windows can keep files open briefly after extracting the SDK.
-		for _ in 0..100 {
-			if TryRename(tmp,path,false) { break }
-			time.SleepMillis(100)
-		}
-		Require(fs.Exists(program),"Cannot install benchmark tool " + tmp + " to " + path)
+		InstallToolDirectory(tmp,path)
 	}
 	Checksum(program,Field(spec,"sha256"))
 	if id == "godot" { Checksum(program.Replace("_console.exe",".exe"),Field(spec,"engine_sha256")) }

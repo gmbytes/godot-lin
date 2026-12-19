@@ -1,6 +1,6 @@
 # Godot 4.8 × Lin 跨平台接入与热更新计划
 
-2026-12-19 · Godot 4.8 Standard 单精度 · Lin 0.14.0 · 无 .NET
+2026-12-19 · Godot 4.8 Standard 单精度 · Lin 0.16.0 · 无 .NET
 
 [工程目录规划](../layout.md)给出游戏、共用框架、平台、工具和产物的对应关系。[命名规范](../naming.md)说明磁盘名称和设计名称的转换。[新项目框架优化计划](new_game_framework.md)说明如何从 `just new` 开始验收架构、玩法独立性、基础服务与开发体验。
 
@@ -95,9 +95,9 @@ _ = button.SetDisabled(false)
 
 ### 无 GC 的边界
 
-整个绑定包声明 `bare = true`，每个绑定源文件使用 `@file:NoGC`。基础绑定的六份生成源码没有托管字符串参数、`pin` 或 `HAS_GC` 分支。`just unit` 会排除手写的 `hosted.lin` 后单独链接全部生成的场景方法和数学构造器。初始化、节点查找、属性读写、参数转换和错误路径都受约束。新增方法如果需要创建托管对象，应改为借用调用方缓冲区或把分配移到宿主。
+整个绑定包声明 `bare = true`，每个绑定源文件使用 `@file:NoGC`。基础绑定的六份生成源码没有托管字符串参数、`fixed` 或 `HAS_GC` 分支。`just unit` 会排除手写的 `hosted.lin` 后单独链接全部生成的场景方法和数学构造器。初始化、节点查找、属性读写、参数转换和错误路径都受约束。新增方法如果需要创建托管对象，应改为借用调用方缓冲区或把分配移到宿主。
 
-- **字符串**　带运行时的游戏可以使用原有的字符串接口。通过 `pin` 在本次调用期间借用已有 UTF-8 数据。独立 `--bare` 构建使用 `GetLabelUtf8` 等指针和字节长度接口，避免引用 Lin 字符串运行时。字符串格式化由调用方负责。
+- **字符串**　带运行时的游戏可以使用原有的字符串接口。通过 `fixed` 在本次调用期间借用已有 UTF-8 数据。独立 `--bare` 构建使用 `GetLabelUtf8` 等指针和字节长度接口，避免引用 Lin 字符串运行时。字符串格式化由调用方负责。
 - **数组**　`BorrowBytes` 检查长度后返回限于当前 Variant 生命周期的视图。跨调用保留的数据由宿主复制。`ReturnWords` 从调用方缓冲区写入 Godot 管理的数组。禁止将借用指针保存到下一帧。
 - **生命周期**　原生端保存节点实例 ID，Web 使用会话编号。资源每次成功加载获得一个需 `Release()` 的令牌。`PackedScene` 实例化所得节点可以独立释放。信号以命令号路由到 `LinHost`，重开和销毁宿主时清理连接。原生入口负责每个 `LinHost` 的 `ffi.GcHandle`、服务上下文和释放回调。绑定只传递不透明句柄。Web 命令和回传结果不持有 Lin 的裸指针。
 - **测量范围**　离线生成器、游戏运行时、外部回调、Godot 对象和 JS 命令队列可能分配内存。这些开销分别测量。整个游戏仍保留热更新和托管状态。
@@ -116,8 +116,8 @@ _ = button.SetDisabled(false)
 ### 绑定验收
 
 - `just generate` 更新子模块内的生成源码，`just check --api --starter` 检查生成物和独立新游戏。`just unit` 包含生成器、无 GC 包和 WASM 运行测试。
-- `just binding-all` 交叉编译各架构的独立绑定验证工程。Linux、Android 使用 ELF 修正版 Lin 编译器，Apple 使用支持 ARM64 静态库内存操作的修正版。本机编译器由 0.14.0 的固定提交构建，补丁留在主工程。
-- `just binding-scenes` 在 Windows Godot、Chrome WebGL 2 和微信入口浏览器模拟中运行同一套裸构建场景，检查一万次移动、信号、对象回收、资源、物理、动画与 3D，另有 11 个不兼容接口反例和无 GC 编译反例。独立场景另有 QEMU Linux x86_64 历史记录。
+- `just binding-all` 交叉编译各架构的独立绑定验证工程。Windows、WASM 和 macOS 动态库用官方编译器。Linux、Android 使用 ELF 修正版，iOS 使用 ARM64 静态库修正版。两个修正版均由 Lin 0.16.0 的固定提交构建。
+- `just binding-scenes` 在 Windows Godot、Chrome WebGL 2 和微信入口浏览器模拟中运行同一套裸构建场景，检查一万次移动、信号、对象回收、资源、物理、动画与 3D，另有 14 个不兼容接口反例和无 GC 编译反例。独立场景另有 QEMU Linux x86_64 历史记录。
 - `just check --starter` 检查起步模板的点击与重开，`just test tower` 检查敌人生成、移动、离场与战斗结果。可加 `-p web` 或 `-p wechat`。Android 和 Apple 的交叉构建以及浏览器模拟均不代表设备验证，真机结果按[验证手册](../validation.md)和[微信指南](../wechat.md)记录。
 - 上层回归使用 `just test tower --repeat 2`、`just live tower`、`just services tower`、`just test tower -p web` 和 `just test tower -p wechat`。
 
@@ -126,14 +126,14 @@ _ = button.SetDisabled(false)
 | 运行目标 | 固定包与后端 | 当前验证范围 |
 |---|---|---|
 | Windows x86_64 | 4.8 Standard + Lin DLL | 编辑器、导出包、真实字节码、服务、进程内发布和本地 HTTP 更新 |
-| Linux x86_64 | 4.8 Linux + Lin SO | Lin 0.14.0 导出包通过 Tower 146 项检查，退出时句柄与上下文计数归零 |
-| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | 雷电双 ABI 运行、触控和累计补丁通过。Lin 0.14.0 在 [ARM64 手机](../validation.md#lin-0140-真机验收)通过横屏开波、双音、后台恢复和冷启动读档 |
+| Linux x86_64 | 4.8 Linux + Lin SO | Lin 0.16.0 导出包在 QEMU 内的 Debian 通过 Tower 146 项检查，退出时句柄与上下文计数归零 |
+| Android x86_64 / ARM64 | 含 Lin SO 的独立 APK | Lin 0.16.0 双 ABI 验证包通过 ELF 和 APK 内 16 KiB 对齐检查。历史记录中 Lin 0.14.0 在 [ARM64 手机](../validation.md#lin-0140-真机验收)通过横屏开波、双音、后台恢复和冷启动读档 |
 | 标准 Web | Godot Web 单线程模板 + Lin WASM | 本机 Chrome WebGL 2，预置规则 |
 | 2D Web | 预制的 4.8 单线程精简模板 | Chrome WebGL 2 验证预置规则、签名资源更新和离线恢复 |
-| 微信小游戏 | 独立 Lin 导出插件、WXWebAssembly 启动模块 | Lin 0.14.0 [普通预览真机](../wechat.md#lin-0140-验收)通过开波、双音、后台恢复和重启读档。签名资源下载、断网恢复使用模拟微信接口验证 |
+| 微信小游戏 | 独立 Lin 导出插件、WXWebAssembly 启动模块 | Lin 0.16.0 在 Chrome 模拟微信接口下通过 144 项检查、签名资源更新和离线恢复。[普通预览真机记录](../wechat.md#lin-0140-验收)对应 Lin 0.14.0 |
 | iOS / macOS ARM64 | 含 Lin Runtime 的静态库 / 动态库，编译内置规则 | 交叉链接通过，Xcode 工程、签名打包和设备运行待验证 |
 
-所有目标固定使用 [Lin 0.14.0](https://github.com/linlang-dev/lin/releases/tag/0.14.0)。Windows、WASM 和 macOS 动态库使用官方编译器。Linux 与 Android 沿用上游的初始化、退出数组，保留 ELF 链接和线程清理适配。Apple 静态库保留宿主入口和运行时符号修复。细节见[工具链说明](../validation.md#lin-工具链)。更换编译器后重新生成基线、签名和补丁。
+所有目标固定使用 [Lin 0.16.0](https://github.com/linlang-dev/lin/releases/tag/0.16.0)。Windows、WASM 和 macOS 动态库使用官方编译器。Linux 与 Android 沿用上游的初始化、退出数组，保留 ELF 链接和线程清理适配。Apple 静态库保留宿主入口和运行时符号修复。细节见[工具链说明](../validation.md#lin-工具链)。更换编译器后重新生成基线、签名和补丁。
 
 微信导出使用 [godot-lin-for-mini-game](https://github.com/gmbytes/godot-lin-for-mini-game)，模板和本机验证范围见[微信指南](../wechat.md)。iOS 最终导出需要 [macOS 和 Xcode](https://docs.godotengine.org/en/4.8/tutorials/export/exporting_for_ios.html)。
 

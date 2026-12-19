@@ -105,7 +105,7 @@ pub fun MountEdges() -> I64 {
     reused.generation += 1
     if !point.visible || Abs(point.x-960.0) > 0.001 || Abs(point.y-432.0) > 0.001 ||
         anchor.Project(a,world,reused,0.0,70.0).visible || anchor.Project(a,world,anchor,250.0,70.0).visible { return -9 }
-    let fixed = services.SlotRect(a,services.TOP_RIGHT)
+    let originalRect = services.SlotRect(a,services.TOP_RIGHT)
     var moved = world
     moved.x -= 42.0
     moved.y += 17.0
@@ -113,7 +113,7 @@ pub fun MountEdges() -> I64 {
     let still = services.SlotRect(a,services.TOP_RIGHT)
     if !shifted.visible || Abs(point.x-shifted.x-42.0) > 0.001 || Abs(shifted.y-point.y-17.0) > 0.001 ||
         Abs(moved.LocalX(shifted.x)) > 0.001 || Abs(moved.LocalY(shifted.y)-70.0) > 0.001 ||
-        still.x != fixed.x || still.y != fixed.y || still.w != fixed.w || still.h != fixed.h { return -10 }
+        still.x != originalRect.x || still.y != originalRect.y || still.w != originalRect.w || still.h != originalRect.h { return -10 }
     moved.x += a.width
     if anchor.Project(a,moved,anchor,0.0,70.0).visible { return -11 }
     if !SliceExample() { return -12 }

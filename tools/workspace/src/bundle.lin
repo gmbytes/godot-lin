@@ -96,7 +96,7 @@ fun BundleSources(sdk: Bool) -> List[String] {
 	for sub in ["src","web","tools/bindgen","tests"] {
 		for file in Files(BINDING+"/"+sub,skip) {
 			let key = file.Slice(BINDING.Len()+1,file.Len())
-			if Has(["tests/project/main.tscn","tests/project/project.godot","tests/project/probe.gdextension"],key) { continue }
+			if Has(["tests/smoke.mjs","tests/project/main.tscn","tests/project/project.godot","tests/project/probe.gdextension"],key) { continue }
 			if key == "src/schema.json" || HasSuffix(key,[".lin",".toml",".mjs",".js",".gdextension",".godot",".tscn",".tres"]) { names.Push(file) }
 		}
 	}

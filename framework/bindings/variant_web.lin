@@ -17,8 +17,16 @@ fun Get32(index: I32, kind: I32, dest: I32, capacity: I32) -> I32
 fun StackGet(index: I32, kind: I32, dest: USize, capacity: I32) -> I32 { Get32(index,kind,dest as I32,capacity) }
 @Extern("gd_callv", lib: "env")
 fun Call32(index: I32, name: I32, length: I32, args: I32, count: I32) -> I32
-fun StackCall(index: I32, name: *U8, length: I32, args: *I32, count: I32) -> I32 {
-    Call32(index,name as I32,length,args as I32,count)
+// Only the WASM host needs a packed array of 32-bit slot numbers.
+fun StackCall(index: I32, name: *U8, length: I32, args: Slice[V], count: I32) -> I32 {
+    if count < 0 || count > 16 || count as I64 > args.Len() { return 0 }
+    var slots: Array[I32,16] = Array.Zero()
+    for i in 0..(count as I64) {
+        let slot = args[i].slot
+        if slot <= 0 { return 0 }
+        slots[i] = slot
+    }
+    Call32(index,name as I32,length,slots.AsPtr() as I32,count)
 }
 @Extern("gd_keep", lib: "env")
 fun KeepSlot(index: I32) -> I32
@@ -43,7 +51,7 @@ fun WireSize(typeId: I32) -> I32 {
 
 fun WebInstance(value: V, name: String) -> Bool {
     if value.Type() != 24 { return false }
-    pin (name) {
+    fixed (name) {
         var arg = WebArg{kind:21;data:name.AsPtr() as I32;size:name.Len() as I32}
         var ok: U8 = 0
         return WebTyped(value.slot,"Object","is_class",(&arg) as USize,1,1,(&ok) as USize) != 0 && ok != 0
@@ -170,7 +178,7 @@ fun CreateNode(kind: I32) -> I64 {
     defer { ReleaseTo(mark) }
     if WebMode(kind) != 1 { return 0 }
     let cls = WebClass(kind)
-    pin (cls) {
+    fixed (cls) {
         var name = WebArg{kind:21;data:cls.AsPtr() as I32;size:cls.Len() as I32}
         var ok: U8 = 0
         if WebTyped(-1,"ClassDB","can_instantiate",(&name) as USize,1,1,(&ok) as USize) == 0 || ok == 0 { return 0 }

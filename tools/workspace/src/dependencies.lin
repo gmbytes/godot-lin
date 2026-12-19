@@ -70,7 +70,7 @@ fun NativeTool(name: String) -> String {
 		let tmp = Temp(DEPS + "/toolchains")
 		Run("tar.exe", ["-xf", archive, "-C", tmp], "", "")
 		Checksum(tmp + "/" + program, sum)
-		Rename(tmp, folder, false)
+		InstallToolDirectory(tmp, folder)
 	}
 	Checksum(exe, sum)
 	exe
@@ -156,7 +156,7 @@ fun Snapshot(repo: String, spec: ^json.JsonValue, dest: String, files: List[Stri
 	}
 	Run("git", args, "", "")
 	Run("tar.exe", ["-xf", path, "-C", dest], "", "")
-	Require(fs.Remove(path), path)
+	RequireIo(fs.Remove(path))
 }
 
 fun PatchedCompiler(variant: String) -> String {
@@ -167,10 +167,10 @@ fun PatchedCompiler(variant: String) -> String {
 	let fingerprint = hash.Sha256Hex(Read(patch) + Field(spec, "commit"))
 	let stamp = CACHE + "/" + variant + "_compiler.sha256"
 	let exe = Parent(Compiler()) + "/lin_" + variant + ".exe"
-	if fs.Exists(exe) && fs.ReadText(stamp) == fingerprint { return exe }
+	if fs.Exists(exe) && ReadOptional(stamp) == fingerprint { return exe }
 	let lock = BuildLock(variant + "_compiler")
 	defer { ReleaseBuildLock(lock) }
-	if fs.Exists(exe) && fs.ReadText(stamp) == fingerprint { return exe }
+	if fs.Exists(exe) && ReadOptional(stamp) == fingerprint { return exe }
 	let repo = Repository("lin_" + Version().Replace(".", "_"), spec)
 	let tmp = Temp(CACHE)
 	Snapshot(repo, spec, tmp, [])

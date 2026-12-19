@@ -34,7 +34,7 @@ fun ReadFrame(data: USize, obj: USize, args: *USize, argc: I64, result: USize, e
             if let .Some(game) = vm.game {
                 let words = ReadView(game,godot.IntValue(args[0]))
                 if words.Len() > 0 && words.Len() <= 4096 {
-                    pin (words) { godot.ReturnWords(result,words.AsPtr(),words.Len()) }
+                    fixed (words) { godot.ReturnWords(result,words.AsPtr(),words.Len()) }
                     return
                 }
             }

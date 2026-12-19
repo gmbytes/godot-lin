@@ -101,7 +101,7 @@ if (process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta
     const folder=slash(process.argv[2]||'')
     assert(/^(?:(games|examples)\/[a-z][a-z0-9_]*|framework\/templates\/starter|bin\/games\/tmp_\d+\/template)$/.test(folder))
     const errors=validate(projectFiles(folder))
-    for(const {file,line,text} of errors) console.error(folder+'/'+file+': line '+line+': '+text)
+    for(const {file,line,text} of errors) console.error(`${folder}/${file}:${line}: error: ${text}`)
     if (errors.length) process.exitCode=1
     else console.log('PASS scene, resource and language references '+folder)
 }

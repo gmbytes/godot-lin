@@ -99,11 +99,11 @@ pub fun Hex(value: godot.V) -> Bool {
 pub fun Compatible(m: godot.V) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
-    let fixed = Identity()
-    if m.Type() != 27 || fixed.Type() != 27 || !IntRange(m.Get("schema"),2,2) { return false }
+    let identity = Identity()
+    if m.Type() != 27 || identity.Type() != 27 || !IntRange(m.Get("schema"),2,2) { return false }
     let fields: Array[String,7] = ["game","target","mode","build","lin","channel","abi"]
     for key in fields {
-        if !Same(m.Get(key),fixed.Get(key)) { return false }
+        if !Same(m.Get(key),identity.Get(key)) { return false }
     }
     let profiles = m.Get("profiles")
     let assets = m.Get("assets")

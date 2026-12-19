@@ -19,6 +19,7 @@ fun DarwinLinker() -> String {
 	let custom = EnvOr("LIN_GAME_LLD","")
 	if custom != "" { return custom }
 	let root = EnvOr("USERPROFILE","") + "/.rustup/toolchains"
+	if !fs.IsDirectory(root) { return "ld64.lld" }
 	for name in Entries(root) {
 		let local = root + "/" + name + "/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe"
 		if name.StartsWith("stable-") && fs.Exists(local) { return local }

@@ -19,7 +19,7 @@ fun Fingerprint() -> godot.V {
 }
 
 fun Trace(text: String) {
-    pin (text) { Output(text.AsPtr() as I32,text.Len() as I32) }
+    fixed (text) { Output(text.AsPtr() as I32,text.Len() as I32) }
 }
 
 @Export("lin_notify")
@@ -73,7 +73,7 @@ pub fun ReadFrame(kind: I32) {
         if let .Some(game) = vm.game {
             let words = ReadView(game,kind as I64)
             if words.Len() == 0 || words.Len() > 4096 { return }
-            pin (words) { FrameReady(words.AsPtr() as I32, words.Len() as I32) }
+            fixed (words) { FrameReady(words.AsPtr() as I32, words.Len() as I32) }
         }
     }
 }

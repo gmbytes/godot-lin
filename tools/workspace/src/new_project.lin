@@ -1,5 +1,6 @@
 //! Only the final publication of a new standalone project may leave the workspace.
 import std.fs
+import std.io
 import std.ffi
 import std.strings
 import std.time
@@ -30,6 +31,13 @@ fun StandalonePath(output: String) -> String {
 @Extern("CreateDirectoryW", lib: "kernel32")
 unsafe fun CreateProjectDirectory(path: *U16, attributes: I64) -> I32
 
+fun CopyProjectFile(file: String, path: String) -> Bool ! io.IoError {
+	try fs.EnsureDir(Disk(Parent(path)))
+	let content = try fs.ReadText(Disk(file))
+	try fs.WriteText(Disk(path), content)
+	.Ok(content == try fs.ReadText(Disk(path)))
+}
+
 // A directory cannot be renamed across drives. Only copy into a freshly reserved
 // sibling on the destination drive, then publish with the same no-replace move.
 fun PublishAcrossDrives(src: String, dest: String) -> Bool {
@@ -42,10 +50,13 @@ fun PublishAcrossDrives(src: String, dest: String) -> Bool {
 	let names = Files(src,[])
 	for file in names {
 		let path = stage + file.Slice(src.Len(),file.Len())
-		if !fs.EnsureDir(Disk(Parent(path))) || !fs.WriteText(Disk(path),Read(file)) || Digest(file) != Digest(path) {
-			RemoveTree(stage)
-			return false
+		match CopyProjectFile(file, path) {
+			.Ok(true) => continue
+			.Ok(false) => Println("Copy verification failed: " + path)
+			.Err(err) => Println(err.message)
 		}
+		RemoveTree(stage)
+		return false
 	}
 	if MoveOnDisk(stage,dest,false) { return true }
 	RemoveTree(stage)
@@ -63,7 +74,7 @@ fun CreateStandalone(id: String, orientation: String, output: String) {
 	StandaloneSource(id,game,source,sdk)
 	CheckGameLayout(source+"/games/"+id)
 	let parent = Parent(dest)
-	Require(parent.Len() == 2 || fs.EnsureDir(Disk(parent)), "Cannot create output parent: " + parent)
+	if parent.Len() != 2 { RequireIo(fs.EnsureDir(Disk(parent))) }
 	_ = StandalonePath(dest)
 	SafePath(source)
 	let sameDrive = Absolute(source).Slice(0,2).ToLower() == dest.Slice(0,2).ToLower()

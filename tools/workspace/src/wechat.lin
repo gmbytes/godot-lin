@@ -62,7 +62,7 @@ fun WechatReport(g: Game, dir: String) {
 	for key in files.Keys() {
 		let first = key.Split("/")[0]
 		let group = if Has(["engine","subpacks"],first) { first } else { "main" }
-		totals.Set(group,totals.GetOr(group,0) + Read(dir+"/"+key).Len())
+		totals.Set(group,totals.GetOr(group,0) + FileSize(dir+"/"+key))
 	}
 	let bytes: List[String] = []
 	for name in ["main","engine","subpacks"] {

@@ -49,7 +49,7 @@ fun ApiSingleton(id: I32, owner: *ffi.CChar) -> USize {
 
 fun ApiText(arg: *TextArg, text: String, kind: I32) -> Bool {
     if text.Len() > 16777216 { return false }
-    pin (text) { return InitText(arg,text.AsPtr(),text.Len(),kind) }
+    fixed (text) { return InitText(arg,text.AsPtr(),text.Len(),kind) }
 }
 
 // The caller owns the slot for the complete synchronous call. A Variant

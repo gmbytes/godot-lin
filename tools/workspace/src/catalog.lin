@@ -8,8 +8,9 @@ fun Groups() -> List[String] {
 	["config", "textures", "audio", "localization"]
 }
 
-fun Describe(src: String, file: String) -> String {
+fun Describe(src: String, file: String, expectedSize: I64) -> String {
 	let data = Read(src)
+	if data.Len() != expectedSize { Require(false,"File size changed during packaging: " + file) }
 	"\"file\":" + Quote(file) + ",\"sha256\":" + Quote(hash.Sha256Hex(data)) + ",\"size\":" + data.Len().ToString()
 }
 
@@ -78,11 +79,11 @@ fun Resources(g: Game, packages: String) -> String {
 			} else {
 				ext == "json"
 			}
-			let size = Read(file).Len()
+			let size = FileSize(file)
 			Require(ok && size > 0 && size <= 16777216 && (ext != "json" || size <= 262144), "Invalid resource: " + name)
 			seen.Add(parts[0])
 			Copy(file, dest + "/" + name)
-			assets.Push(Quote(parts[0]) + ":{" + Describe(dest + "/" + name, name) + DescribeDeps(graph,parts[0]) + "}")
+			assets.Push(Quote(parts[0]) + ":{" + Describe(dest + "/" + name, name, size) + DescribeDeps(graph,parts[0]) + "}")
 		}
 	}
 	let levels: Map[String,I64] = Map.New()
@@ -129,8 +130,9 @@ fun Sign(g: Game, packages: String, records: List[Record], version: I64) {
 		if record.patch > 0 && !seen.Has(record.patch) {
 			let file = PatchFile(record.patch)
 			let path = packages + "/" + file
-			Require(Read(path).Len() > 0 && Read(path).Len() <= 1048576 && !Preset(g), "Invalid LBC file")
-			patches.Push(Quote(record.patch.ToString()) + ":{\"functions\":" + record.functions.ToString() + "," + Describe(path, file) + "}")
+			let size = FileSize(path)
+			Require(size > 0 && size <= 1048576 && !Preset(g), "Invalid LBC file")
+			patches.Push(Quote(record.patch.ToString()) + ":{\"functions\":" + record.functions.ToString() + "," + Describe(path, file, size) + "}")
 			seen.Add(record.patch)
 		}
 		i += 1
