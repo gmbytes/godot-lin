@@ -93,10 +93,9 @@ fun WebResource(id: I64) -> V {
 const WEB_NODE_ID: I32 = -24
 fun NodeArgument(id: I64) -> I64 { id }
 
-fun WebCall(id: I64, ptr: USize, result: USize, owner: String, method: String, returns: I32, param: ...I32) -> Bool {
+fun WebCall(id: I64, ptr: USize, result: USize, owner: String, method: String, returns: I32, resource: Bool, param: ...I32) -> Bool {
     let mark = Mark()
     defer { ReleaseTo(mark) }
-    let resource = owner == "PackedScene" || owner == "AudioStream" || owner == "Mesh" || owner == "Texture2D"
     let obj = if owner == "Input" { Singleton("Input") } else if resource { WebResource(id) } else { Obj(id) }
     if !WebInstance(obj,owner) || param.Len() > 16 { return false }
     let args = ptr as *USize
@@ -116,14 +115,16 @@ fun WebCall(id: I64, ptr: USize, result: USize, owner: String, method: String, r
         } else { values[i] = WebValue(t,p) }
     }
     if returns != 0 && result == 0 { return false }
-    let raw = returns != 0 && returns != 4 && returns != 24
-    let kind: I32 = if returns == 0 { -1 } else { returns }
+    let raw = returns > 0 && returns != 4 && returns != 24
+    let kind: I32 = if returns == 0 { -1 } else if returns < 0 { 24 } else { returns }
     let index = WebTyped(obj.slot,owner,method,values.AsPtr() as USize,param.Len() as I32,kind,if raw { result } else { 0 })
     if index <= 0 { return false }
     if returns == 0 || raw { return true }
-    if returns == 24 {
+    if kind == 24 {
         let dest = result as *USize
-        *dest = V{ slot: index }.Id() as USize
+        let value = V{ slot:index }
+        let handle = if returns < 0 { RetainResource(value,-returns) } else { value.Id() }
+        *dest = handle as USize
         return true
     }
     if returns == 4 {
@@ -143,10 +144,10 @@ fun InitText(arg: *TextArg, data: *U8, size: I64, kind: I32) -> Bool {
 
 fun DropText(arg: *TextArg, kind: I32) { arg.raw = 0; arg.len = 0 }
 
-fun ReadText(id: I64, op: I32, data: *U8, size: I64) -> I64 {
+fun ReadText(id: I64, op: I32, args: USize, data: *U8, size: I64) -> I64 {
     if !ValidBytes(data,size) { return -1 }
     var response: Array[I32,3] = [data as I32, size as I32, -1]
-    if !Call(id,op,0,response.AsPtr() as USize) { return -1 }
+    if !Call(id,op,args,response.AsPtr() as USize) { return -1 }
     response[2] as I64
 }
 
@@ -283,31 +284,38 @@ fun WriteLabel(id: I64, data: *U8, size: I64) -> Bool {
     if !ValidBytes(data,size) { return false }
     var text = TextArg{raw:data as USize;len:size as I32}
     var arg = (&text) as USize
-    Call(id,OP_LABEL_SET_TEXT,(&arg) as USize,0)
+    RouteLabelSetText(id,(&arg) as USize,0)
 }
 
 fun SetFlag(id: I64, key: I32, value: Bool) -> Bool {
     if key != 1 && key != 2 { return false }
     var flag: U8 = if value { 1 } else { 0 }
     var arg = (&flag) as USize
-    let op = if key == 1 { OP_CANVASITEM_SET_VISIBLE } else { OP_BASEBUTTON_SET_DISABLED }
-    Call(id,op,(&arg) as USize,0)
+    if key == 1 { return RouteCanvasItemSetVisible(id,(&arg) as USize,0) }
+    RouteBaseButtonSetDisabled(id,(&arg) as USize,0)
 }
 
 fun Move(id: I64, x: I32, y: I32) -> Bool {
     Node2D{ id:id }.SetPositionV(Vector2.New(x as F32,y as F32))
 }
 
-fun CreateNode(kind: I32) -> I64 {
+fun CreateNode(kind: I32) -> I64 { CreateWebObject(kind,1) }
+fun CreateResource(kind: I32) -> I64 { CreateWebObject(kind,2) }
+
+fun CreateWebObject(kind: I32, mode: I32) -> I64 {
     let mark = Mark()
     defer { ReleaseTo(mark) }
-    if WebMode(kind) != 1 { return 0 }
+    if WebMode(kind) != mode { return 0 }
     let cls = WebClass(kind)
     fixed (cls) {
         var name = WebArg{kind:21;data:cls.AsPtr() as I32;size:cls.Len() as I32}
         var ok: U8 = 0
+        // Compact engines omit 3D classes. can_instantiate logs an engine
+        // error for an unknown class, so distinguish absence from abstractness.
+        if WebTyped(-1,"ClassDB","class_exists",(&name) as USize,1,1,(&ok) as USize) == 0 || ok == 0 { return 0 }
         if WebTyped(-1,"ClassDB","can_instantiate",(&name) as USize,1,1,(&ok) as USize) == 0 || ok == 0 { return 0 }
-        return V{slot:WebTyped(-1,"ClassDB","instantiate",(&name) as USize,1,0,0)}.Id()
+        let value = V{slot:WebTyped(-1,"ClassDB","instantiate",(&name) as USize,1,0,0)}
+        return if mode == 2 { RetainResource(value,kind) } else { value.Id() }
     }
 }
 
@@ -352,7 +360,11 @@ fun LoadResource(kind: I32, data: *U8, size: I64) -> I64 {
     var exists: U8 = 0
     if WebTyped(-1,"ResourceLoader","exists",(&path) as USize,1,1,(&exists) as USize) == 0 || exists == 0 { return 0 }
     let resource = V{slot:WebTyped(-1,"ResourceLoader","load",(&path) as USize,1,24,0)}
-    if !WebInstance(resource,WebClass(kind)) { return 0 }
+    RetainResource(resource,kind)
+}
+
+fun RetainResource(resource: V, kind: I32) -> I64 {
+    if WebMode(kind) != 2 || !WebInstance(resource,WebClass(kind)) { return 0 }
     for i in 0..128 {
         if resources[i] == 0 {
             resources[i] = KeepSlot(resource.slot)

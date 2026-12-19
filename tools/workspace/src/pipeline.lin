@@ -58,7 +58,7 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	if g.suite != "" {
 		Require(Has(["services","live","updates","bindings","fixture","tower_profile"],g.suite), "Unknown Lin test suite")
 		if g.suite == "bindings" {
-			for probe in ["common","scenes"] { Copy(BINDING + "/tests/probe/src/" + probe + ".lin",work + "/src/_probe_" + probe + ".lin") }
+			for probe in ["common","scenes","spatial"] { Copy(BINDING + "/tests/probe/src/" + probe + ".lin",work + "/src/_probe_" + probe + ".lin") }
 		}
 		Copy("tests/runtime/common.lin",work + "/src/_qa.lin")
 		let test = if g.suite == "fixture" { g.path + "/tests/fixture.lin" } else { "tests/runtime/" + g.suite + ".lin" }
@@ -301,7 +301,7 @@ fun StageBinding(work: String, web: Bool, classes: List[String], all: Bool) {
 	// The game host supplies the native lifecycle hooks. Web and WeChat share
 	// a generated implementation of the binding's Web transport.
 	for name in RequireIo(fs.ListWithExt(BINDING + "/src", ".lin")) {
-		if name == "lifecycle.lin" || (web && name == "web.lin") { continue }
+		if name == "lifecycle.lin" || (web && (name == "web.lin" || name == "routes.lin")) { continue }
 		Copy(BINDING + "/src/" + name, work + "/godot/src/" + name)
 	}
 	if web { Write(work + "/godot/src/web.lin",godot_bindgen.WebRoutes(Json(BINDING + "/src/schema.json"))) }

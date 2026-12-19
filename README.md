@@ -181,9 +181,11 @@ Tower 默认优先读取已保存的地图，没有有效存档时使用场景�
 
 ## Godot API 绑定
 
-游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。基础绑定覆盖 45 个类、325 个方法签名、95 组读写属性和 26 个信号。常用操作直接写 `actor.node.SetPosition(x,y)`、`actor.body.SetFrame(frame)`、`actor.hp.SetValue(health)` 和 `button.SetVisible(visible)`。可参考[带类型的节点示例](docs/framework.md#调用-godot-api)。需要更多固定签名时，在游戏的 `game.json` 中把声明类加入 `api_classes`，例如 `["Node", "Engine", "Image"]`，即可使用 `godot.NodeApi`、`godot.EngineApi` 和 `godot.ImageApi`。保留游戏已有的类名。
+游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。基础绑定覆盖 93 个类、1,102 个 MethodBind 签名、400 组属性和 50 个信号。常用操作直接写 `actor.node.SetPosition(x,y)`、`actor.body.SetFrame(frame)`、`actor.hp.SetValue(health)` 和 `button.SetVisible(visible)`。可参考[带类型的节点示例](docs/framework.md#调用-godot-api)。需要更多固定签名时，在游戏的 `game.json` 中把声明类加入 `api_classes`，例如 `["Node", "Engine", "Image"]`，即可使用 `godot.NodeApi`、`godot.EngineApi` 和 `godot.ImageApi`。保留游戏已有的类名。
 
-[同一个生成器](plugins/godot-lin-binding/tools/bindgen/)读取 Godot 4.8 的 `extension_api.json`，为原生和 WASM 生成签名一致的 Lin 接口。原生端默认使用 `ptrcall`，Web 和微信使用 `gd_typed` 宿主协议。动态方法与变参继续使用 Variant，原生端复用短名称。游戏中直接写 `actor.node.SetPosition(x,y)` 或 `button.SetVisible(visible)`。详见[调用方式与容器访问](docs/framework.md#调用-godot-api)。
+[3D 场景接口](docs/framework.md#3d-场景绑定)覆盖相机、灯光、网格、材质、碰撞、角色移动、骨骼动画和导航等常用操作。运行 `just binding-scenes` 后可查看 `bin/reports/bindings/stage_3d.png`。3D 项目导出 Web 时用 `-p web`。精简 Web 和当前微信模板只提供 2D 引擎。
+
+[同一个生成器](plugins/godot-lin-binding/tools/bindgen/)读取 Godot 4.8 的 `extension_api.json`，为原生和 WASM 生成签名一致的 Lin 接口。原生端默认使用 `ptrcall`，Web 和微信使用 `gd_typed` 宿主协议。动态方法与变参继续使用 Variant，原生端复用短名称。详见[调用方式与容器访问](docs/framework.md#调用-godot-api)。
 
 `just check --api` 会核对 985 个运行时类、15,214 个固定签名方法。15,211 个可走类型化路径，3 个不透明指针接口保留 Variant 入口。具体功能取决于目标模板。生成的 Lin 胶水使用 `@file:NoGC`，按需生成的接口可借用已有字符串。`just binding-all` 单独验证基础场景绑定可脱离 Lin 托管运行时链接。离线生成器、游戏状态、Godot 和 JS 宿主有各自的内存管理。详见[绑定使用说明](plugins/godot-lin-binding/README.md)。
 
@@ -194,7 +196,7 @@ just binding                 # 检查绑定包，编译 Windows 和 WASM 验证�
 just check --api             # 核对原生和 WASM 的方法签名、调用路径与 NoGC
 just binding-nogc            # 移除测试副本中的字符串适配，裸链接全部生成入口
 just binding-all             # 七个目标的裸绑定和按需 API 交叉编译，检查 ELF 对齐
-just binding-scenes          # Windows、Chrome WebGL 2、微信小游戏浏览器模拟
+just binding-scenes          # Windows、完整 WebGL 2、精简 Web、微信模拟，保存 3D 实帧
 just check --starter -p web  # 隔离验证起步模板，另支持 windows、wechat
 ```
 

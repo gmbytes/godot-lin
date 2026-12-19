@@ -16,7 +16,7 @@ async function serve(dir, port, message, transform, snapshot) {
         (exists(dir+'/game.pck') || exists(dir+'/godot.zip')), 'Missing Web output: '+dir)
     const server = http.createServer(async (req,res)=>{
         try {
-            if (snapshot && req.method === 'POST' && /^\/__snapshot\/(left|right|portrait|long_press)$/.test(req.url)) {
+            if (snapshot && req.method === 'POST' && /^\/__snapshot\/(left|right|portrait|long_press|stage_3d)$/.test(req.url)) {
                 const chunks=[]
                 let length=0
                 for await (const chunk of req) {
@@ -53,18 +53,24 @@ async function serve(dir, port, message, transform, snapshot) {
     return {server,url:'http://127.0.0.1:'+server.address().port+'/'}
 }
 
-export async function captureChrome(base,dir,{transform,query='',finished,timeoutMs=55000,snapshot}) {
+export async function captureChrome(base,dir,{transform,query='',finished,timeoutMs=55000,snapshot,spatial=false}) {
     const messages = []
     const {promise,resolve} = Promise.withResolvers()
+    let complete=false, captured=!spatial
     const {server,url} = await serve(dir,0,msg=>{
         messages.push(msg)
-        if (finished.test(msg) || /WEB_FAILURE|ERROR:|verification failed|init failed/.test(msg)) resolve()
-    },transform,snapshot)
+        if (finished.test(msg)) complete=true
+        if ((complete && captured) || /WEB_FAILURE|ERROR:|verification failed|init failed|_RESULT FAIL/.test(msg)) resolve()
+    },transform,spatial?(name,png)=>{
+        snapshot(name,png)
+        if (name==='stage_3d') captured=true
+        if (complete && captured) resolve()
+    }:snapshot)
     const temp = temporary(base,'chrome_')
     const canvas=read(dir+'/index.html').match(/<canvas\b[^>]*\bwidth="(\d+)"\s+height="(\d+)"/)
     const portrait=canvas && Number(canvas[2])>Number(canvas[1])
     const proc = spawn(chrome,['--headless','--no-first-run','--no-default-browser-check',
-        ...(portrait?['--window-size=540,1030']:[]),
+        ...(portrait?['--window-size=540,1030']:spatial?['--window-size=1440,900']:[]),
         '--user-data-dir='+path.resolve(temp.dir),'--enable-logging=stderr',url+query],
         {stdio:['ignore','ignore','pipe'],windowsHide:true})
     let diagnostics = ''
@@ -89,15 +95,20 @@ export async function captureChrome(base,dir,{transform,query='',finished,timeou
     return messages
 }
 
-export async function browser(id,src,base,dir,benchmark) {
+export async function browser(id,src,base,dir,benchmark,spatial=false) {
     const script = src+'/tests/browser.json'
     const actions = exists(script) ? json(script) : []
     const transform = html => html.replace('<body>','<body><script>window.benchActions='+
         JSON.stringify(actions).replaceAll('</','<\\/')+';'+read('tests/platforms/browser_timing.js')+'</script>')
         .replace('console.log(text);','window.markStartup(text);console.log(text);')
+    let frame
+    const capture3d = html => html.replace('<script src="godot.js">',()=>
+        '<script>'+read('tests/platforms/binding_scene.js')+'</script><script src="godot.js">')
+        .replace('console.log(text);','window.observeStage(text); console.log(text);')
     const messages = await captureChrome(base,dir,{
-        transform:benchmark?transform:null, query:benchmark?'':'?smoke=1',
-        finished:benchmark?/LIN_GAME_DRAWN/:/_RESULT /
+        transform:benchmark?transform:spatial?capture3d:null, query:benchmark?'':'?smoke=1',
+        finished:benchmark?/LIN_GAME_DRAWN/:/_RESULT /,
+        spatial,snapshot:spatial?(name,png)=>{ if (name==='stage_3d') frame=png }:undefined
     })
     if (benchmark) {
         assert(messages[0]?.includes('LIN_GAME_DRAWN'),messages.slice(-2).join('\n'))
@@ -110,6 +121,11 @@ export async function browser(id,src,base,dir,benchmark) {
     assert(log.includes('LIN_GAME_READY game='+id+' target=wasm32-none mode=preset') &&
         log.includes('_RESULT PASS') && log.includes('code=false') &&
         !/ERROR:|CHECK_FAILED|TypeError:|ReferenceError:|WEB_FAILURE|Failed to create PositionWorklet/.test(log), log)
+    if (spatial) {
+        assert(frame && log.includes('BINDING_3D passed'), 'Missing rendered 3D scene\n'+log)
+        write('bin/reports/bindings/stage_3d.png',frame)
+        console.log('PASS WebGL scene capture bin/reports/bindings/stage_3d.png')
+    }
     console.log(messages.find(m=>m.includes('_RESULT PASS')))
 }
 
@@ -141,5 +157,5 @@ if (import.meta.main) {
     const dir = base+'/packages/fixed'
     if (cmd === 'bench') await bench(id,src,platform,Number(n))
     else if (cmd === 'preview') console.log((await serve('bin/dist/'+id+'_'+path.basename(base),Number(n))).url,'Ctrl+C 停止服务')
-    else await browser(id,src,base,dir,false)
+    else await browser(id,src,base,dir,false,cmd==='fixture' && id==='binding_check' && platform==='web')
 }

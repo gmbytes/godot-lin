@@ -83,7 +83,8 @@ fun CheckBindingTargets() {
 		} else {
 			Run(compiler, ["build", source, "--no-cache", mode, "--target", target, GameOptimization(target), "-o", output], "", "")
 		}
-		Require(fs.Exists(output) && Read(output).Contains("check_api"), "Missing typed API probe: " + output)
+		let code = Read(output)
+		Require(code.Contains("check_api") && code.Contains("check_spatial"), "Missing typed API probe: " + output)
 		if ext == ".so" { CheckElf(output,target) }
 		Println("PASS " + target + " hosted API (compile only)")
 	}
@@ -107,7 +108,8 @@ fun Generate(mode: String) {
 // Exercise the same generated methods in the full API check and the smaller
 // per-architecture build. The hosted probe is separate from the bare one.
 fun StageApiProbe(work: String, web: Bool, all: Bool) {
-    StageBinding(work,web,["Node","Node3D","Sprite2D","Line2D","Engine"],all)
+    StageBinding(work,web,["Node","Node3D","Sprite2D","Line2D","Engine",
+        "Camera3D","MeshInstance3D","Skeleton3D","World3D","PhysicsDirectSpaceState3D","PhysicsRayQueryParameters3D"],all)
     Copy("tests/runtime/api_check/lin.toml",work + "/lin.toml")
     Copy("tests/runtime/api_check/main.lin",work + "/src/main.lin")
 }
@@ -155,33 +157,43 @@ fun CheckScenes() {
 	Write(folder + "/game.json",config.Stringify())
 	Require(Features(folder).order.Len() == 0,"Binding fixture must start with no UI connections")
 	Write(editor + "/main.tscn", Read("tests/runtime/bindings.tscn"))
+	Write(editor + "/project.godot",Read(editor + "/project.godot").Replace("[rendering]","[rendering]\nanti_aliasing/quality/msaa_3d=2"))
 	for file in ["enemy.tscn","stage_3d.tscn","paint.tres","cube.tres","tone.tres"] {
 		Copy(BINDING + "/tests/project/" + file,editor + "/" + file)
 	}
 	let actions = folder + "/tests"
 	Write(actions + "/touch.json","{\"steps\":[{\"wait\":\"BINDING_RESULT PASS\"}],\"expect\":[\"BINDING_RESULT PASS\"]}")
 	let output = tmp + "/products/" + id
-	for platform in ["windows","web","wechat"] {
+	var wasm = ""
+	for platform in ["windows","web","web-2d","wechat"] {
 		var g = LoadGame(id,folder,output,"keys/tests/"+id,platform)
 		g.suite = "bindings"
 		if platform == "windows" {
 			WindowsBuild(g)
 			Smoke(g,1)
-			Require(Read(g.root + "/native_test.log").Contains("BINDING_3D enabled"), "Native 3D required")
+			Require(Read(g.root + "/native_test.log").Contains("BINDING_3D passed"), "Native 3D scene required")
 		} else {
 			ExportGame(g,true)
+			let digest = Digest(Binary(g))
+			if wasm == "" { wasm = digest }
+			Require(digest == wasm, platform + " binding probe must share the full Web Lin module")
 			var log = g.root + "/web_test.log"
 			if platform == "wechat" {
 				CheckWechatBrowser(g)
 				log = g.root + "/wechat_game.log"
 			} else {
 				Run("node",["tests/platforms/web.mjs","fixture",g.id,g.path,g.platform,g.root],"","")
-				Require(Read(log).Contains("BINDING_3D enabled"),"Full Web 3D required")
+			}
+			if platform == "web" {
+				Require(Read(log).Contains("BINDING_3D passed"),"Full Web 3D scene required")
+			} else {
+				Require(Read(log).Contains("BINDING_2D only") && !Read(log).Contains("BINDING_3D"),platform + " requires the compact 2D template")
 			}
 			Require(Read(log).Contains("BINDING_RESULT PASS") && !Read(log).Contains("CHECK_FAILED"),log)
 		}
 		Println("PASS binding scene " + platform)
 	}
+	Println("PASS shared Lin WASM web / web-2d / wechat " + wasm)
 	RemoveTree(tmp)
 }
 
@@ -409,7 +421,7 @@ fun CheckWorkspace() {
 		if fs.Exists(recipe) { CheckBuildFile(recipe) }
 	}
 	CheckFeatureContracts()
-	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/nodes.lin", "src/instances.lin", "src/lifecycle.lin", "src/web.lin", "src/codes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml", "tools/bindgen/host_api.lin", "tools/bindgen/host_web.lin"] {
+	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/nodes.lin", "src/instances.lin", "src/lifecycle.lin", "src/web.lin", "src/codes.lin", "src/routes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml", "tools/bindgen/host_api.lin", "tools/bindgen/host_web.lin"] {
 		Require(IsExact(BINDING + "/" + part), "Missing Godot.Lin binding: " + part)
 	}
 	_ = ServiceSources()

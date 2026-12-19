@@ -184,8 +184,10 @@ just verify-tower
 
 - `just unit` 用热更记录验证 Lin 的嵌套泛型字段布局、复制后追加列表、列表扩容和下标函数调用。还会检查源码包只带当前版本的工具链补丁，并在隔离副本执行 `just new my_game --orientation portrait --output ../my_game`，验证新工程、SDK 摘要、目录保护和原工作区隔离。
 - `just binding` 运行生成器单测，检查无 GC 包并编译 Windows 与 WASM 独立验证工程。`just unit` 还会运行 WASM 测试，并从独立副本移除 `hosted.lin`，强制引用全部生成的场景入口和数学构造器进行 `--bare` 链接。
-- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。`--api` 对照 Godot 4.8 核对 72 个 ABI 字段偏移、35 个 C 接口、325 个基础 MethodBind 哈希、6 个内置容器方法、45 个类、95 组属性和 26 个信号。它还会检查 985 个运行时类的 15,214 个固定签名方法，逐一比对原生与 WASM 的公开签名和哈希，编译实际 WASM 并核对导入。15,211 个原生方法走 `ptrcall`，Web 与微信走 `gd_typed`。`GDExtensionManager.load_extension_from_function`、`OpenXRAPIExtension.transform_from_pose` 和 `OpenXRAPIExtension.set_custom_play_space` 的声明包含不透明指针，继续保留 Variant 入口，不提供从普通 Lin 值构造这些指针的能力。另会编译 14 个故意违反 NoGC 的用例，要求编译器拒绝。`--starter` 直接使用模板在隔离输出中运行 36 项首版检查，覆盖扩展画布、关联表、设置按钮触控尺寸、圆形点击遮罩、计分与重开。追加 `--orientation` 可运行与建项共用的生成流程，仅验证对应方向的首包。完整的 Windows 服务、第一次更新和回退回归由不带方向的命令执行。默认 Windows，也支持 `-p web` 和 `-p wechat`。
-- `just binding-scenes` 需要 `just setup`、Node.js 24、Chrome、微信导出插件和两种 LinHost 引擎。实测 Windows 115 项、Web 113 项、微信模拟 110 项。覆盖 Windows Godot、WebGL 2 和微信入口浏览器模拟，检查 UI、窗口和视口、子节点排序、节点与资源释放、道路批量换点、延迟属性、失效对象读取、名称表已满时的信号回退、物理、动画、3D、输入、音频及一万次移动。还会以 18 份故意破坏的引擎接口描述和托管分配反例验证检查能拦截错误。场景临时工程写入 `bin/games/`，成功后清理。交叉编译产物位于 `bin/reports/bindings/`。
+- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。`--api` 对照 Godot 4.8 核对 72 个 ABI 字段偏移、35 个 C 接口、1,102 个基础 MethodBind 哈希、6 个内置容器方法、93 个类、400 组属性和 50 个信号。它还会检查 985 个运行时类的 15,214 个固定签名方法，逐一比对原生与 WASM 的公开签名和哈希，编译实际 WASM 并核对导入。15,211 个原生方法走 `ptrcall`，Web 与微信走 `gd_typed`。`GDExtensionManager.load_extension_from_function`、`OpenXRAPIExtension.transform_from_pose` 和 `OpenXRAPIExtension.set_custom_play_space` 的声明包含不透明指针，继续保留 Variant 入口，不提供从普通 Lin 值构造这些指针的能力。另会编译 15 个故意违反 NoGC 的用例，要求编译器拒绝。`--starter` 直接使用模板在隔离输出中运行 36 项首版检查，覆盖扩展画布、关联表、设置按钮触控尺寸、圆形点击遮罩、计分与重开。追加 `--orientation` 可运行与建项共用的生成流程，仅验证对应方向的首包。完整的 Windows 服务、第一次更新和回退回归由不带方向的命令执行。默认 Windows，也支持 `-p web` 和 `-p wechat`。
+- `just binding-scenes` 需要 `just setup`、Node.js 24、Chrome、微信导出插件和两种 LinHost 引擎。检查 UI、窗口和视口、子节点排序、节点与资源释放、道路批量换点、延迟属性、失效对象读取、名称表已满时的信号回退、物理、动画、输入、音频及一万次移动。生成器还必须拒绝 24 份故意破坏的引擎接口描述和 7 份生成文件的托管分配反例。临时工程写入 `bin/games/`，成功后清理。交叉编译产物位于 `bin/reports/bindings/`。
+  - Windows 无窗口运行和完整 WebGL 2 运行[独立 3D 场景](../plugins/godot-lin-binding/tests/project/stage_3d.tscn)，分别通过 135、133 项检查，计数包含通用和 2D 检查。覆盖相机投影、光照与材质、Lin 构造的网格与碰撞体、128 份资源的容量上限、骨骼动画、曲线、寻路、触发区信号、射线与形状投射、角色滑动接触和场景释放。WebGL 还会校验 MultiMesh 实际变换和画面颜色，保存 `bin/reports/bindings/stage_3d.png`。
+  - 精简 Web 和微信浏览器模拟各通过 111 项，检查缺少 3D 类时返回空句柄且无引擎错误。三个 Web 入口共用同一份 Lin WASM，测试要求摘要一致。微信模拟不包含手机 3D 验收。
 - Tower 的 Windows 测试共 148 项，WASM 版 146 项，包含分帧加载与成组释放、整图存取、换图后建造和移动、损坏数据回退、敌人和投射物实例化、坐标同步、离场和重开清理。输入回归检查真实控件边界、按钮遮挡地块、弹窗拦截、卡片拖动、取消、重排时松手和候选确认只结算一次。演示在第 7726 帧完成八波，生命 11、金币 247、击败 119、漏怪 1。每波守恒条件由示例自行断言。
 - `just live tower` 用 37 项检查覆盖接口兼容、累计代码更新、资源更新、损坏拒绝和回滚。`just updates tower` 用本地回环服务模拟 CDN，检查签名、灰度、过期、缓存复用、异常中断、恢复和降级。`just services tower` 在 Windows 覆盖共享服务断言，包含资源依赖、对象池、存档、弹窗结果、固定容量队列、运行耗时、HTTP 和 WebSocket。
 - 本机验证日志位于 `bin/games/<id>/<目标>/`。使用 `just paths tower -p windows` 定位。测试的用户数据写入独立目录。
@@ -195,7 +197,7 @@ just verify-tower
 
 | 范围 | 实际检查 | 不覆盖的部分 |
 |---|---|---|
-| 编译边界 | `just check --api` 检查 178 份 Lin 源文件和 14 个应当失败的分配用例。`just unit` 用 `--bare` 链接场景绑定 | Godot 节点、Variant、游戏 VM 和脚本回调的总体内存分配 |
+| 编译边界 | `just check --api` 检查 179 份 Lin 源文件和 15 个应当失败的分配用例。`just unit` 用 `--bare` 链接场景绑定 | Godot 节点、Variant、游戏 VM 和脚本回调的总体内存分配 |
 | 自适应 | 原生和 WASM 各 744 组布局输入，横、竖各 192 组可布局、360 组方向不匹配。Tower 专项另测每端 3,072 个建造位坐标，HUD 由运行中的 Godot 检查 | 异形屏实物、系统字体与软键盘行为 |
 | 服务与版本 | Windows 实测弹窗、100 次页面和场景开关、监听与资源释放，活动对局更新 37 项，回环下载和故障注入 125 项 | 公网 CDN、商店审核及真实流量 |
 | 编辑和预览 | 入口与帧断点、命令命中、只读监视、LLDB 函数调用栈、配置与规则更新、失败保留原对局 | 原生逐行单步、LBC 单步、WASM 源码断点 |
@@ -351,8 +353,8 @@ Windows 实际窗口另在 240 × 220、300 × 240、360 × 260、960 × 540、1
 
 `just binding-all` 为 Windows x64、Linux x64、Android x86_64 与 ARM64、macOS ARM64、iOS ARM64 和 WASM 分别构建独立绑定和按需生成接口。首次交叉编译需要 Git、Lin 编译器源码，以及 `just setup --core` 安装的 Godot 4.8 或已导出的 API 描述。
 
-- 独立场景使用 `--bare`，另逐个目标移除 `hosted.lin` 检查基础绑定。Windows 和 WASM 产物在 `plugins/godot-lin-binding/bin/`，其余产物在 `bin/reports/bindings/`。
-- [按需接口验证工程](../tests/runtime/api_check/main.lin) 选择 `Node`、`Node3D`、`Sprite2D`、`Line2D` 和 `Engine`，链接类型化与动态调用，包括文本、变换、四元数、节点、资源和容器。产物在 `bin/reports/bindings/api_*`。Linux 和 Android 还检查 ELF 入口和加载段对齐，其中 Android 要求至少 16 KiB。
+- 独立场景使用 `--bare`，逐个目标移除 `hosted.lin` 后，强制链接 7,242 个场景入口和 16 个数学类型构造器。入口数含继承转发和默认参数重载。Windows 和 WASM 产物在 `plugins/godot-lin-binding/bin/`，其余产物在 `bin/reports/bindings/`。
+- [按需接口验证工程](../tests/runtime/api_check/main.lin) 选择 `Node`、`Node3D`、`Sprite2D`、`Line2D`、`Engine`、`Camera3D`、`MeshInstance3D`、`Skeleton3D`、`World3D`、`PhysicsDirectSpaceState3D` 和 `PhysicsRayQueryParameters3D`，链接类型化与动态调用，包括文本、变换、四元数、节点、资源和容器。产物在 `bin/reports/bindings/api_*`。Linux 和 Android 还检查 ELF 入口和加载段对齐，其中 Android 要求至少 16 KiB。
 
 iOS 使用静态库，其他原生平台使用动态库。该命令不安装应用、不签名，运行验证需在对应平台单独执行。原生节点、WASM 导入和独立验证环境见[绑定说明](../plugins/godot-lin-binding/README.md)。
 

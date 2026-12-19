@@ -188,6 +188,41 @@ fun Configure(root: godot.Node) -> Bool {
 
 已知类型的控件优先用实例方法。`V` 还提供 `Get`、`Set`、`HasSignal` 和 `SetDeferred`。预先创建的 `godot.Key(...)` 可传给 `GetKey`、`SetKey`、`HasSignalKey`、`CallKey` 和 `EmitSignalKey`，其槽位只在借用期内有效。`V.Call`、`CallDeferred` 和 `EmitSignal` 由 Godot 解析变参。固定签名里有 `Variant` 参数时，可直接借用其地址或槽号。原生绑定找不到方法、哈希不匹配、必填对象为空或接收者失效时直接返回失败，避免同一动作执行两次。修改绑定和宿主后，需要重新构建固定包。
 
+### 3D 场景绑定
+
+[基础 3D 配置](../plugins/godot-lin-binding/tools/bindgen/spatial.lin)选取 56 个场景和资源类，可直接调用实例方法。更多接口由 `api_classes` 按声明类生成。`just check --api` 对照 Godot 4.8 原始描述，核对类名含 `3D` 的 171 个运行时类及其 2,912 个固定签名方法。此计数按名称筛选，未计入 `BoxMesh` 等名称不含 `3D` 的资源类。运行覆盖范围见[场景验收](validation.md)。
+
+使用完整的 Godot 4.8 模板。导出 Web 时选 `-p web`。共用逻辑可在启动时调用 `godot.ClassExists("Node3D")` 判断是否加载 3D 场景。精简 Web 和当前微信模板会返回 `false`。加载含 3D 节点的场景前就要判断，避免引擎解析未注册的节点类型。
+
+基础场景类可直接使用。以下函数给当前实例设置独立材质，不会改动其他实例共用的网格。示例中的 `Sun` 和 `Cube` 对应[测试场景](../plugins/godot-lin-binding/tests/project/stage_3d.tscn)。
+
+```lin
+import godot
+
+@NoGC
+fun LightAndTint(root: godot.Node) -> Bool {
+    let sun = root.GetNode("Sun").AsDirectionalLight3D()
+    let cube = root.GetNode("Cube").AsMeshInstance3D()
+    if !sun.SetLightEnergy(1.25) || !cube.IsValid() { return false }
+    let mat = godot.StandardMaterial3D.New()
+    if !mat.IsValid() { return false }
+    let ok = mat.SetAlbedo(godot.Color.New(1.0,0.5,0.125,1.0)) &&
+        cube.SetMaterialOverride(mat.AsMaterial())
+    mat.Release() && ok
+}
+```
+
+| 需求 | 入口与约定 |
+|---|---|
+| 相机与拾取 | 用 `Camera3D.ProjectRayOrigin` 和 `ProjectRayNormal` 从视口坐标构造射线，`UnprojectPosition` 将世界坐标转回屏幕 |
+| 网格与材质 | `BoxMesh.New()`、`MeshInstance3D.SetMesh`、`GetActiveMaterial`、`SetAlbedoTexture`。大量实例可使用 `MultiMesh.SetInstanceTransform` |
+| 移动与命中 | 物理帧内使用 `CharacterBody3D.MoveAndSlide`、`IsOnFloor` 和 `GetFloorNormal`。射线和形状投射的 `GetCollider` 返回经校验的节点。先判断命中，形状投射还需检查索引 |
+| 动画和导航 | `Skeleton3D.SetBonePosePosition`、`AnimationPlayer.Advance`、`Curve3D.AddPoint`。导航区入树后等物理服务器同步再查询路径 |
+
+基础绑定的资源构造、加载和读取每次成功都持有一份引用，最多同时持有 128 份。一个有效的 `GetMesh()` 需要一次 `Release()`。复制句柄、`AsMesh()` 或 `AsBoxMesh()` 共用同一次释放权。转换可能失败，保留原句柄到释放为止。节点由场景树管理，已挂载的节点可用 `QueueFree()`。参见 [Lin 3D 场景测试](../plugins/godot-lin-binding/tests/probe/src/spatial.lin)。
+
+高级空间查询可将 `Node3D`、`World3D`、`PhysicsRayQueryParameters3D` 和 `PhysicsDirectSpaceState3D` 追加到 `game.json` 的 `api_classes`。按需 API 返回的 `V` 按 `Mark()` 和 `ReleaseTo(mark)` 管理，读取命中字典后再还原栈。参考[空间查询和滑动碰撞](../tests/runtime/bindings.lin)中的 `SpatialApi`。运行 `just binding-scenes` 可复测完整流程，WebGL 的实际画面保存在 `bin/reports/bindings/stage_3d.png`。
+
 ## 服务寿命与容量
 
 `services` 每个会话独立，服务层使用 `@file:NoGC`。绑定返回的 `godot.V` 在当前回调内借用。跨帧持有需配对 `Keep` 和 `Release`。游戏宿主、规则 VM、初始游戏对象以及 Godot 的节点与 Variant 有自己的内存生命周期。NoGC 编译检查只约束相应 Lin 源码。

@@ -208,7 +208,10 @@ test('Lin install checks the pinned source and release URL even with a cached SD
 test('source package excludes credentials, generated files and SDKs',{skip:process.env.LIN_TEST_SOURCE==='standalone'},()=>{
     const entries = readZip(process.env.LIN_TEST_SOURCE || 'bin/dist/lin_game_'+spec.lin.version.replaceAll('.','_')+'.zip')
     const binding = 'plugins/godot-lin-binding/'
-    for (const file of ['lin.toml','src/scene.lin','src/abi.lin','src/interface.lin','src/native.lin','src/instances.lin','src/lifecycle.lin','src/nodes.lin','src/web.lin','src/values.lin','src/tables.lin','src/codes.lin','src/hosted.lin','src/objects.lin','src/resources.lin','src/signals.lin','src/schema.json','tests/nogc.mjs','tests/compat.mjs','web/bridge.js','tests/project/cube.tres','tools/bindgen/main.lin','tools/bindgen/host_api.lin','tools/bindgen/host_web.lin','tests/probe/src/common.lin','tests/web.mjs'])
+    for (const file of ['tools/bindgen/spatial.lin','tests/project/stage_3d.tscn','tests/probe/src/spatial.lin'])
+        assert(entries.has(binding+file),file)
+    assert(entries.has('tests/platforms/binding_scene.js'))
+    for (const file of ['lin.toml','src/scene.lin','src/abi.lin','src/interface.lin','src/native.lin','src/instances.lin','src/lifecycle.lin','src/nodes.lin','src/web.lin','src/values.lin','src/tables.lin','src/codes.lin','src/routes.lin','src/hosted.lin','src/objects.lin','src/resources.lin','src/signals.lin','src/schema.json','tests/nogc.mjs','tests/compat.mjs','web/bridge.js','tests/project/cube.tres','tools/bindgen/main.lin','tools/bindgen/host_api.lin','tools/bindgen/host_web.lin','tests/probe/src/common.lin','tests/web.mjs'])
         assert(entries.has(binding+file),file)
     for (const name of entries.keys()) assert(!name.startsWith(binding+'bin/') && !name.startsWith(binding+'.git/'),name)
     for (const name of ['justfile','tools/sdk/bootstrap.toml','framework/bindings/ptrcall_native.lin','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/workspace/src/bundle.lin','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)

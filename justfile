@@ -37,7 +37,7 @@ lin *$LIN_ARGS="version": install
 binding: _tools
     {{tool}} binding
 
-# 在真实 Windows Godot、Chrome 和微信适配层中运行同一组无 GC 场景
+# 在 Windows、完整和精简 Web、微信模拟中检查绑定，保存完整 Web 的 3D 实帧
 binding-scenes: binding plugin
     {{tool}} binding-compat
     {{tool}} binding-browser

@@ -44,6 +44,45 @@ fun Op(t: ^Suite,op: I32,expected: I32) {
     Probe(t,result == expected,"binding op "+I64ToString(op as I64)+" result "+I64ToString(result as I64))
 }
 
+fun SpatialProbe(t: ^Suite, result: I32, feature: String) {
+    Probe(t,result == 1,"3D " + feature + " result " + I64ToString(result as I64))
+}
+
+// Verify that the extended, on-demand bindings see the same objects as the
+// direct scene handles, including RefCounted results and a ray dictionary.
+fun SpatialApi(t: ^Suite) {
+    let mark = godot.Mark()
+    let root = SpatialRoot()
+    let floor = root.GetNode("Floor")
+    let cube = godot.Obj(root.GetNode("Cube").id)
+    let surface = godot.MeshInstance3DApi.GetActiveMaterial(cube,0)
+    Probe(t,(godot.BaseMaterial3DApi.GetAlbedo(surface) ?? godot.Color{}) == godot.Color.New(1.0,0.5,0.125,1.0) &&
+        godot.BaseMaterial3DApi.GetAlbedo(cube) == .None,"3D typed material and receiver rejection")
+    let rig = godot.Obj(root.GetNode("Rig").id)
+    Probe(t,(godot.Skeleton3DApi.GetBoneCount(rig) ?? 0) == 2 && godot.Skeleton3DApi.GetBoneName(rig,1).Is("Hand"),
+        "3D typed skeleton and bone text")
+    let space = godot.World3DApi.GetDirectSpaceState(godot.Node3DApi.GetWorld3d(godot.Obj(root.id)))
+    let query = godot.PhysicsRayQueryParameters3DApi.New()
+    let valid = godot.PhysicsRayQueryParameters3DApi.SetFrom(query,godot.Vector3.New(0.0,3.0,0.0)) &&
+        godot.PhysicsRayQueryParameters3DApi.SetTo(query,godot.Vector3.New(0.0,-3.0,0.0)) &&
+        godot.PhysicsRayQueryParameters3DApi.SetCollisionMask(query,4)
+    var hit = false
+    if valid {
+        if let .Some(data) = godot.PhysicsDirectSpaceState3DApi.IntersectRay(space,query).AsDictionary() {
+            hit = data.GetNode("collider").id == floor.id && (data.Get("normal").AsVector3() ?? godot.Vector3{}).y > 0.99
+        }
+    }
+    Probe(t,hit,"3D direct physics space returns floor and upward normal")
+    let actor = godot.Obj(root.GetNode("Character").id)
+    var contact = false
+    if (godot.CharacterBody3DApi.GetSlideCollisionCount(actor) ?? 0) > 0 {
+        let collision = godot.CharacterBody3DApi.GetSlideCollision(actor,0)
+        contact = godot.KinematicCollision3DApi.GetCollider(collision,0).Id() == floor.id
+    }
+    godot.ReleaseTo(mark)
+    Probe(t,contact && godot.Mark() == mark,"3D slide collider identity and released temporaries")
+}
+
 fun SameTransform(a: godot.Transform3D, b: godot.Transform3D) -> Bool {
     a.origin == b.origin && a.basis.x == b.basis.x && a.basis.y == b.basis.y && a.basis.z == b.basis.z
 }
@@ -439,7 +478,30 @@ fun CheckBindings(t: ^Suite,g: ^Game) {
     let body = godot.CharacterBody2D.New()
     let velocity = godot.Vector2.New(12.5,-27.0)
     Probe(t,body.SetVelocity(velocity) && (body.GetVelocity() ?? godot.Vector2{}) == velocity && body.FreeDetached(),"2D velocity")
-    if game3d { Op(t,14,1) }
+    if game3d {
+        Op(t,14,1)
+        let ready = SpatialBegin()
+        SpatialProbe(t,ready,"scene mount")
+        t.flag = ready == 1
+        if t.flag {
+            SpatialProbe(t,SpatialBuild(),"construct mesh, material and shape in Lin")
+            SpatialProbe(t,SpatialCamera(),"camera projection")
+            SpatialProbe(t,SpatialLighting(),"lights and environment")
+            SpatialProbe(t,SpatialMaterials(),"resource ownership and surface override")
+            SpatialProbe(t,SpatialTextures(),"material texture and feature slots")
+            SpatialProbe(t,SpatialCapacity(),"resource getter and constructor at capacity")
+            let headless = godot.Singleton("DisplayServer").Call("get_name").Is("headless")
+            SpatialProbe(t,SpatialInstances(headless),"multimesh transforms")
+            SpatialProbe(t,SpatialRig(),"skeleton pose and animation")
+            SpatialProbe(t,SpatialPath(),"curve and navigation mesh")
+            SpatialProbe(t,SpatialAudio(),"spatial audio stream")
+            if !headless { t.mask = (godot.EngineApi.GetFramesDrawn() ?? 0) + 2 }
+            Trace("BINDING_3D mounted")
+        }
+    } else {
+        Probe(t,!godot.Camera3D.New().IsValid() && !godot.StandardMaterial3D.New().IsValid() &&
+            !godot.RayCast3D.New().IsValid(),"compact template rejects absent 3D classes")
+    }
     Probe(t,btn.EmitSignal("pressed") == 0,"emit signal by name")
     Op(t,17,1)
     Op(t,16,1)
@@ -460,6 +522,13 @@ fun CheckBindings(t: ^Suite,g: ^Game) {
 
 fun CheckRelease(t: ^Suite,g: ^Game) {
     let root = g.root
+    if t.flag {
+        SpatialProbe(t,SpatialNavigation(),"navigation path")
+        SpatialProbe(t,SpatialCasts(),"ray, exceptions and shape sweep")
+        SpatialProbe(t,SpatialBodies(),"area signal and character motion")
+        SpatialApi(t)
+        SpatialProbe(t,SpatialEnd(),"scene teardown")
+    }
     Probe(t,!g.queued.IsValid() && !g.queued.SetPosition(4,2) && (g.queued.GetProcessPriority() ?? -1) == -1,
         "queued receiver rejects reads and writes after frame boundary")
     Probe(t,(g.pending.GetProcessPriority() ?? 0) == 23 && g.pending.FreeDetached(),
@@ -468,6 +537,10 @@ fun CheckRelease(t: ^Suite,g: ^Game) {
     Op(t,23,1)
     Op(t,12,1)
     Restart(g)
+    if t.flag {
+        Op(t,25,1)
+        if t.failed == 0 { Trace("BINDING_3D passed") }
+    }
     let btn = godot.Obj(root.GetButton("../Button").id)
     Probe(t,btn.Call("get_signal_connection_list",godot.Key("pressed")).Size() == 0,"receiver disconnected")
     _ = btn.Call("emit_signal",godot.Key("pressed"))
@@ -490,6 +563,9 @@ fun CheckRelease(t: ^Suite,g: ^Game) {
 fun SuiteStep(t: ^Suite,g: ^Game) {
     if t.step == 0 { CheckBindings(t,g) }
     if t.step >= 5 {
+        // An expensive first frame can include several physics steps. Keep the
+        // scene alive for two rendered frames before inspecting the WebGL canvas.
+        if t.flag && t.mask > 0 && (godot.EngineApi.GetFramesDrawn() ?? 0) < t.mask { return }
         CheckRelease(t,g)
         TestDone(t,"BINDING")
     }

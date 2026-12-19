@@ -9,7 +9,8 @@ fun RequestedClasses(g: Game) -> List[String] {
     let types: List[String] = []
     if g.suite == "bindings" {
         return ["Animation","Control","Curve","Engine","Gradient","Image","ImageTexture","Line2D","Node","Node3D",
-            "Object","Resource","Sprite2D","TileMapLayer","Tween"]
+            "Object","Resource","Sprite2D","TileMapLayer","Tween","World3D","PhysicsDirectSpaceState3D",
+            "PhysicsRayQueryParameters3D","CharacterBody3D","KinematicCollision3D","Skeleton3D","MeshInstance3D","BaseMaterial3D"]
     }
     let cfg = Json(g.path + "/game.json").Get("api_classes")
     if cfg.Stringify() == "null" { return types }

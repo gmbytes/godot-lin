@@ -37,3 +37,20 @@ pub fun CheckRoad(id: I64) -> I64 {
     if !road.SetPoints(points.AsSlice()) { return -1 }
     road.GetPointCount() ?? -1
 }
+
+@Export("check_spatial")
+pub fun CheckSpatial(id: I64) -> I64 {
+    let mark = godot.Mark()
+    let node = godot.Obj(id)
+    let world = godot.Node3DApi.GetWorld3d(node)
+    let space = godot.World3DApi.GetDirectSpaceState(world)
+    let query = godot.PhysicsRayQueryParameters3DApi.New()
+    _ = godot.PhysicsRayQueryParameters3DApi.SetFrom(query,godot.Vector3.New(0.0,3.0,0.0))
+    _ = godot.PhysicsRayQueryParameters3DApi.SetTo(query,godot.Vector3.New(0.0,-3.0,0.0))
+    var result = godot.PhysicsDirectSpaceState3DApi.IntersectRay(space,query).Size()
+    result += godot.MeshInstance3DApi.GetActiveMaterial(node,0).Id()
+    if let .Some(projection) = godot.Camera3DApi.GetCameraProjection(node) { result += projection.x.x as I64 }
+    result += godot.Skeleton3DApi.GetBoneCount(node) ?? 0
+    godot.ReleaseTo(mark)
+    result
+}
