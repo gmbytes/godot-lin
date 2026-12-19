@@ -7,7 +7,264 @@ import std.ffi
 @ReprC
 struct RawVariant { a: U64 = 0; b: U64 = 0; c: U64 = 0 }
 unsafe var valueStack: Array[RawVariant,8193] = Array.Zero()
+unsafe var valueKinds: Array[I32,8193] = Array.Zero()
+unsafe var valueObjIds: Array[I64,8193] = Array.Zero()
 unsafe var valueTop: I32 = 0
+
+// Cached GDExtension type function tables (cleared on DropSlots).
+unsafe var varFromCtor: Array[USize,40] = Array.Zero()
+unsafe var varToCtor: Array[USize,40] = Array.Zero()
+unsafe var varIntGet: Array[USize,40] = Array.Zero()
+unsafe var varPtrDtor: Array[USize,40] = Array.Zero()
+
+// Open-addressed StringName cache for short method/property/signal names (<= 64 bytes).
+const SN_CACHE_CAP: I64 = 128
+const SN_CACHE_MASK: I64 = 127
+const SN_MAX_LEN: I64 = 64
+unsafe var snCacheHash: Array[U64,128] = Array.Zero()
+unsafe var snCacheLen: Array[I32,128] = Array.Zero()
+unsafe var snCacheHandle: Array[USize,128] = Array.Zero()
+unsafe var snCacheVar: Array[RawVariant,128] = Array.Zero()
+unsafe var snCacheBytes: Array[U8,8192] = Array.Zero()
+
+// Cached Object ptrcall MethodBinds for dynamic property/signal fast paths.
+unsafe var mbObjGet: USize = 0
+unsafe var mbObjSet: USize = 0
+unsafe var mbObjHasSignal: USize = 0
+unsafe var mbObjSetDeferred: USize = 0
+
+// Runtime-verified direct Godot 4 Variant layout bitmask (bit k = kind k verified).
+unsafe var directVariantProbed: Bool = false
+unsafe var directVariantMask: U64 = 0
+
+fun VerifyDirectVariant() {
+    if directVariantProbed { return }
+    directVariantProbed = true
+    var mask: U64 = 0
+    var v1 = RawVariant{}
+    var f: U8 = 1
+    PackValue((&v1) as USize,1,(&f) as USize)
+    if (v1.a & 4294967295) == 1 && (v1.b & 255) == 1 { mask = mask | (1 as U64 << 1) }
+
+    var v2 = RawVariant{}
+    var n: I64 = 1234567890123456
+    PackValue((&v2) as USize,2,(&n) as USize)
+    if (v2.a & 4294967295) == 2 && v2.b == 1234567890123456 { mask = mask | (1 as U64 << 2) }
+
+    var v3 = RawVariant{}
+    var d: F64 = 3.25
+    PackValue((&v3) as USize,3,(&d) as USize)
+    if (v3.a & 4294967295) == 3 && v3.b == *((&d) as *U64) { mask = mask | (1 as U64 << 3) }
+
+    var v5 = RawVariant{}
+    var p2 = Vector2.New(1.5,-2.25)
+    PackValue((&v5) as USize,5,(&p2) as USize)
+    if (v5.a & 4294967295) == 5 && v5.b == *((&p2) as *U64) { mask = mask | (1 as U64 << 5) }
+
+    var v9 = RawVariant{}
+    var p3 = Vector3{ x:1.5; y:-2.25; z:3.5 }
+    PackValue((&v9) as USize,9,(&p3) as USize)
+    let p3Addr = (&p3) as USize
+    if (v9.a & 4294967295) == 9 && v9.b == *(p3Addr as *U64) && (v9.c & 4294967295) == (*((p3Addr + 8) as *U32)) as U64 { mask = mask | (1 as U64 << 9) }
+
+    let probeText = "ok"
+    let drop = F_variant_destroy()
+    var s4 = TextArg{}
+    var s4Ok = false
+    fixed (probeText) { s4Ok = InitText(&s4,probeText.AsPtr(),2,4) }
+    if s4Ok {
+        var v4 = RawVariant{}
+        PackValue((&v4) as USize,4,(&s4) as USize)
+        let get4 = CachedInternalGetter(4) as ffi.CFunc[(USize) -> USize]
+        if (v4.a & 4294967295) == 4 && v4.b == s4.raw as U64 && v4.c == 0 && get4((&v4) as USize) == (&v4.b) as USize {
+            mask = mask | (1 as U64 << 4)
+        }
+        drop((&v4) as USize)
+        CachedDestroy(4,&s4.raw)
+    }
+
+    var s21 = TextArg{}
+    var s21Ok = false
+    fixed (probeText) { s21Ok = InitText(&s21,probeText.AsPtr(),2,21) }
+    if s21Ok {
+        var v21 = RawVariant{}
+        PackValue((&v21) as USize,21,(&s21) as USize)
+        let get21 = CachedInternalGetter(21) as ffi.CFunc[(USize) -> USize]
+        if (v21.a & 4294967295) == 21 && v21.b == s21.raw as U64 && v21.c == 0 && get21((&v21) as USize) == (&v21.b) as USize {
+            mask = mask | (1 as U64 << 21)
+        }
+        drop((&v21) as USize)
+        CachedDestroy(21,&s21.raw)
+    }
+
+    directVariantMask = mask
+}
+
+// Bitmask of POD Variant types (0,1,2,3,5,6,7,8,9,10,12,13,14,15,20) whose destructor is a no-op.
+const POD_KIND_MASK: U64 = 1112047
+
+fun IsPodVariantKind(kind: I32) -> Bool {
+    let u = kind as U64
+    u < 32 && ((POD_KIND_MASK >> u) & 1) != 0
+}
+
+fun CachedFromCtor(kind: I32) -> USize {
+    if kind <= 0 || kind >= 40 {
+        let ctor = F_get_variant_from_type_constructor()
+        return ctor(kind)
+    }
+    var fn = varFromCtor[kind]
+    if fn == 0 {
+        let ctor = F_get_variant_from_type_constructor()
+        fn = ctor(kind)
+        varFromCtor[kind] = fn
+    }
+    fn
+}
+
+fun CachedToCtor(kind: I32) -> USize {
+    if kind <= 0 || kind >= 40 {
+        let getter = F_get_variant_to_type_constructor()
+        return getter(kind)
+    }
+    var fn = varToCtor[kind]
+    if fn == 0 {
+        let getter = F_get_variant_to_type_constructor()
+        fn = getter(kind)
+        varToCtor[kind] = fn
+    }
+    fn
+}
+
+fun CachedInternalGetter(kind: I32) -> USize {
+    if kind <= 0 || kind >= 40 {
+        let get = F_variant_get_ptr_internal_getter()
+        return get(kind)
+    }
+    var fn = varIntGet[kind]
+    if fn == 0 {
+        let get = F_variant_get_ptr_internal_getter()
+        fn = get(kind)
+        varIntGet[kind] = fn
+    }
+    fn
+}
+
+fun CachedDestroy(kind: I32, value: *USize) {
+    if kind > 0 && kind < 40 {
+        var fn = varPtrDtor[kind]
+        if fn == 0 {
+            let getDtor = F_variant_get_ptr_destructor()
+            fn = getDtor(kind)
+            varPtrDtor[kind] = fn
+        }
+        if fn != 0 {
+            let dtor = fn as ffi.CFunc[(*USize) -> Unit]
+            _ = dtor(value)
+            return
+        }
+    }
+    Destroy(kind,value)
+}
+
+fun HashBytes64(data: *U8, n: I64) -> U64 {
+    var h: U64 = 14695981039346656037
+    var i: I64 = 0
+    for i < n {
+        h = (h ^ (data[i] as U64)) * 1099511628211
+        i += 1
+    }
+    if h == 0 { 1 } else { h }
+}
+
+fun CachedNameSlot(data: *U8, n: I64) -> I64 {
+    if n <= 0 || n > SN_MAX_LEN { return -1 }
+    let h = HashBytes64(data,n)
+    let start = (h as I64) & SN_CACHE_MASK
+    var probe: I64 = 0
+    for probe < 8 {
+        let slot = (start + probe) & SN_CACHE_MASK
+        let sh = snCacheHash[slot]
+        if sh == h && snCacheLen[slot] as I64 == n {
+            let base = slot * SN_MAX_LEN
+            var eq = true
+            var j: I64 = 0
+            for j < n {
+                if snCacheBytes[base + j] != data[j] { eq = false; break }
+                j += 1
+            }
+            if eq { return slot }
+        } else if sh == 0 {
+            var tmp = TextArg{}
+            if !InitText(&tmp,data,n,21) { return -1 }
+            let base = slot * SN_MAX_LEN
+            var j: I64 = 0
+            for j < n {
+                snCacheBytes[base + j] = data[j]
+                j += 1
+            }
+            snCacheHandle[slot] = tmp.raw
+            snCacheVar[slot] = RawVariant{}
+            PackValue((&snCacheVar[slot]) as USize,21,(&snCacheHandle[slot]) as USize)
+            snCacheLen[slot] = n as I32
+            snCacheHash[slot] = h
+            return slot
+        }
+        probe += 1
+    }
+    -1
+}
+
+fun BytesEqLit(data: *U8, n: I64, lit: String) -> Bool {
+    if n != lit.Len() { return false }
+    var i: I64 = 0
+    for i < n {
+        if data[i] != lit.ByteAt(i) { return false }
+        i += 1
+    }
+    true
+}
+
+fun ResolveObjectSlot(slot: I32) -> USize {
+    var id = valueObjIds[slot]
+    if id == 0 {
+        let instance = F_variant_get_object_instance_id()
+        id = instance(DataAt(slot))
+        valueObjIds[slot] = id
+    }
+    if id == 0 { return 0 }
+    Resolve(id)
+}
+
+fun ArgToStringName(slot: I32) -> USize {
+    if StackType(slot) != 21 { return 0 }
+    if !directVariantProbed { VerifyDirectVariant() }
+    if (directVariantMask & 2097152) != 0 { return (&valueStack[slot].b) as USize }
+    let raw = CachedInternalGetter(21)
+    if raw == 0 { return 0 }
+    let unwrap = raw as ffi.CFunc[(USize) -> USize]
+    unwrap(DataAt(slot))
+}
+
+fun ObjMethodGet() -> USize {
+    if mbObjGet == 0 { mbObjGet = Method(&names[TYPE_OBJECT],ffi.CStr("get"),2760726917) }
+    mbObjGet
+}
+
+fun ObjMethodSet() -> USize {
+    if mbObjSet == 0 { mbObjSet = Method(&names[TYPE_OBJECT],ffi.CStr("set"),3776071444) }
+    mbObjSet
+}
+
+fun ObjMethodHasSignal() -> USize {
+    if mbObjHasSignal == 0 { mbObjHasSignal = Method(&names[TYPE_OBJECT],ffi.CStr("has_signal"),2619796661) }
+    mbObjHasSignal
+}
+
+fun ObjMethodSetDeferred() -> USize {
+    if mbObjSetDeferred == 0 { mbObjSetDeferred = Method(&names[TYPE_OBJECT],ffi.CStr("set_deferred"),3776071444) }
+    mbObjSetDeferred
+}
 
 // Only generated Godot classes have a tag slot. Resolve the live instance every
 // time, even for a cached class, so a freed node never becomes a stale pointer.
@@ -32,23 +289,38 @@ fun StackHeight() -> I32 { valueTop }
 fun DataAt(index: I32) -> USize { (&valueStack[index]) as USize }
 
 fun StackPop(mark: I32) {
-    let drop = F_variant_destroy()
+    if valueTop <= mark { return }
     for valueTop > mark {
         let index = valueTop
-        drop(DataAt(index))
+        let k = valueKinds[index]
+        let u = k as U64
+        if u >= 32 || ((POD_KIND_MASK >> u) & 1) == 0 {
+            let drop = F_variant_destroy()
+            drop(DataAt(index))
+            valueStack[index] = RawVariant{}
+            valueObjIds[index] = 0
+        }
         valueTop -= 1
-        valueStack[index] = RawVariant{}
+        valueKinds[index] = -1
     }
 }
 
 fun StackType(i: I32) -> I32 {
     if i <= 0 || i > valueTop { return -1 }
-    Kind(DataAt(i))
+    let cached = valueKinds[i]
+    if cached >= 0 { return cached }
+    if (directVariantMask & 4) != 0 {
+        let k = (valueStack[i].a & 4294967295) as I32
+        valueKinds[i] = k
+        return k
+    }
+    let k = Kind(DataAt(i))
+    valueKinds[i] = k
+    k
 }
 
 fun PackValue(dest: USize, kind: I32, data: USize) {
-    let ctor = F_get_variant_from_type_constructor()
-    let init = ctor(kind) as ffi.CFunc[(USize,USize) -> Unit]
+    let init = CachedFromCtor(kind) as ffi.CFunc[(USize,USize) -> Unit]
     _ = init(dest,data)
 }
 
@@ -60,13 +332,13 @@ fun PackBuffer(dest: USize, ptr: *U8, n: I32, kind: I32) -> Bool {
     let ctor = F_variant_get_ptr_constructor()
     let init = ctor(kind,0) as ffi.CFunc[(*USize,USize) -> Unit]
     init(buffer,0)
-    defer { Destroy(kind,buffer) }
+    defer { CachedDestroy(kind,buffer) }
     if n > 0 {
         var key: USize = 0
         NewName(&key,ffi.CStr("resize"))
         let builtin = F_variant_get_ptr_builtin_method()
         let raw = builtin(kind,&key,848867239)
-        Destroy(21,&key)
+        CachedDestroy(21,&key)
         if raw == 0 { return false }
         let resize = raw as ffi.CFunc[(*USize,*USize,*I64,I32) -> Unit]
         var size = n as I64 / stride
@@ -86,13 +358,87 @@ fun PackBuffer(dest: USize, ptr: *U8, n: I32, kind: I32) -> Bool {
 fun StackPut(kind: I32, data: USize, n: I32) -> I32 {
     if !registered || valueTop >= 8192 { return 0 }
     let next = valueTop + 1
+    // Hot path: runtime-verified zero-FFI POD Variant packing
+    if kind >= 1 && kind <= 20 && kind != 4 {
+        if !directVariantProbed { VerifyDirectVariant() }
+        if ((directVariantMask >> (kind as U64)) & 1) != 0 {
+            if kind == 2 || kind == 3 || kind == 5 {
+                valueStack[next].a = kind as U64
+                valueStack[next].b = *(data as *U64)
+                valueStack[next].c = 0
+                valueKinds[next] = kind
+                valueTop = next
+                return next
+            }
+            if kind == 1 {
+                valueStack[next].a = 1
+                valueStack[next].b = (*(data as *U8)) as U64
+                valueStack[next].c = 0
+                valueKinds[next] = 1
+                valueTop = next
+                return next
+            }
+            if kind == 9 {
+                let p = data as *U64
+                let z = *((data + 8) as *U32)
+                valueStack[next].a = 9
+                valueStack[next].b = *p
+                valueStack[next].c = z as U64
+                valueKinds[next] = 9
+                valueTop = next
+                return next
+            }
+        }
+        let dest = DataAt(next)
+        var fn = varFromCtor[kind]
+        if fn == 0 {
+            let ctor = F_get_variant_from_type_constructor()
+            fn = ctor(kind)
+            varFromCtor[kind] = fn
+        }
+        let init = fn as ffi.CFunc[(USize,USize) -> Unit]
+        _ = init(dest,data)
+        valueKinds[next] = kind
+        valueTop = next
+        return next
+    }
     let dest = DataAt(next)
+    var storedKind: I32 = kind
     if kind == -2 {
         let token = *(data as *I32)
         if token <= 0 || keptKeys[token & 511] != token { return 0 }
         let clone = copyVariant as ffi.CFunc[(USize,USize) -> Unit]
         clone(dest,(&kept[token & 511]) as USize)
-    } else if kind == 4 || kind == 21 || kind == 22 || kind == -1 {
+        storedKind = -1
+    } else if kind == 21 {
+        let cs = CachedNameSlot(data as *U8,n as I64)
+        if cs >= 0 {
+            PackValue(dest,21,(&snCacheHandle[cs]) as USize)
+        } else {
+            var text = TextArg{}
+            if !InitText(&text,data as *U8,n as I64,21) { return 0 }
+            PackValue(dest,21,(&text) as USize)
+            DropText(&text,21)
+        }
+    } else if kind == 4 {
+        if !directVariantProbed { VerifyDirectVariant() }
+        if (directVariantMask & 16) != 0 {
+            valueStack[next].a = 4
+            valueStack[next].b = 0
+            valueStack[next].c = 0
+            if !NewString((&valueStack[next].b) as *USize,data as *U8,n as I64) {
+                valueStack[next].a = 0
+                return 0
+            }
+            valueKinds[next] = 4
+            valueTop = next
+            return next
+        }
+        var text = TextArg{}
+        if !InitText(&text,data as *U8,n as I64,4) { return 0 }
+        PackValue(dest,4,(&text) as USize)
+        CachedDestroy(4,&text.raw)
+    } else if kind == 22 || kind == -1 {
         let t = if kind == -1 { 21 as I32 } else { kind }
         var text = TextArg{}
         if !InitText(&text,data as *U8,n as I64,t) { return 0 }
@@ -100,32 +446,90 @@ fun StackPut(kind: I32, data: USize, n: I32) -> I32 {
         if kind == -1 {
             let get = F_global_get_singleton()
             var obj = get(&text.raw)
-            DropText(&text,t)
+            CachedDestroy(t,&text.raw)
             if obj == 0 { return 0 }
             PackValue(dest,24,(&obj) as USize)
+            storedKind = 24
         } else {
             PackValue(dest,kind,(&text) as USize)
-            DropText(&text,t)
+            CachedDestroy(t,&text.raw)
         }
     } else if kind == 24 {
-        var obj = Resolve(*(data as *I64))
+        let id = *(data as *I64)
+        var obj = Resolve(id)
         if obj == 0 { return 0 }
         PackValue(dest,24,(&obj) as USize)
+        valueObjIds[next] = id
     } else if kind == 29 || kind == 35 || kind == 37 {
         if !PackBuffer(dest,data as *U8,n,kind) { return 0 }
-    } else if kind != 0 { PackValue(dest,kind,data) }
+    } else if kind == 0 {
+        valueStack[next] = RawVariant{}
+    } else { PackValue(dest,kind,data) }
+    valueKinds[next] = storedKind
     valueTop = next
     next
 }
 
 fun StackGet(i: I32, kind: I32, data: USize, n: I32) -> I32 {
     if StackType(i) != kind { return -1 }
+    if kind >= 1 && kind <= 20 && kind != 4 {
+        if !directVariantProbed { VerifyDirectVariant() }
+        if ((directVariantMask >> (kind as U64)) & 1) != 0 {
+            if kind == 2 || kind == 3 || kind == 5 {
+                *(data as *U64) = valueStack[i].b
+                return n
+            }
+            if kind == 1 {
+                *(data as *U8) = (valueStack[i].b & 255) as U8
+                return 1
+            }
+            if kind == 9 {
+                *(data as *U64) = valueStack[i].b
+                *((data + 8) as *U32) = (valueStack[i].c & 4294967295) as U32
+                return 12
+            }
+        }
+        let value = DataAt(i)
+        var fn = varToCtor[kind]
+        if fn == 0 {
+            let getter = F_get_variant_to_type_constructor()
+            fn = getter(kind)
+            varToCtor[kind] = fn
+        }
+        let unpack = fn as ffi.CFunc[(USize,USize) -> Unit]
+        unpack(data,value)
+        return n
+    }
     let value = DataAt(i)
     if kind == 4 {
-        let get = F_variant_get_ptr_internal_getter()
-        let unwrap = get(4) as ffi.CFunc[(USize) -> USize]
+        if !directVariantProbed { VerifyDirectVariant() }
+        let string = if (directVariantMask & 16) != 0 {
+            (&valueStack[i].b) as USize
+        } else {
+            let unwrap = CachedInternalGetter(4) as ffi.CFunc[(USize) -> USize]
+            unwrap(value)
+        }
         let write = F_string_to_utf8_chars()
-        let string = unwrap(value)
+        if n > 0 && n <= 64 {
+            var tmp: Array[U8,64] = Array.Zero()
+            let required = write(string,tmp.AsPtr(),n as I64)
+            if required > 0 && required <= n as I64 {
+                let dest = data as *U8
+                var j: I64 = 0
+                for j < required { dest[j] = tmp[j]; j += 1 }
+            }
+            return required as I32
+        }
+        if n > 64 && n <= 256 {
+            var tmp: Array[U8,256] = Array.Zero()
+            let required = write(string,tmp.AsPtr(),n as I64)
+            if required > 0 && required <= n as I64 {
+                let dest = data as *U8
+                var j: I64 = 0
+                for j < required { dest[j] = tmp[j]; j += 1 }
+            }
+            return required as I32
+        }
         let required = write(string,data as *U8,0)
         if required > 0 && required <= n as I64 { _ = write(string,data as *U8,required) }
         return required as I32
@@ -147,27 +551,580 @@ fun StackGet(i: I32, kind: I32, data: USize, n: I32) -> I32 {
         *p = get(value)
         return 8
     }
-    let getter = F_get_variant_to_type_constructor()
-    let unpack = getter(kind) as ffi.CFunc[(USize,USize) -> Unit]
+    let unpack = CachedToCtor(kind) as ffi.CFunc[(USize,USize) -> Unit]
     unpack(data,value)
     n
+}
+
+// Fast Object.get(key) without allocating a temporary String/StringName Variant slot.
+fun StackGetProp(i: I32, data: *U8, n: I32) -> I32 {
+    if i <= 0 || i > valueTop || valueTop >= 8192 || n <= 0 || n > 16777216 { return 0 }
+    if StackType(i) == 24 {
+        let mb = ObjMethodGet()
+        let obj = ResolveObjectSlot(i)
+        if mb != 0 && obj != 0 {
+            let cs = CachedNameSlot(data,n as I64)
+            if cs >= 0 {
+                var arg0 = (&snCacheHandle[cs]) as USize
+                valueTop += 1
+                let next = valueTop
+                valueStack[next] = RawVariant{}
+                valueKinds[next] = -1
+                Invoke(mb,obj,(&arg0) as USize,DataAt(next))
+                return next
+            }
+            var tmp = TextArg{}
+            if InitText(&tmp,data,n as I64,21) {
+                var arg0 = (&tmp.raw) as USize
+                valueTop += 1
+                let next = valueTop
+                valueStack[next] = RawVariant{}
+                valueKinds[next] = -1
+                Invoke(mb,obj,(&arg0) as USize,DataAt(next))
+                CachedDestroy(21,&tmp.raw)
+                return next
+            }
+        }
+    }
+    let arg = V{ slot: StackPut(4,data as USize,n) }
+    if arg.slot == 0 { return 0 }
+    var args: Array[V,1] = [arg]
+    let name = "get"
+    fixed (name) { return StackCall(i,name.AsPtr(),3,args.AsSlice(),1) }
+}
+
+// Fast Object.set(key, value) without allocating a temporary String/StringName Variant slot.
+fun StackSetProp(i: I32, data: *U8, n: I32, valSlot: I32) -> Bool {
+    if i <= 0 || i > valueTop || valSlot <= 0 || valSlot > valueTop || n <= 0 || n > 16777216 { return false }
+    if StackType(i) == 24 {
+        let mb = ObjMethodSet()
+        let obj = ResolveObjectSlot(i)
+        if mb != 0 && obj != 0 {
+            let cs = CachedNameSlot(data,n as I64)
+            if cs >= 0 {
+                var pArgs: Array[USize,2] = [(&snCacheHandle[cs]) as USize, DataAt(valSlot)]
+                Invoke(mb,obj,pArgs.AsPtr() as USize,0)
+                return true
+            }
+            var tmp = TextArg{}
+            if InitText(&tmp,data,n as I64,21) {
+                var pArgs: Array[USize,2] = [(&tmp.raw) as USize, DataAt(valSlot)]
+                Invoke(mb,obj,pArgs.AsPtr() as USize,0)
+                CachedDestroy(21,&tmp.raw)
+                return true
+            }
+        }
+    }
+    let mark = valueTop
+    let arg = V{ slot: StackPut(4,data as USize,n) }
+    if arg.slot == 0 { return false }
+    var args: Array[V,2] = [arg, V{ slot: valSlot }]
+    let name = "set"
+    var ok = false
+    fixed (name) { ok = StackCall(i,name.AsPtr(),3,args.AsSlice(),2) != 0 }
+    StackPop(mark)
+    ok
+}
+
+// Fast Object.has_signal(name) without allocating a temporary StringName Variant slot.
+fun StackHasSignal(i: I32, data: *U8, n: I32) -> Bool {
+    if i <= 0 || i > valueTop || n <= 0 || n > 16777216 { return false }
+    if StackType(i) == 24 {
+        let mb = ObjMethodHasSignal()
+        let obj = ResolveObjectSlot(i)
+        if mb != 0 && obj != 0 {
+            let cs = CachedNameSlot(data,n as I64)
+            if cs >= 0 {
+                var arg0 = (&snCacheHandle[cs]) as USize
+                var res: U8 = 0
+                Invoke(mb,obj,(&arg0) as USize,(&res) as USize)
+                return res != 0
+            }
+            var tmp = TextArg{}
+            if InitText(&tmp,data,n as I64,21) {
+                var arg0 = (&tmp.raw) as USize
+                var res: U8 = 0
+                Invoke(mb,obj,(&arg0) as USize,(&res) as USize)
+                CachedDestroy(21,&tmp.raw)
+                return res != 0
+            }
+        }
+    }
+    let mark = valueTop
+    let arg = V{ slot: StackPut(21,data as USize,n) }
+    if arg.slot == 0 { return false }
+    var args: Array[V,1] = [arg]
+    let name = "has_signal"
+    var res = false
+    fixed (name) {
+        let r = StackCall(i,name.AsPtr(),10,args.AsSlice(),1)
+        if r != 0 { res = V{ slot: r }.Boolean() }
+    }
+    StackPop(mark)
+    res
+}
+
+fun StackSetDeferred(i: I32, data: *U8, n: I32, valSlot: I32) -> Bool {
+    if i <= 0 || i > valueTop || valSlot <= 0 || valSlot > valueTop || n <= 0 || n > 16777216 { return false }
+    if StackType(i) == 24 {
+        let mb = ObjMethodSetDeferred()
+        let obj = ResolveObjectSlot(i)
+        if mb != 0 && obj != 0 {
+            let cs = CachedNameSlot(data,n as I64)
+            if cs >= 0 {
+                var pArgs: Array[USize,2] = [(&snCacheHandle[cs]) as USize, DataAt(valSlot)]
+                Invoke(mb,obj,pArgs.AsPtr() as USize,0)
+                return true
+            }
+            var tmp = TextArg{}
+            if InitText(&tmp,data,n as I64,21) {
+                var pArgs: Array[USize,2] = [(&tmp.raw) as USize, DataAt(valSlot)]
+                Invoke(mb,obj,pArgs.AsPtr() as USize,0)
+                CachedDestroy(21,&tmp.raw)
+                return true
+            }
+        }
+    }
+    let mark = valueTop
+    let arg = V{ slot: StackPut(21,data as USize,n) }
+    if arg.slot == 0 { return false }
+    var args: Array[V,2] = [arg, V{ slot: valSlot }]
+    let name = "set_deferred"
+    var ok = false
+    fixed (name) { ok = StackCall(i,name.AsPtr(),12,args.AsSlice(),2) != 0 }
+    StackPop(mark)
+    ok
+}
+
+// Direct prebuilt StringName key helpers (zero string comparison, zero variadic overhead).
+fun StackGetKey(i: I32, keySlot: I32) -> I32 {
+    if i <= 0 || i > valueTop || keySlot <= 0 || keySlot > valueTop || valueTop >= 8192 { return 0 }
+    if StackType(i) == 24 {
+        let sn = ArgToStringName(keySlot)
+        let mb = ObjMethodGet()
+        let obj = ResolveObjectSlot(i)
+        if sn != 0 && mb != 0 && obj != 0 {
+            var arg0 = sn
+            valueTop += 1
+            let next = valueTop
+            valueStack[next] = RawVariant{}
+            valueKinds[next] = -1
+            Invoke(mb,obj,(&arg0) as USize,DataAt(next))
+            return next
+        }
+    }
+    var args: Array[V,1] = [V{ slot: keySlot }]
+    let name = "get"
+    fixed (name) { return StackCall(i,name.AsPtr(),3,args.AsSlice(),1) }
+}
+
+fun StackSetKey(i: I32, keySlot: I32, valSlot: I32) -> Bool {
+    if i <= 0 || i > valueTop || keySlot <= 0 || keySlot > valueTop || valSlot <= 0 || valSlot > valueTop { return false }
+    if StackType(i) == 24 {
+        let sn = ArgToStringName(keySlot)
+        let mb = ObjMethodSet()
+        let obj = ResolveObjectSlot(i)
+        if sn != 0 && mb != 0 && obj != 0 {
+            var pArgs: Array[USize,2] = [sn, DataAt(valSlot)]
+            Invoke(mb,obj,pArgs.AsPtr() as USize,0)
+            return true
+        }
+    }
+    let mark = valueTop
+    var args: Array[V,2] = [V{ slot: keySlot }, V{ slot: valSlot }]
+    let name = "set"
+    var ok = false
+    fixed (name) { ok = StackCall(i,name.AsPtr(),3,args.AsSlice(),2) != 0 }
+    StackPop(mark)
+    ok
+}
+
+fun StackHasSignalKey(i: I32, keySlot: I32) -> Bool {
+    if i <= 0 || i > valueTop || keySlot <= 0 || keySlot > valueTop { return false }
+    if StackType(i) == 24 {
+        let sn = ArgToStringName(keySlot)
+        let mb = ObjMethodHasSignal()
+        let obj = ResolveObjectSlot(i)
+        if sn != 0 && mb != 0 && obj != 0 {
+            var arg0 = sn
+            var res: U8 = 0
+            Invoke(mb,obj,(&arg0) as USize,(&res) as USize)
+            return res != 0
+        }
+    }
+    let mark = valueTop
+    var args: Array[V,1] = [V{ slot: keySlot }]
+    let name = "has_signal"
+    var res = false
+    fixed (name) {
+        let r = StackCall(i,name.AsPtr(),10,args.AsSlice(),1)
+        if r != 0 { res = V{ slot: r }.Boolean() }
+    }
+    StackPop(mark)
+    res
+}
+
+fun StackCallDeferred(i: I32, data: *U8, n: I32, args: Slice[V], argc: I32) -> Bool {
+    if i <= 0 || i > valueTop || n <= 0 || n > 16777216 || argc < 0 || argc > 15 || argc as I64 > args.Len() { return false }
+    let cs = CachedNameSlot(data,n as I64)
+    if cs >= 0 {
+        let call = F_variant_call()
+        let methodName = "call_deferred"
+        var mcs: I64 = -1
+        fixed (methodName) { mcs = CachedNameSlot(methodName.AsPtr(),13) }
+        if mcs >= 0 {
+            var error = CallError{}
+            var ret = RawVariant{}
+            if argc == 0 {
+                var ptr0 = (&snCacheVar[cs]) as USize
+                call(DataAt(i),&snCacheHandle[mcs],(&ptr0) as USize,1,(&ret) as USize,&error)
+            } else {
+                var ptrs: Array[USize,16] = Array.Zero()
+                ptrs[0] = (&snCacheVar[cs]) as USize
+                for j in 0..(argc as I64) {
+                    let slot = args[j].slot
+                    if slot <= 0 || slot > valueTop { return false }
+                    ptrs[j + 1] = DataAt(slot)
+                }
+                call(DataAt(i),&snCacheHandle[mcs],ptrs.AsPtr() as USize,(argc + 1) as I64,(&ret) as USize,&error)
+            }
+            if (ret.a & 4294967295) != 0 {
+                let drop = F_variant_destroy()
+                drop((&ret) as USize)
+            }
+            return error.error == 0
+        }
+    }
+    let mark = valueTop
+    let arg0 = V{ slot: StackPut(21,data as USize,n) }
+    if arg0.slot == 0 { return false }
+    var all: Array[V,16] = Array.Zero()
+    all[0] = arg0
+    for j in 0..(argc as I64) { all[j + 1] = args[j] }
+    let name = "call_deferred"
+    var ok = false
+    fixed (name) { ok = StackCall(i,name.AsPtr(),13,all.AsSlice(),argc + 1) != 0 }
+    StackPop(mark)
+    ok
+}
+
+fun StackEmitSignal(i: I32, data: *U8, n: I32, args: Slice[V], argc: I32) -> I64 {
+    if i <= 0 || i > valueTop || n <= 0 || n > 16777216 || argc < 0 || argc > 15 || argc as I64 > args.Len() { return -1 }
+    let cs = CachedNameSlot(data,n as I64)
+    if cs >= 0 {
+        let call = F_variant_call()
+        let methodName = "emit_signal"
+        var mcs: I64 = -1
+        fixed (methodName) { mcs = CachedNameSlot(methodName.AsPtr(),11) }
+        if mcs >= 0 {
+            var error = CallError{}
+            var ret = RawVariant{}
+            if argc == 0 {
+                var ptr0 = (&snCacheVar[cs]) as USize
+                call(DataAt(i),&snCacheHandle[mcs],(&ptr0) as USize,1,(&ret) as USize,&error)
+            } else if argc == 1 {
+                let s0 = args[0].slot
+                if s0 <= 0 || s0 > valueTop { return -1 }
+                var ptrs: Array[USize,2] = [(&snCacheVar[cs]) as USize, DataAt(s0)]
+                call(DataAt(i),&snCacheHandle[mcs],ptrs.AsPtr() as USize,2,(&ret) as USize,&error)
+            } else {
+                var ptrs: Array[USize,16] = Array.Zero()
+                ptrs[0] = (&snCacheVar[cs]) as USize
+                for j in 0..(argc as I64) {
+                    let slot = args[j].slot
+                    if slot <= 0 || slot > valueTop { return -1 }
+                    ptrs[j + 1] = DataAt(slot)
+                }
+                call(DataAt(i),&snCacheHandle[mcs],ptrs.AsPtr() as USize,(argc + 1) as I64,(&ret) as USize,&error)
+            }
+            if error.error != 0 {
+                if (ret.a & 4294967295) != 0 {
+                    let drop = F_variant_destroy()
+                    drop((&ret) as USize)
+                }
+                return -1
+            }
+            if !directVariantProbed { VerifyDirectVariant() }
+            if (directVariantMask & 4) != 0 && (ret.a & 4294967295) == 2 {
+                return ret.b as I64
+            }
+            var out: I64 = 0
+            if Kind((&ret) as USize) == 2 {
+                let unpack = CachedToCtor(2) as ffi.CFunc[(USize,USize) -> Unit]
+                unpack((&out) as USize,(&ret) as USize)
+            }
+            let drop = F_variant_destroy()
+            drop((&ret) as USize)
+            return out
+        }
+    }
+    let mark = valueTop
+    let arg0 = V{ slot: StackPut(21,data as USize,n) }
+    if arg0.slot == 0 { return -1 }
+    var all: Array[V,16] = Array.Zero()
+    all[0] = arg0
+    for j in 0..(argc as I64) { all[j + 1] = args[j] }
+    let name = "emit_signal"
+    var res: I64 = -1
+    fixed (name) {
+        let r = StackCall(i,name.AsPtr(),11,all.AsSlice(),argc + 1)
+        if r != 0 { res = V{ slot: r }.Integer() }
+    }
+    StackPop(mark)
+    res
+}
+
+fun StackEmitSignalKey(i: I32, keySlot: I32, args: Slice[V], argc: I32) -> I64 {
+    if i <= 0 || i > valueTop || keySlot <= 0 || keySlot > valueTop || argc < 0 || argc > 15 || argc as I64 > args.Len() { return -1 }
+    let call = F_variant_call()
+    let methodName = "emit_signal"
+    var mcs: I64 = -1
+    fixed (methodName) { mcs = CachedNameSlot(methodName.AsPtr(),11) }
+    if mcs >= 0 {
+        var error = CallError{}
+        var ret = RawVariant{}
+        if argc == 0 {
+            var ptr0 = DataAt(keySlot)
+            call(DataAt(i),&snCacheHandle[mcs],(&ptr0) as USize,1,(&ret) as USize,&error)
+        } else if argc == 1 {
+            let s0 = args[0].slot
+            if s0 <= 0 || s0 > valueTop { return -1 }
+            var ptrs: Array[USize,2] = [DataAt(keySlot), DataAt(s0)]
+            call(DataAt(i),&snCacheHandle[mcs],ptrs.AsPtr() as USize,2,(&ret) as USize,&error)
+        } else {
+            var ptrs: Array[USize,16] = Array.Zero()
+            ptrs[0] = DataAt(keySlot)
+            for j in 0..(argc as I64) {
+                let slot = args[j].slot
+                if slot <= 0 || slot > valueTop { return -1 }
+                ptrs[j + 1] = DataAt(slot)
+            }
+            call(DataAt(i),&snCacheHandle[mcs],ptrs.AsPtr() as USize,(argc + 1) as I64,(&ret) as USize,&error)
+        }
+        if error.error != 0 {
+            if (ret.a & 4294967295) != 0 {
+                let drop = F_variant_destroy()
+                drop((&ret) as USize)
+            }
+            return -1
+        }
+        if !directVariantProbed { VerifyDirectVariant() }
+        if (directVariantMask & 4) != 0 && (ret.a & 4294967295) == 2 {
+            return ret.b as I64
+        }
+        var out: I64 = 0
+        if Kind((&ret) as USize) == 2 {
+            let unpack = CachedToCtor(2) as ffi.CFunc[(USize,USize) -> Unit]
+            unpack((&out) as USize,(&ret) as USize)
+        }
+        let drop = F_variant_destroy()
+        drop((&ret) as USize)
+        return out
+    }
+    -1
+}
+
+fun StackCallKey(i: I32, keySlot: I32, args: Slice[V], argc: I32) -> I32 {
+    if i <= 0 || i > valueTop || keySlot <= 0 || keySlot > valueTop || valueTop >= 8192 || argc < 0 || argc > 16 || argc as I64 > args.Len() { return 0 }
+    let sn = ArgToStringName(keySlot)
+    if sn != 0 {
+        let call = F_variant_call()
+        var error = CallError{}
+        if argc == 0 {
+            valueTop += 1
+            let next = valueTop
+            valueStack[next] = RawVariant{}
+            valueKinds[next] = -1
+            call(DataAt(i),sn as *USize,0,0,DataAt(next),&error)
+            if error.error != 0 { StackPop(next - 1); return 0 }
+            return next
+        }
+        if argc == 1 {
+            let s0 = args[0].slot
+            if s0 <= 0 || s0 > valueTop { return 0 }
+            var ptr0 = DataAt(s0)
+            valueTop += 1
+            let next = valueTop
+            valueStack[next] = RawVariant{}
+            valueKinds[next] = -1
+            call(DataAt(i),sn as *USize,(&ptr0) as USize,1,DataAt(next),&error)
+            if error.error != 0 { StackPop(next - 1); return 0 }
+            return next
+        }
+        var ptrs: Array[USize,16] = Array.Zero()
+        for j in 0..(argc as I64) {
+            let slot = args[j].slot
+            if slot <= 0 || slot > valueTop { return 0 }
+            ptrs[j] = DataAt(slot)
+        }
+        valueTop += 1
+        let next = valueTop
+        valueStack[next] = RawVariant{}
+        valueKinds[next] = -1
+        call(DataAt(i),sn as *USize,ptrs.AsPtr() as USize,argc as I64,DataAt(next),&error)
+        if error.error != 0 { StackPop(next - 1); return 0 }
+        return next
+    }
+    0
 }
 
 // Translate borrowed Lin slots to Godot pointers in a single pass.
 fun StackCall(i: I32, data: *U8, n: I32, args: Slice[V], argc: I32) -> I32 {
     if i <= 0 || i > valueTop || valueTop >= 8192 || argc < 0 || argc > 16 || argc as I64 > args.Len() { return 0 }
+    let n64 = n as I64
+
+    // Direct Object fast paths when the property/signal/method name is already a StringName (kind 21).
+    if StackType(i) == 24 && argc >= 1 {
+        let a0 = args[0].slot
+        if a0 <= 0 || a0 > valueTop { return 0 }
+        let sn = ArgToStringName(a0)
+        if sn != 0 {
+            if argc == 1 && n64 == 3 && BytesEqLit(data,3,"get") {
+                let mb = ObjMethodGet()
+                let obj = ResolveObjectSlot(i)
+                if mb != 0 && obj != 0 {
+                    var arg0 = sn
+                    valueTop += 1
+                    let next = valueTop
+                    valueStack[next] = RawVariant{}
+                    valueKinds[next] = -1
+                    Invoke(mb,obj,(&arg0) as USize,DataAt(next))
+                    return next
+                }
+            } else if argc == 2 && n64 == 3 && BytesEqLit(data,3,"set") {
+                let a1 = args[1].slot
+                if a1 <= 0 || a1 > valueTop { return 0 }
+                let mb = ObjMethodSet()
+                let obj = ResolveObjectSlot(i)
+                if mb != 0 && obj != 0 {
+                    var pArgs: Array[USize,2] = [sn, DataAt(a1)]
+                    valueTop += 1
+                    let next = valueTop
+                    valueStack[next] = RawVariant{}
+                    valueKinds[next] = 0
+                    Invoke(mb,obj,pArgs.AsPtr() as USize,0)
+                    return next
+                }
+            } else if argc == 1 && n64 == 10 && BytesEqLit(data,10,"has_signal") {
+                let mb = ObjMethodHasSignal()
+                let obj = ResolveObjectSlot(i)
+                if mb != 0 && obj != 0 {
+                    var arg0 = sn
+                    var res: U8 = 0
+                    valueTop += 1
+                    let next = valueTop
+                    Invoke(mb,obj,(&arg0) as USize,(&res) as USize)
+                    PackValue(DataAt(next),1,(&res) as USize)
+                    valueKinds[next] = 1
+                    return next
+                }
+            } else if argc == 2 && n64 == 12 && BytesEqLit(data,12,"set_deferred") {
+                let a1 = args[1].slot
+                if a1 <= 0 || a1 > valueTop { return 0 }
+                let mb = ObjMethodSetDeferred()
+                let obj = ResolveObjectSlot(i)
+                if mb != 0 && obj != 0 {
+                    var pArgs: Array[USize,2] = [sn, DataAt(a1)]
+                    valueTop += 1
+                    let next = valueTop
+                    valueStack[next] = RawVariant{}
+                    valueKinds[next] = 0
+                    Invoke(mb,obj,pArgs.AsPtr() as USize,0)
+                    return next
+                }
+            } else if n64 == 4 && BytesEqLit(data,4,"call") {
+                var ptrs: Array[USize,16] = Array.Zero()
+                var j: I64 = 1
+                for j < argc as I64 {
+                    let slot = args[j].slot
+                    if slot <= 0 || slot > valueTop { return 0 }
+                    ptrs[j - 1] = DataAt(slot)
+                    j += 1
+                }
+                let call = F_variant_call()
+                var error = CallError{}
+                valueTop += 1
+                let next = valueTop
+                valueStack[next] = RawVariant{}
+                valueKinds[next] = -1
+                call(DataAt(i),sn as *USize,ptrs.AsPtr() as USize,(argc - 1) as I64,DataAt(next),&error)
+                if error.error != 0 {
+                    StackPop(next - 1)
+                    return 0
+                }
+                return next
+            }
+        }
+    }
+
+    if argc == 0 {
+        let cs0 = CachedNameSlot(data,n64)
+        if cs0 >= 0 {
+            let call = F_variant_call()
+            var error = CallError{}
+            valueTop += 1
+            let next = valueTop
+            valueStack[next] = RawVariant{}
+            valueKinds[next] = -1
+            call(DataAt(i),&snCacheHandle[cs0],0,0,DataAt(next),&error)
+            if error.error != 0 {
+                StackPop(next-1)
+                return 0
+            }
+            return next
+        }
+    }
+
+    if argc == 1 {
+        let s0 = args[0].slot
+        if s0 <= 0 || s0 > valueTop { return 0 }
+        let cs1 = CachedNameSlot(data,n64)
+        if cs1 >= 0 {
+            var ptr0 = DataAt(s0)
+            let call = F_variant_call()
+            var error = CallError{}
+            valueTop += 1
+            let next = valueTop
+            valueStack[next] = RawVariant{}
+            valueKinds[next] = -1
+            call(DataAt(i),&snCacheHandle[cs1],(&ptr0) as USize,1,DataAt(next),&error)
+            if error.error != 0 {
+                StackPop(next-1)
+                return 0
+            }
+            return next
+        }
+    }
+
     var ptrs: Array[USize,16] = Array.Zero()
     for j in 0..(argc as I64) {
         let slot = args[j].slot
         if slot <= 0 || slot > valueTop { return 0 }
         ptrs[j] = DataAt(slot)
     }
+    let cs = CachedNameSlot(data,n64)
+    if cs >= 0 {
+        let call = F_variant_call()
+        var error = CallError{}
+        valueTop += 1
+        let next = valueTop
+        valueStack[next] = RawVariant{}
+        valueKinds[next] = -1
+        call(DataAt(i),&snCacheHandle[cs],ptrs.AsPtr() as USize,argc as I64,DataAt(next),&error)
+        if error.error != 0 {
+            StackPop(next-1)
+            return 0
+        }
+        return next
+    }
     var temp = TextArg{}
-    if !InitText(&temp,data,n as I64,21) { return 0 }
+    if !InitText(&temp,data,n64,21) { return 0 }
     let call = F_variant_call()
     var error = CallError{}
     valueTop += 1
     let next = valueTop
+    valueStack[next] = RawVariant{}
+    valueKinds[next] = -1
     call(DataAt(i),&temp.raw,ptrs.AsPtr() as USize,argc as I64,DataAt(next),&error)
     // Godot borrows the name synchronously, including during reentrant callbacks.
     DropText(&temp,21)
@@ -211,4 +1168,27 @@ fun DropSlot(ticket: I32) -> I32 {
 fun DropSlots() {
     StackPop(0)
     for i in 0..kept.Len() { _ = DropSlot(keptKeys[i]) }
+    let drop = F_variant_destroy()
+    for i in 0..SN_CACHE_CAP {
+        if snCacheHash[i] != 0 {
+            drop((&snCacheVar[i]) as USize)
+            snCacheVar[i] = RawVariant{}
+            CachedDestroy(21,&snCacheHandle[i])
+            snCacheHandle[i] = 0
+            snCacheLen[i] = 0
+            snCacheHash[i] = 0
+        }
+    }
+    for i in 0..40 {
+        varFromCtor[i] = 0
+        varToCtor[i] = 0
+        varIntGet[i] = 0
+        varPtrDtor[i] = 0
+    }
+    mbObjGet = 0
+    mbObjSet = 0
+    mbObjHasSignal = 0
+    mbObjSetDeferred = 0
+    directVariantProbed = false
+    directVariantMask = 0
 }

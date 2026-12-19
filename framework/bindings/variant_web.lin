@@ -134,6 +134,140 @@ fun ReadText(id: I64, op: I32, data: *U8, size: I64) -> I64 {
     response[2] as I64
 }
 
+fun StackGetProp(i: I32, data: *U8, n: I32) -> I32 {
+    let arg = V{ slot: StackPut(4,data as USize,n) }
+    if arg.slot == 0 { return 0 }
+    var args: Array[V,1] = [arg]
+    let name = "get"
+    fixed (name) { return StackCall(i,name.AsPtr(),3,args.AsSlice(),1) }
+}
+
+fun StackSetProp(i: I32, data: *U8, n: I32, valSlot: I32) -> Bool {
+    let mark = Mark()
+    let arg = V{ slot: StackPut(4,data as USize,n) }
+    if arg.slot == 0 { return false }
+    var args: Array[V,2] = [arg, V{ slot: valSlot }]
+    let name = "set"
+    var ok = false
+    fixed (name) { ok = StackCall(i,name.AsPtr(),3,args.AsSlice(),2) != 0 }
+    ReleaseTo(mark)
+    ok
+}
+
+fun StackHasSignal(i: I32, data: *U8, n: I32) -> Bool {
+    let mark = Mark()
+    let arg = V{ slot: StackPut(21,data as USize,n) }
+    if arg.slot == 0 { return false }
+    var args: Array[V,1] = [arg]
+    let name = "has_signal"
+    var res = false
+    fixed (name) {
+        let r = StackCall(i,name.AsPtr(),10,args.AsSlice(),1)
+        if r != 0 { res = V{ slot: r }.Boolean() }
+    }
+    ReleaseTo(mark)
+    res
+}
+
+fun StackSetDeferred(i: I32, data: *U8, n: I32, valSlot: I32) -> Bool {
+    let mark = Mark()
+    let arg = V{ slot: StackPut(21,data as USize,n) }
+    if arg.slot == 0 { return false }
+    var args: Array[V,2] = [arg, V{ slot: valSlot }]
+    let name = "set_deferred"
+    var ok = false
+    fixed (name) { ok = StackCall(i,name.AsPtr(),12,args.AsSlice(),2) != 0 }
+    ReleaseTo(mark)
+    ok
+}
+
+fun StackCallDeferred(i: I32, data: *U8, n: I32, args: Slice[V], argc: I32) -> Bool {
+    if argc < 0 || argc > 15 || argc as I64 > args.Len() { return false }
+    let mark = Mark()
+    let arg0 = V{ slot: StackPut(21,data as USize,n) }
+    if arg0.slot == 0 { return false }
+    var all: Array[V,16] = Array.Zero()
+    all[0] = arg0
+    for j in 0..(argc as I64) { all[j + 1] = args[j] }
+    let name = "call_deferred"
+    var ok = false
+    fixed (name) { ok = StackCall(i,name.AsPtr(),13,all.AsSlice(),argc + 1) != 0 }
+    ReleaseTo(mark)
+    ok
+}
+
+fun StackEmitSignal(i: I32, data: *U8, n: I32, args: Slice[V], argc: I32) -> I64 {
+    if argc < 0 || argc > 15 || argc as I64 > args.Len() { return -1 }
+    let mark = Mark()
+    let arg0 = V{ slot: StackPut(21,data as USize,n) }
+    if arg0.slot == 0 { return -1 }
+    var all: Array[V,16] = Array.Zero()
+    all[0] = arg0
+    for j in 0..(argc as I64) { all[j + 1] = args[j] }
+    let name = "emit_signal"
+    var res: I64 = -1
+    fixed (name) {
+        let r = StackCall(i,name.AsPtr(),11,all.AsSlice(),argc + 1)
+        if r != 0 { res = V{ slot: r }.Integer() }
+    }
+    ReleaseTo(mark)
+    res
+}
+
+fun StackEmitSignalKey(i: I32, keySlot: I32, args: Slice[V], argc: I32) -> I64 {
+    if argc < 0 || argc > 15 || argc as I64 > args.Len() { return -1 }
+    let mark = Mark()
+    var all: Array[V,16] = Array.Zero()
+    all[0] = V{ slot: keySlot }
+    for j in 0..(argc as I64) { all[j + 1] = args[j] }
+    let name = "emit_signal"
+    var res: I64 = -1
+    fixed (name) {
+        let r = StackCall(i,name.AsPtr(),11,all.AsSlice(),argc + 1)
+        if r != 0 { res = V{ slot: r }.Integer() }
+    }
+    ReleaseTo(mark)
+    res
+}
+
+fun StackGetKey(i: I32, keySlot: I32) -> I32 {
+    var args: Array[V,1] = [V{ slot: keySlot }]
+    let name = "get"
+    fixed (name) { return StackCall(i,name.AsPtr(),3,args.AsSlice(),1) }
+}
+
+fun StackSetKey(i: I32, keySlot: I32, valSlot: I32) -> Bool {
+    let mark = Mark()
+    var args: Array[V,2] = [V{ slot: keySlot }, V{ slot: valSlot }]
+    let name = "set"
+    var ok = false
+    fixed (name) { ok = StackCall(i,name.AsPtr(),3,args.AsSlice(),2) != 0 }
+    ReleaseTo(mark)
+    ok
+}
+
+fun StackHasSignalKey(i: I32, keySlot: I32) -> Bool {
+    let mark = Mark()
+    var args: Array[V,1] = [V{ slot: keySlot }]
+    let name = "has_signal"
+    var res = false
+    fixed (name) {
+        let r = StackCall(i,name.AsPtr(),10,args.AsSlice(),1)
+        if r != 0 { res = V{ slot: r }.Boolean() }
+    }
+    ReleaseTo(mark)
+    res
+}
+
+fun StackCallKey(i: I32, keySlot: I32, args: Slice[V], argc: I32) -> I32 {
+    if argc < 0 || argc > 15 || argc as I64 > args.Len() { return 0 }
+    var all: Array[V,16] = Array.Zero()
+    all[0] = V{ slot: keySlot }
+    for j in 0..(argc as I64) { all[j + 1] = args[j] }
+    let name = "call"
+    fixed (name) { return StackCall(i,name.AsPtr(),4,all.AsSlice(),argc + 1) }
+}
+
 fun NodeResult(slot: USize) -> I64 { slot as I64 }
 
 fun ValidNode(id: I64, kind: I32) -> Bool {

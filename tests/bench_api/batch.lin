@@ -124,27 +124,21 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         return score
     }
     if op == 7 {
-        let mark = Mark()
         for _ in 0..n {
-            let result = obj.Call("has_signal",Key("bench_missing"))
-            if result.Type() != 1 { return -1 }
-            if !result.Boolean() { score += 1 }
-            ReleaseTo(mark)
+            if !obj.HasSignal("bench_missing") { score += 1 }
         }
         return score
     }
     if op == 8 {
-        let mark = Mark()
         for _ in 0..n {
-            if obj.Call("has_signal",Key("visibility_changed")).Boolean() { score += 1 }
-            ReleaseTo(mark)
+            if obj.HasSignal("visibility_changed") { score += 1 }
         }
         return score
     }
     if op == 9 {
         let mark = Mark()
         for i in 0..n {
-            if obj.Call("set",Str("rotation"),BoxVector3(if i % 2 == 0 { left } else { right })).slot == 0 { return -1 }
+            if !obj.Set("rotation",BoxVector3(if i % 2 == 0 { left } else { right })) { return -1 }
             ReleaseTo(mark)
         }
         return score
@@ -152,7 +146,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
     if op == 10 {
         let mark = Mark()
         for i in 0..n {
-            if obj.Call("set",Str("visible"),Flag(i % 2 == 0)).slot == 0 { return -1 }
+            if !obj.Set("visible",Flag(i % 2 == 0)) { return -1 }
             ReleaseTo(mark)
         }
         return score
@@ -160,7 +154,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
     if op == 11 {
         let mark = Mark()
         for i in 0..n {
-            if obj.Call("set",Str("process_priority"),Int(8+i%2)).slot == 0 { return -1 }
+            if !obj.Set("process_priority",Int(8+i%2)) { return -1 }
             ReleaseTo(mark)
         }
         return score
@@ -169,31 +163,27 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let mark = Mark()
         for i in 0..n {
             let text = if i % 2 == 0 { "res://a.tscn" } else { "res://bb.tscn" }
-            if obj.Call("set",Str("scene_file_path"),Str(text)).slot == 0 { return -1 }
+            if !obj.Set("scene_file_path",Str(text)) { return -1 }
             ReleaseTo(mark)
         }
         return score
     }
     if op == 13 {
-        let mark = Mark()
         for _ in 0..n {
-            if obj.Call("call_deferred",Key("record_call")).slot == 0 { return -1 }
-            ReleaseTo(mark)
+            if !obj.CallDeferred("record_call") { return -1 }
         }
         return score
     }
     if op == 14 {
-        let mark = Mark()
         for _ in 0..n {
-            if obj.Call("emit_signal",Key("bench_zero")).Integer() != 0 { return -1 }
-            ReleaseTo(mark)
+            if obj.EmitSignal("bench_zero") != 0 { return -1 }
         }
         return score
     }
     if op == 15 {
         let mark = Mark()
         for i in 0..n {
-            if obj.Call("emit_signal",Key("bench_one"),Int(i+1)).Integer() != 0 { return -1 }
+            if obj.EmitSignal("bench_one",Int(i+1)) != 0 { return -1 }
             ReleaseTo(mark)
         }
         return score
@@ -201,7 +191,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
     if op == 16 {
         let mark = Mark()
         for i in 0..n {
-            if obj.Call("set_deferred",Key("pending"),Int(i+1)).slot == 0 { return -1 }
+            if !obj.SetDeferred("pending",Int(i+1)) { return -1 }
             ReleaseTo(mark)
         }
         return score
@@ -266,7 +256,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let key = Key("get_class")
         let mark = Mark()
         for _ in 0..n {
-            score += BenchText(obj.Call("call",key))
+            score += BenchText(obj.CallKey(key))
             ReleaseTo(mark)
         }
         return score
@@ -275,7 +265,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let key = Key("get_child_count")
         let mark = Mark()
         for _ in 0..n {
-            score += obj.Call("call",key).Integer()
+            score += obj.CallKey(key).Integer()
             ReleaseTo(mark)
         }
         return score
@@ -284,17 +274,15 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let key = Key("translate")
         let mark = Mark()
         for _ in 0..n {
-            if obj.Call("call",key,BoxVector3(left)).slot == 0 { return -1 }
+            if obj.CallKey(key,BoxVector3(left)).slot == 0 { return -1 }
             ReleaseTo(mark)
         }
         return score
     }
     if op == 29 {
         let key = Key("bench_zero")
-        let mark = Mark()
         for _ in 0..n {
-            if obj.Call("emit_signal",key).Integer() != 0 { return -1 }
-            ReleaseTo(mark)
+            if obj.EmitSignalKey(key) != 0 { return -1 }
         }
         return score
     }
@@ -302,7 +290,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let key = Key("bench_one")
         let mark = Mark()
         for i in 0..n {
-            if obj.Call("emit_signal",key,Int(i+1)).Integer() != 0 { return -1 }
+            if obj.EmitSignalKey(key,Int(i+1)) != 0 { return -1 }
             ReleaseTo(mark)
         }
         return score
@@ -311,7 +299,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let key = Key("rotation")
         let mark = Mark()
         for _ in 0..n {
-            score += (obj.Call("get",key).AsVector3() ?? Vector3{}).x as I64
+            score += (obj.GetKey(key).AsVector3() ?? Vector3{}).x as I64
             ReleaseTo(mark)
         }
         return score
@@ -320,7 +308,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let key = Key("visible")
         let mark = Mark()
         for _ in 0..n {
-            if obj.Call("get",key).Boolean() { score += 1 }
+            if obj.GetKey(key).Boolean() { score += 1 }
             ReleaseTo(mark)
         }
         return score
@@ -329,7 +317,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let key = Key("process_priority")
         let mark = Mark()
         for _ in 0..n {
-            score += obj.Call("get",key).Integer()
+            score += obj.GetKey(key).Integer()
             ReleaseTo(mark)
         }
         return score
@@ -338,17 +326,15 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let key = Key("scene_file_path")
         let mark = Mark()
         for _ in 0..n {
-            score += BenchText(obj.Call("get",key))
+            score += BenchText(obj.GetKey(key))
             ReleaseTo(mark)
         }
         return score
     }
     if op == 35 {
         let key = Key("visibility_changed")
-        let mark = Mark()
         for _ in 0..n {
-            if obj.Call("has_signal",key).Boolean() { score += 1 }
-            ReleaseTo(mark)
+            if obj.HasSignalKey(key) { score += 1 }
         }
         return score
     }
@@ -356,7 +342,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let key = Key("rotation")
         let mark = Mark()
         for i in 0..n {
-            if obj.Call("set",key,BoxVector3(if i % 2 == 0 { left } else { right })).slot == 0 { return -1 }
+            if !obj.SetKey(key,BoxVector3(if i % 2 == 0 { left } else { right })) { return -1 }
             ReleaseTo(mark)
         }
         return score
@@ -365,7 +351,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let key = Key("visible")
         let mark = Mark()
         for i in 0..n {
-            if obj.Call("set",key,Flag(i % 2 == 0)).slot == 0 { return -1 }
+            if !obj.SetKey(key,Flag(i % 2 == 0)) { return -1 }
             ReleaseTo(mark)
         }
         return score
@@ -374,7 +360,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let key = Key("process_priority")
         let mark = Mark()
         for i in 0..n {
-            if obj.Call("set",key,Int(8+i%2)).slot == 0 { return -1 }
+            if !obj.SetKey(key,Int(8+i%2)) { return -1 }
             ReleaseTo(mark)
         }
         return score
@@ -384,7 +370,7 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
         let mark = Mark()
         for i in 0..n {
             let text = if i % 2 == 0 { "res://a.tscn" } else { "res://bb.tscn" }
-            if obj.Call("set",key,Str(text)).slot == 0 { return -1 }
+            if !obj.SetKey(key,Str(text)) { return -1 }
             ReleaseTo(mark)
         }
         return score
