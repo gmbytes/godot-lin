@@ -80,22 +80,6 @@ fun TestReleaseOrigin(t: ^testing.Test) {
 }
 
 @Test
-fun TestApiMapping(t: ^testing.Test) {
-	t.Equal(ApiType("StringName",true),"String")
-	t.Equal(ApiType("StringName",false),"V")
-	t.Equal(ApiType("enum::Control.MouseFilter",true),"I64")
-	t.Equal(ApiType("bitfield::KeyModifierMask",false),"I64")
-	t.Equal(ApiType("Vector3",false),"Vector3")
-	t.Equal(ApiType("Array",false),"V")
-	t.Assert(CanConnect(json.JsonValue.Parse("{}")),"no arguments")
-	for ty in ["bool","Node"] {
-		t.Assert(CanConnect(json.JsonValue.Parse("{\"arguments\":[{\"type\":" + Quote(ty) + "}]}")),ty)
-	}
-	t.Assert(!CanConnect(json.JsonValue.Parse("{\"arguments\":[{\"type\":\"String\"}]}")),"text needs a different bridge")
-	t.Assert(!CanConnect(json.JsonValue.Parse("{\"arguments\":[{\"type\":\"Node\"},{\"type\":\"bool\"}]}")),"never discard arguments")
-}
-
-@Test
 fun TestTargetLayout(t: ^testing.Test) {
 	t.Equal(OutputName("windows"), "windows_x86_64")
 	t.Equal(OutputName("android-arm64"), "android_aarch64")

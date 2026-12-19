@@ -1,0 +1,63 @@
+//! Built-in methods have GDExtensionPtrBuiltInMethod addresses, independent
+//! of the Object MethodBind table. Resolve their generated hashes on demand.
+@file:NoGC
+@file:Unsafe
+@file:When(BuildTarget.ARCH != .Wasm32)
+import std.ffi
+
+unsafe var collectionBinds: Array[USize,4] = Array.Zero()
+
+fun ContainerBind(index: I32, kind: I32, name: *ffi.CChar, hash: I64) -> USize {
+    if collectionBinds[index] == 0 {
+        var key: USize = 0
+        NewName(&key,name)
+        let lookup = F_variant_get_ptr_builtin_method()
+        collectionBinds[index] = lookup(kind,&key,hash)
+        Destroy(21,&key)
+    }
+    collectionBinds[index]
+}
+
+fun ContainerSize(slot: I32, kind: I32) -> I64 {
+    let ptr = ApiArgumentPtr(V{slot:slot},kind)
+    if ptr == 0 { return -1 }
+    let method = if kind == 28 { ContainerBind(0,28,ffi.CStr("size"),HASH_ARRAY_SIZE) } else {
+        ContainerBind(1,27,ffi.CStr("size"),HASH_DICTIONARY_SIZE)
+    }
+    if method == 0 { return -1 }
+    let call = method as ffi.CFunc[(USize,USize,*I64,I32) -> Unit]
+    var result: I64 = -1
+    call(ptr,0,&result,0)
+    result
+}
+
+fun ArrayElement(slot: I32, index: I64) -> V {
+    let ptr = ApiArgumentPtr(V{slot:slot},28)
+    if ptr == 0 || valueTop >= 8192 { return V{} }
+    let method = ContainerBind(2,28,ffi.CStr("get"),HASH_ARRAY_GET)
+    if method == 0 { return V{} }
+    let call = method as ffi.CFunc[(USize,*USize,USize,I32) -> Unit]
+    var pos = index
+    var arg = (&pos) as USize
+    valueTop += 1
+    let result = valueTop
+    call(ptr,&arg,DataAt(result),1)
+    V{slot:result}
+}
+
+fun DictionaryElement(slot: I32, key: String) -> V {
+    let ptr = ApiArgumentPtr(V{slot:slot},27)
+    if ptr == 0 || valueTop >= 8191 { return V{} }
+    let method = ContainerBind(3,27,ffi.CStr("get"),HASH_DICTIONARY_GET)
+    if method == 0 { return V{} }
+    let call = method as ffi.CFunc[(USize,*USize,USize,I32) -> Unit]
+    valueTop += 1
+    let result = valueTop
+    let text = Str(key)
+    if text.slot == 0 { StackPop(result-1); return V{} }
+    var nil = RawVariant{}
+    var args: Array[USize,2] = [DataAt(text.slot),(&nil) as USize]
+    call(ptr,args.AsPtr(),DataAt(result),2)
+    StackPop(result)
+    V{slot:result}
+}

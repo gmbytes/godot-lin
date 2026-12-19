@@ -46,7 +46,7 @@ binding-scenes: binding plugin
 binding-nogc: _tools
     node tests/binding_nogc.mjs
 
-# 为所有目标架构编译无 GC 绑定验证程序，不安装或启动游戏
+# 为七个目标编译裸绑定和按需生成的 API，检查 ELF 对齐，不安装游戏
 binding-all: _tools binding binding-nogc
     {{tool}} binding-all
 

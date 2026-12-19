@@ -179,15 +179,19 @@ Tower 默认优先读取已保存的地图，没有有效存档时使用场景�
 
 ## Godot API 绑定
 
-游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。基础绑定覆盖 39 个类、296 个 Godot 方法签名、86 组读写属性和 26 个信号。可在游戏的 `game.json` 中设置 `api_classes`，按需生成 `godot.ImageApi` 一类的调用。`just check --api` 还会对 985 个运行时类、15,214 个方法做生成与类型检查。具体功能受目标模板支持范围限制。六份生成的 Lin 源码全部使用 `@file:NoGC`。`just unit` 会移除测试副本中的手写字符串适配，强制用 `--bare` 链接每个生成的场景入口和数学类型构造器。离线生成器、游戏状态、Godot 和 JS 宿主有各自的内存管理。详见[绑定使用说明](plugins/godot-lin-binding/README.md)。
+游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。基础绑定覆盖 39 个类、296 个方法签名、86 组读写属性和 26 个信号。在游戏的 `game.json` 中把需要的类加入 `api_classes`，例如 `["Node", "Engine", "Image"]`，即可使用 `godot.NodeApi`、`godot.EngineApi` 和 `godot.ImageApi`。保留游戏已有的类名。
+
+[同一个生成器](plugins/godot-lin-binding/tools/bindgen/)读取 Godot 4.8 的 `extension_api.json`，为原生和 WASM 生成签名一致的 Lin 接口。原生端默认使用 `ptrcall`，Web 和微信使用 `gd_typed` 宿主协议。动态方法和变参继续通过 `V.Call` 调用。项目不缓存动态方法名或 `Key()` 的 `StringName`。详见[调用方式与容器访问](docs/framework.md#调用-godot-api)。
+
+`just check --api` 会核对 985 个运行时类、15,214 个固定签名方法。15,211 个可走类型化路径，3 个不透明指针接口保留 Variant 入口。具体功能取决于目标模板。生成的 Lin 胶水使用 `@file:NoGC`，按需生成的接口可借用已有字符串。`just binding-all` 单独验证基础场景绑定可脱离 Lin 托管运行时链接。离线生成器、游戏状态、Godot 和 JS 宿主有各自的内存管理。详见[绑定使用说明](plugins/godot-lin-binding/README.md)。
 
 [起步模板](framework/templates/starter/fixed/game_bootstrap/main.lin)通过 `TextureButton` 的 `Pressed().Connect(...)` 接收点击。[Tower](examples/tower/fixed/game_bootstrap/view/actors.lin)从场景池租借敌人和投射物，用 `SetPosition` 同步坐标，离场时归还节点。[场景测试](tests/runtime/bindings.lin)涵盖节点与信号、资源管理、数学类型和频繁调用。
 
 ```text
 just binding                 # 检查绑定包，编译 Windows 和 WASM 验证程序
-just check --api             # 对照 Godot 4.8 检查生成物，不修改绑定源码
+just check --api             # 核对原生和 WASM 的方法签名、调用路径与 NoGC
 just binding-nogc            # 移除测试副本中的字符串适配，裸链接全部生成入口
-just binding-all             # 七个目标的独立场景和全部生成入口裸构建
+just binding-all             # 七个目标的裸绑定和按需 API 交叉编译，检查 ELF 对齐
 just binding-scenes          # Windows、Chrome WebGL 2、微信小游戏浏览器模拟
 just check --starter -p web  # 隔离验证起步模板，另支持 windows、wechat
 ```

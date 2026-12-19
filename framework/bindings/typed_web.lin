@@ -1,0 +1,62 @@
+//! Version 1 of the typed Web / WeChat call. Addresses are offsets in the
+//! Lin memory only. The JS adapter copies bytes into the separate Godot heap.
+@file:When(BuildTarget.ARCH == .Wasm32)
+@file:NoGC
+@file:Unsafe
+
+@ReprC
+struct WebArg {
+    kind: I32 = 0
+    data: I32 = 0
+    size: I32 = 0
+}
+
+@Extern("gd_typed", lib: "env")
+fun Typed32(version: I32, receiver: I32, owner: I32, ownerSize: I32, name: I32, nameSize: I32,
+    args: I32, count: I32, returns: I32, dest: I32) -> I32
+
+// size == -1 borrows a host slot. No host pointer enters Lin memory.
+fun WebSlot(kind: I32, slot: I32) -> WebArg {
+    WebArg{kind:kind;data:slot;size:-1}
+}
+
+fun WebValue(kind: I32, ptr: USize) -> WebArg {
+    WebArg{kind:kind;data:ptr as I32;size:WireSize(kind)}
+}
+
+fun WebObject(value: V, owner: String, id: I32, required: Bool) -> Bool {
+    (!required && value.Type() == 0) || Compatible(value,owner,id)
+}
+
+// Positive receivers are borrowed object slots, -1 is a singleton and -2 is
+// a static method. Return kind -1 is void, 0 is a genuine Variant.
+fun WebTyped(receiver: I32, owner: String, method: String, args: USize, count: I32, returns: I32, dest: USize) -> I32 {
+    if SizeOf[WebArg]() != 12 { return 0 }
+    pin (owner) {
+        pin (method) {
+            return Typed32(1,receiver,owner.AsPtr() as I32,owner.Len() as I32,method.AsPtr() as I32,method.Len() as I32,
+                args as I32,count,returns,dest as I32)
+        }
+    }
+}
+
+fun ContainerSize(slot: I32, kind: I32) -> I64 {
+    if StackType(slot) != kind { return -1 }
+    let name = if kind == 28 { "Array" } else { "Dictionary" }
+    var count: I64 = 0
+    if WebTyped(slot,name,"size",0,0,2,(&count) as USize) == 0 { return -1 }
+    count
+}
+
+fun ArrayElement(slot: I32, index: I64) -> V {
+    var pos = index
+    var arg = WebValue(2,(&pos) as USize)
+    V{slot:WebTyped(slot,"Array","get",(&arg) as USize,1,0,0)}
+}
+
+fun DictionaryElement(slot: I32, key: String) -> V {
+    pin (key) {
+        var arg = WebArg{kind:4;data:key.AsPtr() as I32;size:key.Len() as I32}
+        return V{slot:WebTyped(slot,"Dictionary","get",(&arg) as USize,1,0,0)}
+    }
+}

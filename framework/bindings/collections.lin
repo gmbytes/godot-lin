@@ -1,0 +1,71 @@
+//! Checked, borrowed views over Godot containers. They have the same lifetime
+//! as the V from which they were obtained. Only At / Get return a borrowed slot.
+@file:NoGC
+@file:When(BuildTarget.HAS_GC)
+
+pub struct ArrayView { slot: I32 = 0 }
+pub struct DictionaryView { slot: I32 = 0 }
+
+def V {
+    pub fun AsArray(self) -> ?ArrayView {
+        if self.Type() != 28 { return .None }
+        .Some(ArrayView{slot:self.slot})
+    }
+    pub fun AsDictionary(self) -> ?DictionaryView {
+        if self.Type() != 27 { return .None }
+        .Some(DictionaryView{slot:self.slot})
+    }
+}
+
+fun ReadContainerInt(mark: I32, value: V) -> ?I64 {
+    if value.Type() != 2 { ReleaseTo(mark); return .None }
+    let result = value.Integer()
+    ReleaseTo(mark)
+    .Some(result)
+}
+
+fun ReadContainerNode(mark: I32, value: V) -> Node {
+    let node = Node{id:value.Id()}
+    let valid = node.IsValid()
+    ReleaseTo(mark)
+    if valid { node } else { Node{} }
+}
+
+def ArrayView {
+    pub fun Size(self) -> I64 { ContainerSize(self.slot,28) }
+
+    pub fun At(self, index: I64) -> V {
+        if index < 0 || index >= self.Size() { return V{} }
+        ArrayElement(self.slot,index)
+    }
+
+    pub fun IntAt(self, index: I64) -> ?I64 {
+        let mark = Mark()
+        ReadContainerInt(mark,self.At(index))
+    }
+
+    pub fun NodeAt(self, index: I64) -> Node {
+        let mark = Mark()
+        ReadContainerNode(mark,self.At(index))
+    }
+}
+
+def DictionaryView {
+    pub fun Size(self) -> I64 { ContainerSize(self.slot,27) }
+
+    pub fun Get(self, key: String) -> V {
+        let value = V{slot:self.slot}
+        if value.Type() != 27 || key.Len() > 16777216 { return V{} }
+        DictionaryElement(self.slot,key)
+    }
+
+    pub fun GetInt(self, key: String) -> ?I64 {
+        let mark = Mark()
+        ReadContainerInt(mark,self.Get(key))
+    }
+
+    pub fun GetNode(self, key: String) -> Node {
+        let mark = Mark()
+        ReadContainerNode(mark,self.Get(key))
+    }
+}

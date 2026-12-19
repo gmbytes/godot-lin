@@ -5,3 +5,4 @@ entry = "src"
 
 [dependencies]
 process = { path = "../shared/process" }
+godot_bindgen = { path = "../../plugins/godot-lin-binding/tools/bindgen" }

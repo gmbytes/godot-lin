@@ -109,6 +109,9 @@ test('just new --output creates an isolated, locked game without overwriting a d
     assert.deepEqual(json(sdk+'.json'),lock)
     const kit=readZip(sdk+'.zip')
     assert(kit.has('sdk.just') && kit.has('plugins/godot-lin-binding/src/scene.lin'))
+    assert(kit.has('plugins/godot-lin-binding/tools/bindgen/host_api.lin'))
+    assert(![...kit.keys()].some(key=>key.startsWith('tests/bench_api/')))
+    assert.doesNotMatch(kit.get('tools/readme.md').read().toString(),/\]\(\.\.\/tests\/bench_api\//)
     for(const name of kit.keys()) assert(!/^(keys|bin|games|examples|data)\//.test(name),name)
     for(const file of ['games/my_game','bin/editor/projects.json','bin/dist','keys'])
         assert(!exists(checkout+'/'+file),file)
@@ -143,9 +146,9 @@ test('just new --output creates an isolated, locked game without overwriting a d
     // A workspace game also builds the editor index. Reuse the real API dump
     // when available and keep the validation cases runnable with only Lin.
     const local=checkout+'/games/my_game'
-    const api='bin/godot-api/extension_api.json'
-    if (exists(api)) {
-        write(checkout+'/'+api,fs.readFileSync(api))
+    const dumps=['bin/godot-api/extension_api.json','bin/godot-api/gdextension_interface.json']
+    if (dumps.every(file=>exists(file))) {
+        for (const file of dumps) write(checkout+'/'+file,fs.readFileSync(file))
         create(['--orientation','auto'])
         independentStarter(local)
         for (const name of ['game.json','godot/project.godot'])
@@ -202,10 +205,12 @@ test('Lin install checks the pinned source and release URL even with a cached SD
 test('source package excludes credentials, generated files and SDKs',{skip:process.env.LIN_TEST_SOURCE==='standalone'},()=>{
     const entries = readZip(process.env.LIN_TEST_SOURCE || 'bin/dist/lin_game_'+spec.lin.version.replaceAll('.','_')+'.zip')
     const binding = 'plugins/godot-lin-binding/'
-    for (const file of ['lin.toml','src/scene.lin','src/abi.lin','src/interface.lin','src/native.lin','src/nodes.lin','src/web.lin','src/values.lin','src/tables.lin','src/codes.lin','src/hosted.lin','src/objects.lin','src/resources.lin','src/signals.lin','src/schema.json','tests/nogc.mjs','tests/compat.mjs','web/bridge.js','tests/project/cube.tres','tools/bindgen/main.lin','tests/probe/src/common.lin','tests/web.mjs'])
+    for (const file of ['lin.toml','src/scene.lin','src/abi.lin','src/interface.lin','src/native.lin','src/lifecycle.lin','src/nodes.lin','src/web.lin','src/values.lin','src/tables.lin','src/codes.lin','src/hosted.lin','src/objects.lin','src/resources.lin','src/signals.lin','src/schema.json','tests/nogc.mjs','tests/compat.mjs','web/bridge.js','tests/project/cube.tres','tools/bindgen/main.lin','tools/bindgen/host_api.lin','tools/bindgen/host_web.lin','tests/probe/src/common.lin','tests/web.mjs'])
         assert(entries.has(binding+file),file)
     for (const name of entries.keys()) assert(!name.startsWith(binding+'bin/') && !name.startsWith(binding+'.git/'),name)
-    for (const name of ['justfile','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/workspace/src/bundle.lin','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)
+    for (const name of ['justfile','tools/sdk/bootstrap.toml','framework/bindings/ptrcall_native.lin','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/workspace/src/bundle.lin','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)
+    assert.match(entries.get('tools/workspace/lin.toml').read().toString(),/godot_bindgen\s*=/)
+    assert.doesNotMatch(entries.get('tools/sdk/bootstrap.toml').read().toString(),/godot_bindgen/)
     for (const name of entries.keys()) assert(!/^(keys|bin|games)\/|\/\.git\/|\.pem$|\.keystore$/i.test(name),name)
     for (const name of entries.keys()) assert(!/\.(?:gd|gdc|gde)(?:\.uid)?$/i.test(name),name)
     for (const name of ['native','web','session','controls','bytecode','preset']) assert(entries.has('framework/templates/game_host/'+name+'.lin'))
@@ -215,6 +220,8 @@ test('source package excludes credentials, generated files and SDKs',{skip:proce
     assert(entries.has('framework/platforms/apple/lin_'+version+'_apple.patch'))
     assert(entries.has('tools/workspace/src/elf.lin'))
     assert(entries.has('tests/platforms/android_window.mjs'))
+    assert(entries.has('tests/runtime/api_check/lin.toml'))
+    assert(entries.has('tests/runtime/api_check/main.lin'))
     assert(![...entries.keys()].some(name=>name.startsWith('tests/bench_api/')), 'API benchmark fixtures must stay out of SDK and source bundles')
     for(const name of entries.keys()) {
         assert(!/\/(?:godot\/framework|godot\/packages|godot\/addons\/godot_lin)\//.test(name),name)

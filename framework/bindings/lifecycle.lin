@@ -15,6 +15,17 @@ unsafe var pointAt: USize = 0
 unsafe var colorAt: USize = 0
 unsafe var utilityLookup: USize = 0
 
+fun InitHostParent(name: *USize) { NewName(name,ffi.CStr("Node2D")) }
+
+// The caller owns the StringName until connect/disconnect returns.
+fun BindExtraName(signal: Signal, name: *TextArg) -> Bool {
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    let text = ExtraSignal(signal.kind,Obj(signal.source))
+    if text.Len() == 0 { return false }
+    pin (text) { return InitText(name,text.AsPtr(),text.Len(),21) }
+}
+
 fun HostVirtual(data: USize, name: *USize, hash: U32) -> USize {
     if hash == 3754044979 && inputName != 0 && *name == inputName { return hostInput }
     if hash == 3754044979 && unhandledName != 0 && *name == unhandledName { return hostUnhandled }
@@ -46,7 +57,8 @@ fun InstallLifecycle(info: *ClassInfo) {
 
 fun RemoveLifecycle() {
     DropSlots()
-    ClearNameCache()
+    for i in 0..collectionBinds.Len() { collectionBinds[i] = 0 }
+    for i in 1..apiMethods.Len() { apiMethods[i] = 0 }
     for i in 1..apiTags.Len() { apiTags[i] = 0 }
     if inputName != 0 { Destroy(21,&inputName) }
     if unhandledName != 0 { Destroy(21,&unhandledName) }

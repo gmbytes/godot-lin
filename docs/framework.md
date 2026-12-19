@@ -115,6 +115,40 @@ let layout = services.Screen()
 
 当 `layout.grid.stacked` 为真时，`Left` 和 `Right` 分别变成中间区域上、下方的横排，`Bottom` 占一整行，两个底角动作放在最下方。容器内控件由游戏按可用空间排列。安全区小于 272 × 512 逻辑单位或空间不足时，函数返回 `false` 并保留原有布局，游戏仍可用 `SpanMiddleRow`。示例见 [Tower 重排](../examples/tower/fixed/game_bootstrap/screen.lin)和[控件排列](../examples/tower/fixed/game_bootstrap/ui/arrange.lin)。起步模板使用自己的中行和设置按钮。
 
+## 调用 Godot API
+
+在 `game.json` 的 `api_classes` 数组中增加需要的声明类。继承自 `Node` 的方法在 `NodeApi` 中，接收者可以是存活的子类实例。重新生成编辑工程后可以查看签名和补全。以下示例要求数组中包含 `Node` 和 `Engine`。
+
+```lin
+import godot
+
+@NoGC
+fun Configure(root: godot.Node) -> Bool {
+    let mark = godot.Mark()
+    let node = godot.Obj(root.id)
+    let ok = godot.NodeApi.SetProcessPriority(node,10) &&
+        (godot.NodeApi.GetProcessPriority(node) ?? -1) == 10
+    var supported = false
+    if let .Some(info) = godot.EngineApi.GetVersionInfo().AsDictionary() {
+        supported = (info.GetInt("minor") ?? -1) == 8
+    }
+    godot.ReleaseTo(mark)
+    ok && supported
+}
+```
+
+| API | 原生 | Web、微信小游戏 |
+|---|---|---|
+| 布尔、整数、浮点数、向量、颜色、变换和四元数 | 按 Godot ABI 在栈上读写，调用 `ptrcall` | 同一 Lin 签名，`gd_typed` 校验类型和字节数后复制 |
+| 节点、对象、引用计数资源 | 按实例 ID 重新找对象并检查类标签。结果转入借用槽后释放临时 `Ref` | 由宿主校验句柄和类型。跨 WASM 实例只传数据和槽号 |
+| 字符串、`StringName`、`NodePath` | 借用 Lin 文本，构造和销毁临时 Godot 值 | 在同步调用期间复制 UTF-8 字节 |
+| `Array` 和 `Dictionary` | 借用视图，调用内置类型的函数地址 | 使用同一视图和类型化调用协议 |
+| 动态方法、Godot 变参方法 | `V.Call` 走 Variant | `V.Call` 走 `gd_callv` |
+
+`NodeApi.GetChildren(node,false).AsArray()` 返回可选的 `ArrayView`，支持 `Size()`、`At(i)`、`IntAt(i)` 和 `NodeAt(i)`。`AsDictionary()` 返回可选的 `DictionaryView`，支持 `Size()`、`Get(key)`、`GetInt(key)` 和 `GetNode(key)`。当前字典视图使用字符串键。整数类型不符或缺失时返回 `.None`，节点失效时返回零句柄。容器视图与原始 `V` 共享作用域。跨帧先对 `V` 执行 `Keep()`，下次从 `Read()` 重新取视图，最后配对 `Release()`。
+
+`V.Call("emit_signal",godot.Key("pressed"))` 等动态调用继续由 Godot 解析。固定签名里有 `Variant` 参数时，可直接借用其地址或槽号。原生绑定找不到方法、哈希不匹配、必填对象为空或接收者失效时直接返回失败，避免同一动作执行两次。修改绑定和宿主后，需要重新构建固定包。
+
 ## 服务寿命与容量
 
 `services` 每个会话独立，服务层使用 `@file:NoGC`。绑定返回的 `godot.V` 在当前回调内借用。跨帧持有需配对 `Keep` 和 `Release`。游戏宿主、规则 VM、初始游戏对象以及 Godot 的节点与 Variant 有自己的内存生命周期。NoGC 编译检查只约束相应 Lin 源码。

@@ -152,3 +152,82 @@ test('WeChat user files enforce scope, lengths, temporary rename and owned byte 
     assert.equal(file(4,dest),1)
     assert.equal(files.size,0)
 })
+
+test('typed Web and WeChat calls check layouts, borrowed slots, results and cleanup',async ()=>{
+    const context=vm.createContext({})
+    vm.runInContext(read('framework/platforms/web/lin_host.js'),context)
+    const lin=new ArrayBuffer(4096), engine=new ArrayBuffer(4096)
+    const bytes=new Uint8Array(lin), decode=b=>new TextDecoder().decode(b)
+    const text=(ptr,s)=>bytes.set(new TextEncoder().encode(s),ptr)
+    text(16,'Node')
+    text(32,'get_child')
+    const frame=new Int32Array(lin,64,3)
+    new DataView(lin).setBigInt64(128,7n,true)
+    let typed,calls=0,output=2,retained,full=false
+    const stack=[-1,24,29]
+    const push=kind=>stack.push(kind)-1
+    const game=await context.createLinHost(async ({env})=>{
+        typed=env.gd_typed
+        return {exports:{memory:{buffer:lin}}}
+    },decode)
+    game.attach({
+        memory:()=>engine,alloc:()=>8,free(){},top:()=>stack.length-1,pop:i=>{ stack.length=i+1 },
+        type:i=>stack[i]??-1,
+        keep:i=>{ if (full) return 0; retained=stack[i]; return 41 },
+        drop:id=>{ assert.equal(id,41); retained=undefined },
+        put(kind,p,size) {
+            const data=new DataView(engine,p,size)
+            if(kind===-2) {
+                assert.equal(data.getInt32(0,true),41)
+                return push(retained)
+            }
+            assert.equal(kind,2)
+            assert.equal(data.getBigInt64(0,true),7n)
+            return push(kind)
+        },
+        call(i,p,n,slots,count) {
+            calls++
+            assert.equal(i,1)
+            assert.equal(decode(new Uint8Array(engine,p,n)),'get_child')
+            assert.equal(count,1)
+            const slot=new Int32Array(engine,slots,1)[0]
+            assert.equal(stack[slot],frame[0])
+            return push(output)
+        },
+        get(id,kind,p,n) {
+            assert.equal(stack[id],kind)
+            new DataView(engine).setBigInt64(p,-23n,true)
+            return n
+        }
+    })
+    const call=(kind=2,out=144)=>typed(1,1,16,4,32,9,64,1,kind,out)
+    frame.set([2,128,8])
+    assert.equal(call(),1)
+    assert.equal(new DataView(lin).getBigInt64(144,true),-23n)
+    assert.equal(typed(2,1,16,4,32,9,64,1,2,144),0)
+    assert.equal(typed(1,1,16,4,32,9,4092,1,2,144),0)
+    assert.equal(typed(1,1,16,4,32,9,4097,0,2,144),0)
+    assert.equal(typed(1,1,16,4,0,9,64,1,2,144),0)
+    for(const bad of [[2,128,4],[2,4094,8],[2,1,-1],[27,2,-1],[0,3,-1],[38,0,-1]]) {
+        frame.set(bad)
+        assert.equal(call(),0)
+        assert.deepEqual(stack,[-1,24,29])
+    }
+    assert.equal(calls,1,'malformed arguments are rejected before dispatch')
+    frame.set([29,2,-1])
+    assert.equal(call(),1)
+    output=28
+    assert.equal(call(),0,'mismatched result is discarded')
+    assert.deepEqual(stack,[-1,24,29])
+    frame.set([2,128,8])
+    assert.equal(call(28,0),3,'one borrowed result survives temporary arguments')
+    assert.equal(retained,undefined)
+    assert.deepEqual(stack,[-1,24,29,28])
+    full=true
+    const mark=stack.length-1
+    const result=call(28,0)
+    assert.ok(result>mark && stack[result]===28,'a full retain table cannot lose a result after dispatch')
+    stack.length=mark+1
+    assert.deepEqual(stack,[-1,24,29,28])
+    assert.equal(retained,undefined)
+})

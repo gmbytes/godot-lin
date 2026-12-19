@@ -46,7 +46,7 @@ godot-lin/
 | 改一个游戏的界面 | 游戏目录下的 `godot/` 存放场景，`fixed/game_bootstrap/screen.lin` 组织回调，`input/` 解释战场操作，`ui/` 连接原生控件，`view/` 同步场景节点 | `just run <id>` |
 | 改所有游戏的 UI、日志、事件、网络、下载或调试 | [ui/](../framework/fixed/ui/) · [game_services/](../framework/fixed/game_services/) 与 [Lin 服务接口](../framework/fixed/lin_services/services.lin) | `just services <id>` |
 | 改启动、版本、资源或存档 | [game_bootstrap/](../framework/fixed/game_bootstrap/) · [game_resources/](../framework/fixed/game_resources/) · [game_state/](../framework/fixed/game_state/) | `just live <id>` 和 `just updates <id>` |
-| 添加 Godot API | [生成配置](../plugins/godot-lin-binding/tools/bindgen/profile.lin)、[原生调用](../plugins/godot-lin-binding/src/nodes.lin)、[WASM 绑定生成](../tools/workspace/src/bindings.lin)与[Godot 宿主](../framework/platforms/web/lin_host/) | `just generate`、`just check --api`、`just binding-all`、`just binding-scenes` |
+| 添加 Godot API | [生成配置](../plugins/godot-lin-binding/tools/bindgen/profile.lin)、[按需接口](../plugins/godot-lin-binding/tools/bindgen/host_api.lin)、[原生调用](../framework/bindings/ptrcall_native.lin)、[WASM 绑定生成](../plugins/godot-lin-binding/tools/bindgen/host_web.lin)与[宿主协议](../framework/platforms/web/lin_host.js) | `just generate`、`just check --api`、`just binding-all`、`just binding-scenes` |
 | 处理微信宿主差异 | [平台脚本](https://github.com/gmbytes/godot-lin-for-mini-game)、[导出适配](../tools/workspace/src/wechat.lin) | `just test <id> -p wechat`，再用[开发者工具](wechat.md)验证 |
 | 修改新游戏默认内容 | [starter/](../framework/templates/starter/) | `just check --starter`，只影响之后新建的游戏 |
 

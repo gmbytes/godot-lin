@@ -1,3 +1,4 @@
+import godot_bindgen
 import std.fs
 import std.hash
 import std.strings
@@ -273,22 +274,15 @@ fun StageServices(work: String, files: List[SourceFile]) {
 
 fun StageBinding(work: String, web: Bool, classes: List[String], all: Bool) {
 	Copy(BINDING + "/lin.toml", work + "/godot/lin.toml")
+	// The game host supplies the native lifecycle hooks. Web and WeChat share
+	// a generated implementation of the binding's Web transport.
 	for name in fs.ListWithExt(BINDING + "/src", ".lin") {
+		if name == "lifecycle.lin" || (web && name == "web.lin") { continue }
 		Copy(BINDING + "/src/" + name, work + "/godot/src/" + name)
 	}
-	if web { WebRoutes(work + "/godot/src/web.lin") }
-	// The upstream binding is pinned. Fail explicitly if its extension registration ABI changes.
-	let native = work + "/godot/src/native.lin"
-	var glue = Read(native)
-	for point in ["NewName(&parentName, ffi.CStr(\"Node\"))", "let addClass = F_classdb_register_extension_class6()", "ClearConnections(0)"] {
-		Require(glue.Split(point).Len() == 2, "Check the Godot binding lifecycle hooks")
-	}
-	glue = glue.Replace("NewName(&parentName, ffi.CStr(\"Node\"))", "NewName(&parentName, ffi.CStr(\"Node2D\"))")
-	glue = glue.Replace("let addClass =", "InstallLifecycle(&info)\n    let addClass =")
-	glue = glue.Replace("ClearConnections(0)", "RemoveLifecycle()\n        ClearConnections(0)")
-	Write(native, glue)
+	if web { Write(work + "/godot/src/web.lin",godot_bindgen.WebRoutes(Json(BINDING + "/src/schema.json"))) }
 	for file in fs.ListWithExt("framework/bindings", ".lin") {
 		Copy("framework/bindings/" + file, work + "/godot/src/" + file)
 	}
-	ApiClasses(work + "/godot/src",classes,all)
+	ApiClasses(work + "/godot/src",classes,all,web)
 }

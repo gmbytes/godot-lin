@@ -67,8 +67,8 @@ const names = {gd:'GDScript',lin:'Lin',cs:'官方 C#'}
 const labels = {
  A1:['动态字符串调用','每次由普通字符串指定方法、属性或信号。字符串属性为 scene_file_path，带参方法为 translate，无参为 get_child_count，返回字符串为 get_class。'],
  A2:['延迟调用与信号','CallDeferred 和 SetDeferred 仅计入队，下一帧核对回调及赋值。每个信号连接一个共用的 GDScript 计数器，含同步接收成本。'],
- A3:['Node3D 方法与属性','Lin 的 Translate、Rotation、Visible 共 5 项用直接绑定。Name 和 ProcessPriority 共 4 项使用生成的 NodeApi，按实例 ID 和类标签校验后调用 Variant。'],
- A4:['预构造 StringName','方法名、属性名或信号名预先构造。Lin 复用 Key，外层仍通过 V.Call 调用 call、get、set 等入口。A1 和 A4 均使用有界的原生名称缓存。'],
+ A3:['Node3D 方法与属性','Lin 的 9 项均由同一生成器生成，原生端都走 ptrcall。Translate、Rotation、Visible 使用场景句柄，Name 和 ProcessPriority 使用按需生成的 NodeApi，后者还需从 V 读取实例 ID 并处理返回的 StringName。'],
+ A4:['预构造 StringName','方法名、属性名或信号名预先构造。Lin 复用 Key，外层仍通过 V.Call 调用 call、get、set 等入口。绑定层不缓存动态名称。每次调用结束时都会释放临时 StringName。'],
  D1:['Node.Name 接口吞吐','等价操作。GDScript 调 get_name / set_name，C# 用 Name 属性，Lin 用测试专用 ptrcall。读取比较驻留名，写入切换预建的两个名称。此组单列，不代表 Lin 已发布的 NodeApi 或 CLR 内部调用。'],
  D2:['Variant 往返与大块分配','前三项装箱后取回并累加。末项分配 1 MiB、整块填充并读首尾字节。三组分别用 PackedByteArray、Lin 原生分配及释放、C# byte[]。分配器和回收时机不同。']
 }
@@ -111,7 +111,7 @@ function show(host) {
  const generated = metrics.filter(m=>[18,19,22,23].includes(m.id))
  const detailGeo = list=>base.map(k=>'Lin / '+names[k]+' '+ratio(geometric(list.map(m=>m.ratio[k])))).join('，')
  const groupsHTML = groups.map(g=>{
-   const note = g.id==='A3' && !quick ? `<p class="note">直接绑定 5 项　${detailGeo(direct)}<br>生成接口 4 项　${detailGeo(generated)}</p>` : ''
+   const note = g.id==='A3' && !quick ? `<p class="note">场景句柄 ptrcall 5 项　${detailGeo(direct)}<br>NodeApi ptrcall 4 项　${detailGeo(generated)}</p>` : ''
    const rows = g.items.map(m=>{
      const values=languages.map(k=>`<td title="中间 50%　${spread(m.times[k])} μs">${fmt(m.times[k].median)}</td>`).join('')
      const ratios=base.map(k=>`<td class="${['lower','eq','higher'][m.pair[k]+1]}">${ratio(m.ratio[k])}${m.pair[k]===0?' *':''}</td>`).join('')

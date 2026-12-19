@@ -1,0 +1,110 @@
+//! On-demand method bindings use the same ptrcall ABI as the scene profile.
+//! Only engine-owned addresses survive a call. All names are temporary.
+@file:NoGC
+@file:When(BuildTarget.ARCH != .Wasm32)
+@file:Unsafe
+import std.ffi
+
+fun ApiTag(id: I32, owner: *ffi.CChar) -> USize {
+    if !registered || id <= 0 || id as I64 >= apiTags.Len() { return 0 }
+    if apiTags[id] == 0 {
+        var name: USize = 0
+        NewName(&name,owner)
+        let tag = F_classdb_get_class_tag()
+        apiTags[id] = tag(&name)
+        Destroy(21,&name)
+    }
+    apiTags[id]
+}
+
+fun ApiBind(id: I32, owner: *ffi.CChar, name: *ffi.CChar, hash: I64) -> USize {
+    if !registered || id <= 0 || id as I64 >= apiMethods.Len() { return 0 }
+    if apiMethods[id] == 0 {
+        var cls: USize = 0
+        NewName(&cls,owner)
+        apiMethods[id] = Method(&cls,name,hash)
+        Destroy(21,&cls)
+    }
+    apiMethods[id]
+}
+
+fun ApiReceiver(value: V, id: I32, owner: *ffi.CChar) -> USize {
+    if !registered || value.slot <= 0 || value.slot > valueTop { return 0 }
+    // The Godot accessor returns zero for a non-object Variant. Resolve the
+    // instance on every call, including when an argument is a Ref<T>.
+    let instance = F_variant_get_object_instance_id()
+    AsClass(Resolve(instance(DataAt(value.slot))),ApiTag(id,owner))
+}
+
+fun ApiSingleton(id: I32, owner: *ffi.CChar) -> USize {
+    let tag = ApiTag(id,owner)
+    if tag == 0 { return 0 }
+    var name: USize = 0
+    NewName(&name,owner)
+    let get = F_global_get_singleton()
+    let obj = get(&name)
+    Destroy(21,&name)
+    AsClass(obj,tag)
+}
+
+fun ApiText(arg: *TextArg, text: String, kind: I32) -> Bool {
+    if text.Len() > 16777216 { return false }
+    pin (text) { return InitText(arg,text.AsPtr(),text.Len(),kind) }
+}
+
+// The caller owns the slot for the complete synchronous call. A Variant
+// parameter borrows the slot itself, a built-in borrows its typed storage.
+fun ApiArgumentPtr(value: V, kind: I32) -> USize {
+    if value.slot <= 0 || value.slot > valueTop { return 0 }
+    let data = DataAt(value.slot)
+    if kind == 0 { return data }
+    if Kind(data) != kind { return 0 }
+    let getter = F_variant_get_ptr_internal_getter()
+    let raw = getter(kind)
+    if raw == 0 { return 0 }
+    let get = raw as ffi.CFunc[(USize) -> USize]
+    get(data)
+}
+
+const API_REF: I32 = -24
+
+// Reserve before calling the engine so signal callbacks cannot reuse the
+// return slot. Only this one value belongs to the caller's borrowed scope.
+fun ApiReturn(method: USize, obj: USize, args: USize, kind: I32) -> V {
+    if valueTop >= 8192 { return V{} }
+    valueTop += 1
+    let slot = valueTop
+    let dest = DataAt(slot)
+    if kind == 0 {
+        // StackPop zeroes each slot, which represents an initialized NIL.
+        Invoke(method,obj,args,dest)
+    } else if kind == 24 || kind == API_REF {
+        var result: USize = 0
+        Invoke(method,obj,args,(&result) as USize)
+        if kind == API_REF {
+            // PtrToArg<Ref<T>> encodes a Ref, not a borrowed Object pointer.
+            // Acquire the Variant's reference before releasing the temporary.
+            let get = F_ref_get_object()
+            var resource = get((&result) as USize)
+            if resource != 0 {
+                PackValue(dest,24,(&resource) as USize)
+                let release = F_ref_set_object()
+                release((&result) as USize,0)
+            }
+        } else if result != 0 {
+            PackValue(dest,24,(&result) as USize)
+        }
+    } else {
+        // Size, default constructor and destructor checked against float_64
+        // by bindgen. Containers require a valid destination before assignment.
+        var raw: Array[USize,2] = Array.Zero()
+        let buffer = raw.AsPtr()
+        let ctor = F_variant_get_ptr_constructor()
+        let init = ctor(kind,0) as ffi.CFunc[(*USize,USize) -> Unit]
+        init(buffer,0)
+        Invoke(method,obj,args,buffer as USize)
+        PackValue(dest,kind,buffer as USize)
+        if kind != 23 { Destroy(kind,buffer) }
+    }
+    V{slot:slot}
+}

@@ -1,118 +1,15 @@
-//! Reflect Godot's official class descriptions into per-game Lin calls.
-//! A generated method never assumes an address from another export template.
+//! The workspace selects classes and writes into an isolated build directory.
+//! All binding signatures, ABI layouts and dispatch routes belong to godot_bindgen.
+import godot_bindgen
 import std.fs
-import std.json
-import std.strings
 
 const API_ROOT = "bin/godot-api"
-const API_HEADER = "//! Generated from Godot 4.8 Standard.\n@file:NoGC\n@file:When(BuildTarget.HAS_GC)\n\n"
-
-fun Pascal(name: String) -> String {
-    var result = ""
-    for word in name.Split("_") {
-        if word != "" { result += word.Slice(0,1).ToUpper() + word.Slice(1,word.Len()) }
-    }
-    result
-}
-
-fun MathTypes() -> List[String] {
-    ["Vector2","Vector2i","Rect2","Rect2i","Vector3","Vector3i","Transform2D","Vector4","Vector4i","Plane","Quaternion","AABB","Basis","Transform3D","Projection","Color"]
-}
-
-fun MathBindings(dest: String) {
-    let output = StringBuilder.New()
-    output.Append("@file:NoGC\n@file:Unsafe\n")
-    for name in MathTypes() {
-        let kind = WireType(name).ToString()
-        output.Append("pub fun Box" + name + "(value: " + name + ") -> V {\n")
-        output.Append("    var raw = value\n    V{slot:StackPut(" + kind + ",(&raw) as USize,SizeOf[" + name + "]() as I32)}\n}\n")
-    }
-    output.Append("def V {\n")
-    for name in MathTypes() {
-        let kind = WireType(name).ToString()
-        output.Append("    pub fun As" + name + "(self) -> ?" + name + " {\n")
-        output.Append("        var value = " + name + "{}\n        let n = SizeOf[" + name + "]() as I32\n")
-        output.Append("        if StackGet(self.slot," + kind + ",(&value) as USize,n) != n { return .None }\n        .Some(value)\n    }\n")
-    }
-    output.Append("}\n")
-    Write(dest + "/math_variants.lin",output.Build())
-}
-
-fun ApiType(ty: String, input: Bool) -> String {
-    if ty == "bool" { return "Bool" }
-    if ty == "int" || ty.StartsWith("enum::") || ty.StartsWith("bitfield::") { return "I64" }
-    if ty == "float" { return "F64" }
-    if input && Has(["String","StringName","NodePath"],ty) { return "String" }
-    if Has(MathTypes(),ty) { return ty }
-    "V"
-}
-
-fun ApiArgument(ty: String, name: String) -> String {
-    let basic = ApiType(ty,true)
-    let fn = if basic == "I64" { "Int" } else if basic == "F64" { "Real" } else if basic == "Bool" { "Flag" } else if ty == "String" { "Str" } else if ty == "StringName" { "Key" } else if ty == "NodePath" { "Path" } else { "Box" + ty }
-    if basic == "V" { name } else { fn + "(" + name + ")" }
-}
-
-// Non-Variant results own a temporary scope. Copy out before releasing its slots.
-// A V result instead belongs to the caller's scope and must stay readable there.
-fun TypedResult(result: String) -> String {
-    let ty = ApiType(result,false)
-    if result != "" && ty == "V" { return "    answer\n" }
-    var expr = "answer.slot != 0"
-    var convert = "value"
-    var guard = ""
-    if ty == "I64" || ty == "F64" || ty == "Bool" {
-        let kind = if ty == "I64" { "2" } else if ty == "F64" { "3" } else { "1" }
-        guard = "    if answer.Type() != " + kind + " { ReleaseTo(mark); return .None }\n"
-        expr = if ty == "I64" { "answer.Integer()" } else if ty == "F64" { "answer.Number()" } else { "answer.Boolean()" }
-        convert = ".Some(value)"
-    } else if result != "" {
-        expr = "answer.As" + ty + "()"
-    }
-    guard + "    let value = " + expr + "\n    ReleaseTo(mark)\n    " + convert + "\n"
-}
-
-fun ApiMethod(owner: String, classId: I64, singleton: Bool, method: ^json.JsonValue) -> String {
-    if method.Get("is_virtual").Stringify() != "false" || method.Get("is_vararg").Stringify() != "false" { return "" }
-    let name = Field(method,"name")
-    let staticCall = method.Get("is_static").Stringify() == "true"
-    let args = Items(method.Get("arguments"))
-    Require(args.Len() <= (if staticCall { 14 } else { 16 }),"Too many arguments: " + owner + "." + name)
-    let params: List[String] = []
-    if !staticCall && !singleton { params.Push("receiver: V") }
-    var suffix = ""
-    for arg in args {
-        let key = "p_" + Field(arg,"name")
-        let ty = Field(arg,"type")
-        params.Push(key + ": " + ApiType(ty,true))
-        suffix += "," + ApiArgument(ty,key)
-    }
-    let result = Field(method.Get("return_value"),"type")
-    let ty = ApiType(result,false)
-    let returns = if result == "" { "Bool" } else if ty == "V" { "V" } else { "?" + ty }
-    let fail = if result == "" { "false" } else if ty == "V" { "V{}" } else { ".None" }
-    var out = "    /// " + owner + "." + name + "  " + Number(method,"hash").ToString() + "\n"
-    out += "    pub fun " + Pascal(name) + "(" + String.Join(params,", ") + ") -> " + returns + " {\n"
-    let tag = Quote(owner)
-    let guard = if staticCall { "ClassExists(" + tag + ")" } else if singleton { "HasSingleton(" + tag + ")" } else { "Compatible(receiver," + tag + "," + classId.ToString() + ")" }
-    out += "        if !" + guard + " { return " + fail + " }\n"
-    if returns != "V" { out += "        let mark = Mark()\n" }
-    if singleton && !staticCall { out += "        let receiver = Singleton(" + tag + ")\n" }
-    let call = if staticCall { "Static(" + tag + "," } else { "receiver.Call(" }
-    out += "        let answer = " + call + Quote(name) + suffix + ")\n"
-    out + TypedResult(result).Replace("    ","        ") + "    }\n"
-}
-
-// The signal ABI carries one boolean or Node ID. Never silently discard arguments.
-fun CanConnect(signal: ^json.JsonValue) -> Bool {
-    let args = Items(signal.Get("arguments"))
-    args.Len() == 0 || (args.Len() == 1 && Has(["bool","Node"],Field(args[0],"type")))
-}
 
 fun RequestedClasses(g: Game) -> List[String] {
     let types: List[String] = []
     if g.suite == "bindings" {
-        return ["Animation","Control","Curve","Engine","Gradient","TileMapLayer","Tween","Node","Node3D"]
+        return ["Animation","Control","Curve","Engine","Gradient","Image","ImageTexture","Node","Node3D",
+            "Object","Resource","Sprite2D","TileMapLayer","Tween"]
     }
     let cfg = Json(g.path + "/game.json").Get("api_classes")
     if cfg.Stringify() == "null" { return types }
@@ -129,95 +26,10 @@ fun RequestedClasses(g: Game) -> List[String] {
     types
 }
 
-fun ApiClasses(dest: String, request: List[String], all: Bool) {
-    MathBindings(dest)
-    let handlers = StringBuilder.New()
-    handlers.Append(API_HEADER + "fun ExtraSignal(id: I32, source: V) -> String {\n")
-    var n = 0
-    if all || request.Len() != 0 {
-        let file = API_ROOT + "/extension_api.json"
-        if !fs.Exists(file) { Generate("check") }
-        let api = Json(file)
-        let header = api.Get("header")
-        Require(Number(header,"version_major") == 4 && Number(header,"version_minor") == 8 && Field(header,"precision") == "single","Godot API mismatch. Run just check --api.")
-        let global: Set[String] = Set.New()
-        for item in Items(api.Get("singletons")) { global.Add(Field(item,"type")) }
-        let found: Set[String] = Set.New()
-        var calls = 0
-        var connected = 0
-        var constants = 0
-        var skipped = 0
-        var out = StringBuilder.New()
-        out.Append(API_HEADER)
-        for cls in Items(api.Get("classes")) {
-            let name = Field(cls,"name")
-            if Field(cls,"api_type") == "editor" || (!all && !Has(request,name)) { continue }
-            // Keep individual files small for the compiler and editor.
-            if n != 0 && n % 32 == 0 {
-                Write(dest + "/classes_" + n.ToString() + ".lin",out.Build())
-                out = StringBuilder.New()
-                out.Append(API_HEADER)
-            }
-            n += 1
-            found.Add(name)
-            let singleton = global.Has(name)
-            let tag = Quote(name)
-            let ty = name + "Api"
-            out.Append("pub struct " + ty + " {}\n\ndef " + ty + " {\n")
-            if singleton {
-                out.Append("    pub fun Available() -> Bool { HasSingleton(" + tag + ") }\n")
-            } else {
-                out.Append("    pub fun Available() -> Bool { ClassExists(" + tag + ") }\n")
-                if cls.Get("is_instantiable").Stringify() == "true" {
-                    out.Append("    pub fun New() -> V { if !ClassExists(" + tag + ") { return V{} }; NewObject(" + tag + ") }\n")
-                }
-            }
-            for method in Items(cls.Get("methods")) {
-                let code = ApiMethod(name,n,singleton,method)
-                if code == "" { skipped += 1; continue }
-                out.Append(code)
-                calls += 1
-            }
-            for signal in Items(cls.Get("signals")) {
-                if !CanConnect(signal) { continue }
-                let key = Field(signal,"name")
-                let id = (1000 + connected).ToString()
-                let receiver = if singleton { "Singleton(" + tag + ")" } else { "receiver" }
-                let arg = if singleton { "" } else { "receiver: V" }
-                out.Append("    pub fun On" + Pascal(key) + "(" + arg + ") -> Signal { Signal{source:" + receiver + ".Id();kind:" + id + "} }\n")
-                handlers.Append("    if id == " + id + " && Compatible(source," + tag + "," + n.ToString() + ") { return " + Quote(key) + " }\n")
-                connected += 1
-            }
-            out.Append("}\n")
-            for group in Items(cls.Get("enums")) {
-                for value in Items(group.Get("values")) {
-                    out.Append("pub const API_" + name.ToUpper() + "_" + Field(value,"name") + " = " + Number(value,"value").ToString() + "\n")
-                    constants += 1
-                }
-            }
-            out.Append("\n")
-        }
-        for name in request { Require(found.Has(name),"Unknown Godot runtime class in api_classes: " + name) }
-        Write(dest + "/classes.lin",out.Build())
-        Println("Godot.Lin Variant API: " + n.ToString() + " classes, " + calls.ToString() + " methods, " + connected.ToString() + " signal routes, " + constants.ToString() + " enum constants, skipped " + skipped.ToString() + " virtual/variadic methods")
+fun ApiClasses(dest: String, request: List[String], all: Bool, web: Bool) {
+    let ready = fs.Exists(API_ROOT + "/extension_api.json") && fs.Exists(API_ROOT + "/gdextension_interface.json")
+    if (all || request.Len() != 0) && !ready { Generate("check") }
+    for file in godot_bindgen.HostBindings(API_ROOT,request,all,web) {
+        Write(dest + "/" + file.name,file.content)
     }
-    handlers.Append("    \"\"\n}\n")
-    Write(dest + "/extra_signals.lin",handlers.Build())
-    // One class tag per requested Godot type. Slot zero is unused.
-    let tags = "@file:NoGC\n@file:When(BuildTarget.ARCH != .Wasm32)\n@file:Unsafe\n\n"
-    Write(dest + "/class_tags.lin",tags + "unsafe var apiTags: Array[USize," + (n+1).ToString() + "] = Array.Zero()\n")
-    ExtendSignals(dest + "/signals.lin")
-}
-
-// Use the pinned listener registry for generated signals too. Fail the build on ABI drift.
-fun ExtendSignals(path: String) {
-    let original = Read(path)
-    let old = " || signal.kind as I64 >= signals.Len() { return false }\n    let source = AsClass(Resolve(signal.source),tags[signalTypes[signal.kind]])"
-    let arg = "(&signals[signal.kind]) as USize"
-    Require(original.Split(old).Len() == 2 && original.Split(arg).Len() == 2,"Check Godot.Lin signal ABI")
-    var extra = " { return false }\n    var source = Resolve(signal.source)\n    var name = TextArg{}\n    var key: USize = 0\n"
-    extra += "    if signal.kind >= 1000 {\n        if !BindExtraName(signal,&name) { return false }\n        key = (&name.raw) as USize\n"
-    extra += "    } else {\n        if signal.kind as I64 >= signals.Len() { return false }\n        source = AsClass(source,tags[signalTypes[signal.kind]])\n        key = " + arg + "\n    }\n"
-    extra += "    defer { if signal.kind >= 1000 { DropText(&name,21) } }"
-    Write(path,original.Replace(arg,"key").Replace(old,extra))
 }

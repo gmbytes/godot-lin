@@ -219,6 +219,7 @@ pub fun Main() -> I64 {
 		return 0
 	}
 	if cmd == "binding-all" {
+		process.Set("APPDATA", Absolute("bin/test_appdata"))
 		CheckBindingTargets()
 		return 0
 	}

@@ -27,15 +27,6 @@ fun Compatible(receiver: V, owner: String, classId: I32) -> Bool {
     AsClass(obj,apiTags[classId]) != 0
 }
 
-// StringName storage must live through connect/disconnect and then be destroyed.
-fun BindExtraName(signal: Signal, name: *TextArg) -> Bool {
-    let mark = Mark()
-    defer { ReleaseTo(mark) }
-    let text = ExtraSignal(signal.kind,Obj(signal.source))
-    if text.Len() == 0 { return false }
-    pin (text) { return InitText(name,text.AsPtr(),text.Len(),21) }
-}
-
 fun StackHeight() -> I32 { valueTop }
 
 fun DataAt(index: I32) -> USize { (&valueStack[index]) as USize }
@@ -102,14 +93,6 @@ fun StackPut(kind: I32, data: USize, n: I32) -> I32 {
         let clone = copyVariant as ffi.CFunc[(USize,USize) -> Unit]
         clone(dest,(&kept[token & 511]) as USize)
     } else if kind == 4 || kind == 21 || kind == 22 || kind == -1 {
-        if kind == 21 {
-            let slot = CachedName(data as *U8,n,true)
-            if slot >= 0 {
-                PackValue(dest,21,(&nameCache[slot].text.raw) as USize)
-                valueTop = next
-                return next
-            }
-        }
         let t = if kind == -1 { 21 as I32 } else { kind }
         var text = TextArg{}
         if !InitText(&text,data as *U8,n as I64,t) { return 0 }
@@ -177,17 +160,15 @@ fun StackCall(i: I32, data: *U8, n: I32, args: *I32, argc: I32) -> I32 {
         if args[j] <= 0 || args[j] > valueTop { return 0 }
         ptrs[j] = DataAt(args[j])
     }
-    let slot = CachedName(data,n,false)
     var temp = TextArg{}
-    if slot < 0 && !InitText(&temp,data,n as I64,21) { return 0 }
-    let key = if slot < 0 { &temp.raw } else { &nameCache[slot].text.raw }
+    if !InitText(&temp,data,n as I64,21) { return 0 }
     let call = F_variant_call()
     var error = CallError{}
     valueTop += 1
     let next = valueTop
-    call(DataAt(i),key,ptrs.AsPtr() as USize,argc as I64,DataAt(next),&error)
+    call(DataAt(i),&temp.raw,ptrs.AsPtr() as USize,argc as I64,DataAt(next),&error)
     // Godot borrows the name synchronously, including during reentrant callbacks.
-    if slot < 0 { DropText(&temp,21) }
+    DropText(&temp,21)
     if error.error != 0 {
         StackPop(next-1)
         return 0

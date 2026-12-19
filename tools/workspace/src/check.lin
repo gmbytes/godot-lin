@@ -52,14 +52,40 @@ fun EditorTests(game: String, bench: Bool) {
 fun CheckBindingTargets() {
 	let dest = "bin/reports/bindings"
 	Dir(dest)
-	for platform in ["linux", "android", "android-arm64", "macos", "ios"] {
+	let work = Temp(API_ROOT)
+	defer { RemoveTree(work) }
+	StageApiProbe(work + "/native",false,false)
+	StageApiProbe(work + "/web",true,false)
+	for platform in ["windows", "web", "linux", "android", "android-arm64", "macos", "ios"] {
+		let local = platform == "windows" || platform == "web"
 		let apple = platform == "ios" || platform == "macos"
-		let compiler = PatchedCompiler(if apple { "apple" } else { "elf" })
+		let compiler = if local { Compiler() } else { PatchedCompiler(if apple { "apple" } else { "elf" }) }
 		let mode = if platform == "ios" { "--static" } else { "--shared" }
-		let ext = if platform == "ios" { ".a" } else if apple { ".dylib" } else { ".so" }
-		let output = dest + "/" + OutputName(platform) + ext
-		Run(compiler, ["build", BINDING + "/tests/probe", "--bare", "--no-cache", mode, "--target", Target(platform), "-o", output], "", "")
-		Require(fs.Exists(output) && Read(output).Contains("lin_godot_init"), "Missing GDExtension entry: " + output)
+		let ext = match platform {
+			"windows" => ".dll"
+			"web" => ".wasm"
+			"ios" => ".a"
+			"macos" => ".dylib"
+			_ => ".so"
+		}
+		let leaf = OutputName(platform) + ext
+		let target = Target(platform)
+		// The binding recipe already built the standalone Windows and Web probes.
+		if !local {
+			let output = dest + "/" + leaf
+			Run(compiler, ["build", BINDING + "/tests/probe", "--bare", "--no-cache", mode, "--target", target, "-o", output], "", "")
+			Require(fs.Exists(output) && Read(output).Contains("lin_godot_init"), "Missing GDExtension entry: " + output)
+		}
+		let source = work + (if platform == "web" { "/web" } else { "/native" })
+		let output = dest + "/api_" + leaf
+		if platform == "ios" {
+			AppleHostArchive(compiler,source,target,output)
+		} else {
+			Run(compiler, ["build", source, "--no-cache", mode, "--target", target, "-o", output], "", "")
+		}
+		Require(fs.Exists(output) && Read(output).Contains("check_api"), "Missing typed API probe: " + output)
+		if ext == ".so" { CheckElf(output,target) }
+		Println("PASS " + target + " hosted API (compile only)")
 	}
 	Run("node", ["tests/binding_nogc.mjs", Absolute(PatchedCompiler("elf")), Absolute(PatchedCompiler("apple"))], "", "")
 	Println("PASS Godot.Lin bare cross-builds (compile only)")
@@ -78,6 +104,14 @@ fun Generate(mode: String) {
 	Println(text.Trim())
 }
 
+// Exercise the same generated methods in the full API check and the smaller
+// per-architecture build. The hosted probe is separate from the bare one.
+fun StageApiProbe(work: String, web: Bool, all: Bool) {
+    StageBinding(work,web,["Node","Node3D","Sprite2D","Engine"],all)
+    Copy("tests/runtime/api_check/lin.toml",work + "/lin.toml")
+    Copy("tests/runtime/api_check/main.lin",work + "/src/main.lin")
+}
+
 fun CheckApiClasses() {
     let work = Temp(API_ROOT)
     StageBinding(work,false,[],true)
@@ -85,6 +119,9 @@ fun CheckApiClasses() {
     StageFeatures(work,Features(STARTER),false)
     Run(Compiler(),["check",work + "/godot","--deny-warnings"],"",API_ROOT + "/classes.log")
     Run(Compiler(),["check",work + "/services","--deny-warnings"],"",API_ROOT + "/services.log")
+    let wasm = work + "/wasm"
+    StageApiProbe(wasm,true,true)
+    Run(Compiler(),["build",wasm,"--target",WEB,"--shared","--no-cache","-o",work + "/api.wasm"],"",API_ROOT + "/classes_wasm.log")
     Run("node",["tests/nogc.mjs",Absolute(Compiler()),work],"","")
     RemoveTree(work)
     Println("PASS Godot.Lin generated API type check")
@@ -333,7 +370,7 @@ fun CheckWorkspace() {
 		if !fs.IsDirectory(name) { CheckBuildFile(name) }
 	}
 	CheckFeatureContracts()
-	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/web.lin", "src/codes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml"] {
+	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/lifecycle.lin", "src/web.lin", "src/codes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml", "tools/bindgen/host_api.lin", "tools/bindgen/host_web.lin"] {
 		Require(IsExact(BINDING + "/" + part), "Missing Godot.Lin binding: " + part)
 	}
 	_ = ServiceSources()

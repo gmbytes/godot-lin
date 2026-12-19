@@ -32,6 +32,15 @@ fun InspectSymbols(file: String, temp: String) -> String {
 	Read(log)
 }
 
+// Static hosted code borrows Lin strings and needs the runtime symbols. Keep
+// this flag local to one archive so a following bare build stays independent.
+fun AppleHostArchive(compiler: String, source: String, target: String, output: String) {
+	let previous = os.Env("LIN_GAME_APPLE_HOST")
+	process.Set("LIN_GAME_APPLE_HOST","1")
+	defer { process.Set("LIN_GAME_APPLE_HOST",previous) }
+	Run(Absolute(compiler),["build","--no-cache","--target",target,"--static","-o",Absolute(output)],source,"")
+}
+
 fun AppleProbe(g: Game, compiler: String, work: String) {
 	let ios = g.platform == "ios"
 	let min = if ios { "14.0" } else { "11.0" }
@@ -46,9 +55,7 @@ fun AppleProbe(g: Game, compiler: String, work: String) {
 	let symbol = "@Export(\"lin_godot_init\")"
 	Require(Read(entry).Split(symbol).Len() == 2, "Expected one Godot entry")
 	Write(entry,Read(entry).Replace(symbol,"@Export(\"lin_game_entry\")"))
-	process.Set("LIN_GAME_APPLE_HOST","1")
-	Run(Absolute(compiler),["build","--no-cache","--target",g.target,"--static","-o",Absolute(raw)],source,"")
-	process.Set("LIN_GAME_APPLE_HOST","0")
+	AppleHostArchive(compiler,source,g.target,raw)
 	let ar = Llvm("llvm-ar")
 	Run(ar,["x",Absolute(raw),"lin_mod.o"],tmp,"")
 	Run(ar,["--format=darwin","rcs",Absolute(lib),"lin_mod.o"],tmp,"")

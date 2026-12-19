@@ -42,7 +42,12 @@ fun WireSize(typeId: I32) -> I32 {
 }
 
 fun WebInstance(value: V, name: String) -> Bool {
-    value.Type() == 24 && value.Call("is_class",Str(name)).Boolean()
+    if value.Type() != 24 { return false }
+    pin (name) {
+        var arg = WebArg{kind:21;data:name.AsPtr() as I32;size:name.Len() as I32}
+        var ok: U8 = 0
+        return WebTyped(value.slot,"Object","is_class",(&arg) as USize,1,1,(&ok) as USize) != 0 && ok != 0
+    }
 }
 
 // Web and WeChat use the host's is_class dispatch, never native class pointers.
@@ -75,21 +80,23 @@ fun WebCall(id: I64, ptr: USize, result: USize, owner: String, method: String, r
     let obj = if owner == "Input" { Singleton("Input") } else if resource { WebResource(id) } else { Obj(id) }
     if !WebInstance(obj,owner) || param.Len() > 16 { return false }
     let args = ptr as *USize
-    var slots: Array[I32,16] = Array.Zero()
+    var values: Array[WebArg,16] = Array.Zero()
     for i in 0..param.Len() {
         let t = param[i]
         let p = args[i]
         if t == 21 || t == 4 {
             let a = p as *TextArg
-            slots[i] = StackPut(t,a.raw,a.len)
-        } else if t == 24 { slots[i] = WebResource(*(p as *I32) as I64).slot } else { slots[i] = StackPut(t,p,WireSize(t)) }
-        if slots[i] <= 0 { return false }
+            values[i] = WebArg{kind:t;data:a.raw as I32;size:a.len}
+        } else if t == 24 {
+            values[i] = WebSlot(t,WebResource(*(p as *I32) as I64).slot)
+        } else { values[i] = WebValue(t,p) }
     }
-    var index: I32 = 0
-    pin (method) { index = StackCall(obj.slot,method.AsPtr(),method.Len() as I32,slots.AsPtr(),param.Len() as I32) }
+    if returns != 0 && result == 0 { return false }
+    let raw = returns != 0 && returns != 4 && returns != 24
+    let kind: I32 = if returns == 0 { -1 } else { returns }
+    let index = WebTyped(obj.slot,owner,method,values.AsPtr() as USize,param.Len() as I32,kind,if raw { result } else { 0 })
     if index <= 0 { return false }
-    if returns == 0 { return true }
-    if result == 0 { return false }
+    if returns == 0 || raw { return true }
     if returns == 24 {
         let dest = result as *USize
         *dest = V{ slot: index }.Id() as USize
@@ -100,8 +107,7 @@ fun WebCall(id: I64, ptr: USize, result: USize, owner: String, method: String, r
         response[2] = StackGet(index,4,response[0] as USize,response[1])
         return response[2] >= 0
     }
-    let size = WireSize(returns)
-    size > 0 && StackGet(index,returns,result,size) == size
+    false
 }
 
 fun InitText(arg: *TextArg, data: *U8, size: I64, kind: I32) -> Bool {
@@ -134,25 +140,25 @@ fun Lookup(owner: I64, data: *U8, size: I64, kind: I32) -> I64 {
     defer { ReleaseTo(mark) }
     let source = Obj(owner)
     if !WebInstance(source,"Node") { return 0 }
-    let path = V{ slot: StackPut(22,data as USize,size as I32) }
-    let obj = source.Call("get_node_or_null",path)
+    var path = WebArg{kind:22;data:data as I32;size:size as I32}
+    let obj = V{slot:WebTyped(source.slot,"Node","get_node_or_null",(&path) as USize,1,24,0)}
     if WebInstance(obj,WebClass(kind)) { return obj.Id() }
     0
 }
 
 fun WriteLabel(id: I64, data: *U8, size: I64) -> Bool {
-    let mark = Mark()
-    defer { ReleaseTo(mark) }
-    let label = Obj(id)
-    WebInstance(label,"Label") && label.Call("set_text",Utf8(data,size)).slot > 0
+    if !ValidBytes(data,size) { return false }
+    var text = TextArg{raw:data as USize;len:size as I32}
+    var arg = (&text) as USize
+    Call(id,OP_LABEL_SET_TEXT,(&arg) as USize,0)
 }
 
 fun SetFlag(id: I64, key: I32, value: Bool) -> Bool {
-    let mark = Mark()
-    defer { ReleaseTo(mark) }
-    let obj = Obj(id)
-    if key == 1 { return WebInstance(obj,"CanvasItem") && obj.Call("set_visible",Flag(value)).slot > 0 }
-    key == 2 && WebInstance(obj,"BaseButton") && obj.Call("set_disabled",Flag(value)).slot > 0
+    if key != 1 && key != 2 { return false }
+    var flag: U8 = if value { 1 } else { 0 }
+    var arg = (&flag) as USize
+    let op = if key == 1 { OP_CANVASITEM_SET_VISIBLE } else { OP_BASEBUTTON_SET_DISABLED }
+    Call(id,op,(&arg) as USize,0)
 }
 
 fun Move(id: I64, x: I32, y: I32) -> Bool {
@@ -164,8 +170,12 @@ fun CreateNode(kind: I32) -> I64 {
     defer { ReleaseTo(mark) }
     if WebMode(kind) != 1 { return 0 }
     let cls = WebClass(kind)
-    if !Singleton("ClassDB").Call("can_instantiate",Key(cls)).Boolean() { return 0 }
-    NewObject(cls).Id()
+    pin (cls) {
+        var name = WebArg{kind:21;data:cls.AsPtr() as I32;size:cls.Len() as I32}
+        var ok: U8 = 0
+        if WebTyped(-1,"ClassDB","can_instantiate",(&name) as USize,1,1,(&ok) as USize) == 0 || ok == 0 { return 0 }
+        return V{slot:WebTyped(-1,"ClassDB","instantiate",(&name) as USize,1,0,0)}.Id()
+    }
 }
 
 fun ChangeParent(id: I64, child: I64, add: Bool) -> Bool {
@@ -174,22 +184,29 @@ fun ChangeParent(id: I64, child: I64, add: Bool) -> Bool {
     let a = Obj(id)
     let b = Obj(child)
     if !WebInstance(a,"Node") || !WebInstance(b,"Node") { return false }
-    let old = b.Call("get_parent").Id()
+    let parent = Node{id:id}
+    let target = Node{id:child}
+    let old = target.GetParent().id
     if add {
-        if old != 0 || a.Call("is_queued_for_deletion").Boolean() || b.Call("is_queued_for_deletion").Boolean() || b.Call("is_ancestor_of",a).Boolean() { return false }
-        _ = a.Call("add_child",b)
-    } else {
-        if old != id { return false }
-        _ = a.Call("remove_child",b)
-    }
-    Obj(child).Valid() && b.Call("get_parent").Id() == (if add { id } else { 0 })
+        if old != 0 || (parent.IsQueuedForDeletion() ?? true) || (target.IsQueuedForDeletion() ?? true) { return false }
+        var ancestor: U8 = 0
+        var other = WebSlot(24,a.slot)
+        if WebTyped(b.slot,"Node","is_ancestor_of",(&other) as USize,1,1,(&ancestor) as USize) == 0 || ancestor != 0 { return false }
+    } else if old != id { return false }
+    var arg = WebSlot(24,b.slot)
+    let method = if add { "add_child" } else { "remove_child" }
+    if WebTyped(a.slot,"Node",method,(&arg) as USize,1,-1,0) == 0 { return false }
+    Obj(child).Valid() && target.GetParent().id == (if add { id } else { 0 })
 }
 
 fun DropNode(id: I64) -> Bool {
     let mark = Mark()
     defer { ReleaseTo(mark) }
     let node = Obj(id)
-    if !WebInstance(node,"Node") || node.Call("get_parent").Id() != 0 || node.Call("is_inside_tree").Boolean() || node.Call("is_queued_for_deletion").Boolean() { return false }
+    let target = Node{id:id}
+    if !WebInstance(node,"Node") || target.GetParent().id != 0 || (target.IsInsideTree() ?? true) ||
+        (target.IsQueuedForDeletion() ?? true) { return false }
+    // Object.free is a dynamic engine operation with no public MethodBind.
     _ = node.Call("free")
     !Obj(id).Valid()
 }
@@ -198,10 +215,10 @@ fun LoadResource(kind: I32, data: *U8, size: I64) -> I64 {
     if WebMode(kind) != 2 || size == 0 || !ValidBytes(data,size) { return 0 }
     let mark = Mark()
     defer { ReleaseTo(mark) }
-    let loader = Singleton("ResourceLoader")
-    let path = Utf8(data,size)
-    if !loader.Call("exists",path).Boolean() { return 0 }
-    let resource = loader.Call("load",path)
+    var path = WebArg{kind:4;data:data as I32;size:size as I32}
+    var exists: U8 = 0
+    if WebTyped(-1,"ResourceLoader","exists",(&path) as USize,1,1,(&exists) as USize) == 0 || exists == 0 { return 0 }
+    let resource = V{slot:WebTyped(-1,"ResourceLoader","load",(&path) as USize,1,24,0)}
     if !WebInstance(resource,WebClass(kind)) { return 0 }
     for i in 0..128 {
         if resources[i] == 0 {

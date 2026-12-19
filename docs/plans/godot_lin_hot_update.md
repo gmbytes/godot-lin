@@ -80,7 +80,7 @@ _ = button.SetDisabled(false)
 所有场景操作在主线程执行。以 `SetPosition` 为例，两端的执行时序不同。
 
 - **原生**　Godot 经[扩展入口](../../framework/templates/game_host/native.lin)提供函数地址查询器。[绑定](../../plugins/godot-lin-binding/src/native.lin)在启动时解析并缓存 C 接口，通过 `classdb_get_method_bind` 按声明类、方法名和签名哈希获取 MethodBind。[节点适配](../../plugins/godot-lin-binding/src/nodes.lin)按实例 ID 重新获取对象，检查类型并在栈上构造 `Vector2`，最后调用 `object_method_bind_ptrcall`。`true` 表示对象检查通过且已调用方法。
-- **Web 和微信**　[导入函数](../../framework/bindings/variant_web.lin)与[双 WASM 适配](../../framework/platforms/web/lin_host.js)把值传给 [LinHost](../../framework/platforms/web/lin_host/)。Godot 持有原生 Variant，Lin 侧用整数句柄访问，不能跨实例传裸指针。
+- **Web 和微信**　[类型化协议](../../framework/bindings/typed_web.lin)传递固定签名的参数与返回类型，[动态调用](../../framework/bindings/variant_web.lin)使用 `gd_callv`。[双 WASM 适配](../../framework/platforms/web/lin_host.js)把值传给 [LinHost](../../framework/platforms/web/lin_host/)。Godot 持有原生 Variant，Lin 侧用整数句柄访问，不能跨实例传裸指针。
 
 ### 从 Godot 生成绑定
 
@@ -88,12 +88,14 @@ _ = button.SetDisabled(false)
 
 | 输入 | 生成和检查 |
 |---|---|
-| `--dump-gdextension-interface-json` | `gdextension_interface.json` 描述 C 类型、句柄、回调与函数签名。生成 `abi.lin` 和 `interface.lin`，核对 7 个结构体、69 个字段偏移、32 个 C 接口。原生 64 位布局在启动时用 `SizeOf` 和 `OffsetOf` 复核。 |
-| `--dump-extension-api` | `extension_api.json` 提供精度、类型大小、继承、方法参数和哈希。校验 296 个 MethodBind 哈希与 2 个内置数组方法。生成 `values.lin`、`codes.lin`、`tables.lin`、`scene.lin` 及宿主数据 `schema.json`。选择 39 个类、86 组属性和 26 个信号。 |
+| `--dump-gdextension-interface-json` | `gdextension_interface.json` 描述 C 类型、句柄、回调与函数签名。生成 `abi.lin` 和 `interface.lin`，核对 7 个结构体、69 个字段偏移、33 个 C 接口。原生 64 位布局在启动时用 `SizeOf` 和 `OffsetOf` 复核。 |
+| `--dump-extension-api` | `extension_api.json` 提供精度、类型大小、继承、方法参数和哈希。校验 296 个基础 MethodBind 哈希与 6 个内置容器方法。生成 `values.lin`、`codes.lin`、`tables.lin`、`scene.lin` 及宿主数据 `schema.json`。选择 39 个类、86 组属性和 26 个信号。 |
+
+按需生成的 `*Api` 与场景绑定使用同一个[生成器](../../plugins/godot-lin-binding/tools/bindgen/)。工作区传入 `api_classes` 和目标平台，输出进入临时构建目录。相同方法的基础绑定与按需接口共用已解析的 MethodBind。原生以临时名称查找其他方法，首次解析后只保留方法地址和类标签。动态和变参调用保留 Variant。
 
 ### 无 GC 的边界
 
-整个绑定包声明 `bare = true`，每个绑定源文件使用 `@file:NoGC`。六份生成的 Lin 源文件没有托管字符串参数、`pin` 或 `HAS_GC` 分支。`just unit` 会排除手写的 `hosted.lin` 后单独链接全部生成的场景方法和数学构造器。初始化、节点查找、属性读写、参数转换和错误路径都受约束。新增方法如果需要创建托管对象，应改为借用调用方缓冲区或把分配移到宿主。
+整个绑定包声明 `bare = true`，每个绑定源文件使用 `@file:NoGC`。基础绑定的六份生成源码没有托管字符串参数、`pin` 或 `HAS_GC` 分支。`just unit` 会排除手写的 `hosted.lin` 后单独链接全部生成的场景方法和数学构造器。初始化、节点查找、属性读写、参数转换和错误路径都受约束。新增方法如果需要创建托管对象，应改为借用调用方缓冲区或把分配移到宿主。
 
 - **字符串**　带运行时的游戏可以使用原有的字符串接口。通过 `pin` 在本次调用期间借用已有 UTF-8 数据。独立 `--bare` 构建使用 `GetLabelUtf8` 等指针和字节长度接口，避免引用 Lin 字符串运行时。字符串格式化由调用方负责。
 - **数组**　`BorrowBytes` 检查长度后返回限于当前 Variant 生命周期的视图。跨调用保留的数据由宿主复制。`ReturnWords` 从调用方缓冲区写入 Godot 管理的数组。禁止将借用指针保存到下一帧。

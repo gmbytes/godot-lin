@@ -1,0 +1,30 @@
+//! Keep scalar, text, math, object, Ref, container and dynamic paths in the
+//! cross-target builds. This compile probe only reads from its supplied object.
+@file:NoGC
+import godot
+
+@Export("check_api")
+pub fun CheckApi(slot: I32) -> I64 {
+    let mark = godot.Mark()
+    let receiver = godot.V{slot:slot}
+    let first = godot.NodeApi.GetProcessPriority(receiver) ?? -1
+    let second = receiver.Call("get_process_priority").Integer()
+    let name = godot.NodeApi.GetName(receiver)
+    let parent = godot.NodeApi.GetParent(receiver)
+    let texture = godot.Sprite2DApi.GetTexture(receiver)
+    var result = first + second + name.Type() as I64 + parent.Id() + texture.Id()
+    if let .Some(transform) = godot.Node3DApi.GetTransform(receiver) {
+        result += transform.origin.x as I64
+    }
+    if let .Some(rotation) = godot.Node3DApi.GetQuaternion(receiver) {
+        result += rotation.w as I64
+    }
+    if let .Some(nodes) = godot.NodeApi.GetChildren(receiver,false).AsArray() {
+        result += nodes.Size()
+    }
+    if let .Some(info) = godot.EngineApi.GetVersionInfo().AsDictionary() {
+        result += info.GetInt("minor") ?? -1
+    }
+    godot.ReleaseTo(mark)
+    result
+}

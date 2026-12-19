@@ -25,7 +25,9 @@ fun StandaloneSource(id: String, game: String, dir: String, sdk: String) {
 	Write(dir+"/justfile",Read("tools/sdk/standalone.just").Replace("@GAME@",id))
 	Copy("tools/just/lin.just",dir+"/bootstrap/lin.just")
 	Copy(DEPENDENCIES,dir+"/bootstrap/dependencies.json")
-	for name in ["workspace/lin.toml","workspace/src/files.lin","workspace/src/archive.lin","workspace/src/sdk_lock.lin","shared/process/lin.toml","shared/process/src/process.lin"] {
+	// Bootstrap runs before the SDK (including godot_bindgen) has been restored.
+	Copy("tools/sdk/bootstrap.toml",dir+"/bootstrap/workspace/lin.toml")
+	for name in ["workspace/src/files.lin","workspace/src/archive.lin","workspace/src/sdk_lock.lin","shared/process/lin.toml","shared/process/src/process.lin"] {
 		Copy("tools/"+name,dir+"/bootstrap/"+name)
 	}
 	Copy("tools/sdk/bootstrap.lin",dir+"/bootstrap/workspace/src/main.lin")

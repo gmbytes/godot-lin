@@ -356,6 +356,106 @@
       }
       return Number.isFinite(screenValues[index]) ? screenValues[index] : 0;
     }
+    // Version 1. Each argument is three little-endian words in Lin memory:
+    // Variant.Type, byte offset or borrowed slot, and byte length (-1 for a slot).
+    // Godot owns every object and temporary Variant. No pointer crosses heaps.
+    const widths = [0,1,8,8,0,8,8,16,16,12,12,24,16,16,16,16,24,36,48,64,16];
+    function putLin(kind,p,n) {
+      const target = reserve(n);
+      copyIn(target,p,n);
+      return engine.put(kind,target,n);
+    }
+    function putAscii(p,text) {
+      const bytes = new Uint8Array(engine.memory(),p,text.length);
+      for (let i=0; i<text.length; i++) bytes[i] = text.charCodeAt(i);
+    }
+    function typedCall(version,index,owner,ownerSize,name,length,args,count,returns,dest) {
+      if (version !== 1 || !engine || index === 0 || index < -2 || count < 0 ||
+          count > (index === -2 ? 14 : 16) || returns < -1 || returns > 38 ||
+          ownerSize <= 0 || ownerSize > 256 || length <= 0 || length > 256) return 0;
+      const bytes = memory().byteLength;
+      const width = widths[returns] || 0;
+      if (!owner || !name || (owner>>>0)+ownerSize > bytes || (name>>>0)+length > bytes ||
+          (count && !args) || (args & 3) || (args>>>0)+12*count > bytes ||
+          (dest && (!width || (dest>>>0)+width > bytes))) return 0;
+      const mark = engine.top();
+      let keep = mark;
+      try {
+        // Static calls go through Godot's ClassDB with the class and method
+        // names as the two leading StringName arguments.
+        const stat = index === -2;
+        const slots = new Int32Array(16);
+        let argc = 0;
+        if (stat) {
+          const p = reserve(7);
+          putAscii(p,"ClassDB");
+          index = engine.put(-1,p,7);
+          slots[argc++] = putLin(21,owner,ownerSize);
+          slots[argc++] = putLin(21,name,length);
+          if (!slots[0] || !slots[1]) return 0;
+        } else if (index === -1) index = putLin(-1,owner,ownerSize);
+        if (index <= 0) return 0;
+        const receiver = engine.type(index);
+        if (receiver !== 24) {
+          if (receiver !== 27 && receiver !== 28) return 0;
+          const type = decode(new Uint8Array(memory(),owner>>>0,ownerSize));
+          if (type !== (receiver === 28 ? "Array" : "Dictionary")) return 0;
+        }
+        const frame = new Int32Array(memory(),args>>>0,count*3);
+        for (let i=0; i<frame.length; i+=3) {
+          const kind = frame[i], data = frame[i+1], size = frame[i+2];
+          if (kind < 0 || kind > 38) return 0;
+          if (size === -1) {
+            if (data <= 0 || data > mark || (kind && kind < 23)) return 0;
+            const actual = engine.type(data);
+            if (actual < 0 || (kind && actual !== kind && !(kind === 24 && actual === 0))) return 0;
+            slots[argc++] = data;
+          } else {
+            const text = kind === 4 || kind === 21 || kind === 22;
+            if (size < 0 || size > 16777216 || (size && !data) || (data>>>0)+size > bytes ||
+                (!text && (!widths[kind] || widths[kind] !== size))) return 0;
+            const slot = putLin(kind,data,size);
+            if (!slot) return 0;
+            slots[argc++] = slot;
+          }
+        }
+        const p = reserve(320);
+        if (stat) {
+          const method = "class_call_static";
+          length = method.length;
+          putAscii(p,method);
+        } else copyIn(p,name,length);
+        new Int32Array(engine.memory(),p+256,16).set(slots);
+        const value = engine.call(index,p,length,p+256,argc);
+        if (value <= mark) return 0;
+        if (returns === -1) return 1;
+        const actual = engine.type(value);
+        if (actual < 0 || (returns && actual !== returns && !(returns === 24 && actual === 0))) return 0;
+        if (dest) {
+          // The engine call can re-enter Lin or grow either memory.
+          const src = reserve(width);
+          if (engine.get(value,returns,src,width) !== width) return 0;
+          new Uint8Array(memory(),dest>>>0,width).set(new Uint8Array(engine.memory(),src,width));
+          return 1;
+        }
+        // Compact arguments down to one borrowed return slot when possible.
+        if (value === mark+1) { keep = value; return value; }
+        const ticket = engine.keep(value);
+        // All persistent slots may be in use. Dispatch already happened, so
+        // preserve the result and its arguments until the caller's ReleaseTo.
+        // Losing a newly created Node here would leave it detached forever.
+        if (!ticket) { keep = value; return value; }
+        try {
+          engine.pop(mark);
+          const ptr = reserve(4);
+          new Int32Array(engine.memory(),ptr,1)[0] = ticket;
+          const slot = engine.put(-2,ptr,4);
+          if (slot !== mark+1) return 0;
+          keep = slot;
+          return slot;
+        } finally { engine.drop(ticket); }
+      } finally { engine.pop(keep); }
+    }
     const imports = {env: {
       gd_screen: screenValue,
       gd_mobile: () => game.mobile && typeof wx.getStorageSync === "function" ? 1 : 0,
@@ -393,11 +493,8 @@
       gd_drop: ticket => engine.drop(ticket),
       gd_signal: (...args) => engine.signal(...args),
       gd_command(op,param) { instance.exports.lin_command(op,param,0); return 1; },
-      gd_put(kind,p,n) {
-        const dest = reserve(n);
-        copyIn(dest,p,n);
-        return engine.put(kind,dest,n);
-      },
+      gd_put: putLin,
+      gd_typed: typedCall,
       gd_get(index,kind,p,n) {
         const src = reserve(n);
         const size = engine.get(index,kind,src,n);
