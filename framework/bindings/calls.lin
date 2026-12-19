@@ -63,7 +63,35 @@ def V {
         for i in 0..n { if bytes[i] != text.ByteAt(i) { return false } }
         true
     }
-    pub fun Get(self, key: String) -> V { self.Call("get",Str(key)) }
+    pub fun Get(self, key: String) -> V {
+        if key.Len() > 16777216 { return V{} }
+        fixed (key) { return V{ slot: StackGetProp(self.slot,key.AsPtr(),key.Len() as I32) } }
+    }
+    pub fun Set(self, key: String, value: V) -> Bool {
+        if key.Len() > 16777216 { return false }
+        fixed (key) { return StackSetProp(self.slot,key.AsPtr(),key.Len() as I32,value.slot) }
+    }
+    pub fun HasSignal(self, name: String) -> Bool {
+        if name.Len() > 16777216 { return false }
+        fixed (name) { return StackHasSignal(self.slot,name.AsPtr(),name.Len() as I32) }
+    }
+    pub fun SetDeferred(self, key: String, value: V) -> Bool {
+        if key.Len() > 16777216 { return false }
+        fixed (key) { return StackSetDeferred(self.slot,key.AsPtr(),key.Len() as I32,value.slot) }
+    }
+    pub fun CallDeferred(self, name: String, args: ...V) -> Bool {
+        if name.Len() > 16777216 || args.Len() > 15 { return false }
+        fixed (name) { return StackCallDeferred(self.slot,name.AsPtr(),name.Len() as I32,args,args.Len() as I32) }
+    }
+    pub fun EmitSignal(self, name: String, args: ...V) -> I64 {
+        if name.Len() > 16777216 || args.Len() > 15 { return -1 }
+        fixed (name) { return StackEmitSignal(self.slot,name.AsPtr(),name.Len() as I32,args,args.Len() as I32) }
+    }
+    pub fun GetKey(self, key: V) -> V { V{ slot: StackGetKey(self.slot,key.slot) } }
+    pub fun SetKey(self, key: V, value: V) -> Bool { StackSetKey(self.slot,key.slot,value.slot) }
+    pub fun HasSignalKey(self, key: V) -> Bool { StackHasSignalKey(self.slot,key.slot) }
+    pub fun CallKey(self, key: V, args: ...V) -> V { V{ slot: StackCallKey(self.slot,key.slot,args,args.Len() as I32) } }
+    pub fun EmitSignalKey(self, key: V, args: ...V) -> I64 { StackEmitSignalKey(self.slot,key.slot,args,args.Len() as I32) }
     pub fun Size(self) -> I64 { self.Call("size").Integer() }
     pub fun At(self, index: I64) -> V { self.Call("get",Int(index)) }
 }
