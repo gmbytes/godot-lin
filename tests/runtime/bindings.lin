@@ -198,6 +198,19 @@ fun CheckNodeCalls(t: ^Suite, button: godot.V) {
         // Cached and temporary names must both survive failures and UTF-8.
         let base = godot.Mark()
         var ok = true
+        let name = "_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef_"
+        let lengths: Array[I64,9] = [15,16,17,31,32,33,63,64,65]
+        for n in lengths {
+            let text = name.Slice(1,1 + n)
+            let firstKey = godot.Key(text)
+            let secondKey = godot.Key(text)
+            if !firstKey.Call("begins_with",godot.Str(text)).Boolean() ||
+                !secondKey.Call("begins_with",godot.Str(text)).Boolean() ||
+                secondKey.Call("length").Integer() != n { ok = false }
+            godot.ReleaseTo(base)
+        }
+        Probe(t,ok && godot.Mark() == base,"unaligned StringName cache chunks, tail and 64-byte cutoff")
+        ok = true
         let missing: Array[String,5] = ["no_method","未注册函数","no_method","不存在",
             "unknown_method_with_more_than_sixty_four_bytes_to_exercise_the_utf8_path"]
         for key in missing {
@@ -560,12 +573,30 @@ fun CheckRelease(t: ^Suite,g: ^Game) {
     Probe(t,services.Release(token) && !services.Release(token) && services.ActiveCount() == 1,"stale context token")
 }
 
+// Godot builds both the region and the map asynchronously. A physics tick
+// count alone does not tell us whether this fixture's polygon is queryable.
+fun NavigationReady() -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let region = godot.Obj(SpatialRoot().GetNode("Region").id)
+    let map = region.Call("get_navigation_map")
+    let server = godot.Singleton("NavigationServer3D")
+    if server.Call("map_get_iteration_id",map).Integer() < 1 { return false }
+    let target = godot.BoxVector3(godot.Vector3.New(2.4,0.0,1.0))
+    let point = server.Call("map_get_closest_point",map,target).AsVector3() ?? godot.Vector3{}
+    point.x > 2.39 && point.x < 2.41
+}
+
 fun SuiteStep(t: ^Suite,g: ^Game) {
     if t.step == 0 { CheckBindings(t,g) }
     if t.step >= 5 {
         // An expensive first frame can include several physics steps. Keep the
         // scene alive for two rendered frames before inspecting the WebGL canvas.
         if t.flag && t.mask > 0 && (godot.EngineApi.GetFramesDrawn() ?? 0) < t.mask { return }
+        if t.flag && !NavigationReady() {
+            if t.step < 60 { t.step += 1; return }
+            Probe(t,false,"navigation mesh did not synchronize before frame 60")
+        }
         CheckRelease(t,g)
         TestDone(t,"BINDING")
     }

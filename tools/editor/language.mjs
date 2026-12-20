@@ -75,7 +75,9 @@ function serve() {
     let maps=locations(), context=choice(), last=stamp()
     const opened=new Map()
     let api=generatedApi()
-    const server=spawn(sdk,['lsp'],{cwd:root,windowsHide:true,stdio:['pipe','pipe','inherit']})
+    // VS Code may launch this proxy outside Just with a global toolchain override.
+    const server=spawn(sdk,['lsp'],{cwd:root,windowsHide:true,stdio:['pipe','pipe','inherit'],
+        env:{...process.env,LIN_TOOLCHAIN:'local'}})
     const forward=msg=>server.stdin.write(frame(msg))
     const location=u=>{
         const file=key(fileURLToPath(u))

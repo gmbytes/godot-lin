@@ -43,9 +43,8 @@ binding-scenes: binding plugin
     {{tool}} binding-browser
 
 # 不需要 Godot，单独验证所有生成的 Lin 入口可以脱离托管运行时
-[working-directory: 'plugins/godot-lin-binding']
 binding-nogc: _tools
-    node tests/nogc.mjs
+    {{tool}} binding-nogc
 
 # 为七个目标编译裸绑定和按需生成的 API，检查 ELF 对齐，不安装游戏
 binding-all: _tools binding binding-nogc
@@ -116,6 +115,12 @@ paths *$LIN_ARGS: _tools
 [arg('LIN_NEW_HELP', long='help', short='h', value='1')]
 new $LIN_NEW_ORIENTATION='landscape' $LIN_NEW_OUTPUT=':workspace:' $LIN_NEW_HELP='' *$LIN_ARGS: _tools
     {{tool}} new
+
+# 用当前框架隔离验证移出的游戏目录。--apply 仅在签名匹配且测试通过后同步生成目录
+[arg('LIN_UPDATE_APPLY', long='apply', value='1')]
+[arg('LIN_UPDATE_KEYS', long='key-dir')]
+update-framework $LIN_GAME_DIR $LIN_UPDATE_APPLY='' $LIN_UPDATE_KEYS='': _tools
+    {{tool}} update-framework
 
 # 只预览现有工程的迁移差异，保留包名、存档和业务代码
 migrate *$LIN_ARGS: _tools

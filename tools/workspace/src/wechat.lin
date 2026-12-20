@@ -3,7 +3,7 @@ import std.fs
 import std.json
 import std.strings
 
-const MINI_VERSION = "godot-lin-for-mini-game@0.1.0"
+const MINI_VERSION = "godot-lin-for-mini-game@0.2.0-preview"
 
 fun Fingerprints(dir: String) -> Map[String,String] {
 	SafePath(dir)
@@ -34,7 +34,9 @@ fun VerifyWechatGlue(source: String) {
 	let runtime = PLUGIN + "/runtime"
 	Require(Digest(source+"/adapter.js") == Digest(runtime+"/adapter.js"),"Outdated WeChat adapter. Export again")
 	let name = "js/libs/godot.js"
-	let artifact = Json(source+"/.godot-mini-game-export.json").Get("output_artifacts").Get(name)
+	let report = Json(source+"/.godot-mini-game-export.json")
+	Require(Field(report,"exporter")+"@"+Field(report,"version") == MINI_VERSION, "Unexpected WeChat exporter. Rebuild the plugin and export again")
+	let artifact = report.Get("output_artifacts").Get(name)
 	Require(Field(artifact,"sha256") == Digest(source+"/"+name),"Modified engine glue")
 	let patch = Read(runtime+"/event_targets.js").Trim()
 	Require(patch.Len() > 0 && Read(source+"/"+name).Split(patch).Len() == 2,"Outdated canvas adapter")

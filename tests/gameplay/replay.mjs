@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
-import {read,write,save,run,json,exists,files,temporary,digest} from '../../tools/shared/host.mjs'
+import {read,write,save,run,json,exists,files,temporary,digest,spec} from '../../tools/shared/host.mjs'
 
 const id=process.env.LIN_ARGS?.trim()
 assert.match(id??'',/^[a-z][a-z0-9_]{0,47}$/,'Usage: just replay <game>')
@@ -17,8 +17,8 @@ try {
     const out=tmp.dir
     const put=(name,text)=>{assert(!exists(out+'/'+name),'Duplicate input '+name);write(out+'/'+name,text)}
     if(process.argv[3]) put('src/_fixture.lin',read(process.argv[3]))
-    put('lin.toml','[package]\nname="replay"\nversion="0.1.0"\nentry="src"\n[dependencies]\nrules={path="./rules"}\n')
-    put('rules/lin.toml','[package]\nname="rules"\nversion="0.1.0"\nentry="."\n')
+    put('lin.toml','[package]\nlin="='+spec.lin.version+'"\nname="replay"\nversion="0.1.0"\nentry="src"\n[dependencies]\nrules={path="./rules"}\n')
+    put('rules/lin.toml','[package]\nlin="='+spec.lin.version+'"\nname="rules"\nversion="0.1.0"\nentry="."\n')
     for (const [from,to] of [['fixed/gameplay','src/gameplay'],['fixed/game_rules_base','rules'],['tests/replay','src']]) {
         for (const [name,file] of files(dir+'/'+from)) {
             if (name.endsWith('.lin')) put(to+'/'+(to==='rules'?name.replace(/^game_/,''):name),read(file))

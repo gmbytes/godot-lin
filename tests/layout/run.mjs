@@ -3,7 +3,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {paths} from '../../tools/editor/preview.mjs'
-import {read,write,save,run,temporary,inside,json,digest} from '../../tools/shared/host.mjs'
+import {read,write,save,run,temporary,inside,json,digest,spec} from '../../tools/shared/host.mjs'
 import {pressDuration,resolveTap} from '../platforms/touch.mjs'
 
 const id=(process.env.LIN_ARGS||'').trim()
@@ -18,8 +18,8 @@ try {
     const out=tmp.dir
     const put=(file,body)=>write(out+'/'+file,body)
     const source=(file,name)=>put(name,read(file))
-    put('services/lin.toml','[package]\nname="services"\nversion="0.1.0"\nentry="."\nbare=true\n')
-    put('lin.toml','[package]\nname="layout_checks"\nversion="0.1.0"\nentry="src"\n[dependencies]\nservices={path="./services"}\n')
+    put('services/lin.toml','[package]\nlin="='+spec.lin.version+'"\nname="services"\nversion="0.1.0"\nentry="."\nbare=true\n')
+    put('lin.toml','[package]\nlin="='+spec.lin.version+'"\nname="layout_checks"\nversion="0.1.0"\nentry="src"\n[dependencies]\nservices={path="./services"}\n')
     for (const file of ['layout','transform','safe_area','orientation','tracks','viewport','nine_slice']) source('framework/fixed/ui/layout/'+file+'.lin','services/'+file+'.lin')
     source('framework/fixed/ui/projection/anchor.lin','services/anchor.lin')
     let points=0, expected=0, mountedAssisted=0

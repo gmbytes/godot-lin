@@ -29,11 +29,11 @@ just setup
 just run tower
 ```
 
-`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.16.1** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。
+`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.19.0** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。各个 Lin 包用 `lin = "=0.19.0"` 锁定版本。
 
 **构建约定**　项目脚本统一使用 Just，复杂逻辑使用编译后的 Lin。项目不引入 Python 或 Shell 构建脚本。第三方库和 Godot 源码构建可使用上游自己的工具链。详见[工程约定](AGENTS.md)和[工具目录](tools/readme.md)。
 
-**升级 Lin**　源码、插件和模板只支持[依赖清单](plugins/third-party/dependencies.json)锁定的版本。升级时直接迁移源码，移除旧版适配。执行 `just setup` 和 `just lin version`，再为各目标重新构建固定包和更新包。不要把旧版 `game.lbc` 投放到新版运行时。Windows、Linux 和 Android 首次构建游戏时，工具会用 Git 获取锁定的 Lin 源码，在 `bin/` 内构建修正过的原生编译器。WASM、编辑器语言服务及 `just lin` 仍使用官方 SDK。平台差异与验证方法见[工具链说明](docs/validation.md#lin-工具链)。
+**升级 Lin**　源码、插件和模板只支持[依赖清单](plugins/third-party/dependencies.json)锁定的版本。升级时直接迁移源码，移除旧版适配。执行 `just setup` 和 `just lin version`，再为各目标重新构建固定包和更新包。不要把旧版 `game.lbc` 投放到新版运行时。Windows、WASM 和语言服务使用官方 SDK。Linux、Android 和 Apple 静态链接首次构建时从锁定的上游源码生成项目专用的宿主链接工具，Linux 和 Android 还需要 LLVM。平台差异与验证方法见[工具链说明](docs/validation.md#lin-工具链)。
 
 从旧版本更新 Git 工作区时用 `git pull --recurse-submodules` 同步锁定的子模块。源码 ZIP 由 `just bundle` 生成，已包含绑定源码。原有游戏的服务调用迁移见[移植指南](docs/porting.md)。
 
@@ -135,6 +135,8 @@ just run my_game
 
 Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置、弹窗、输入、事件、存档、资源和网络。修改共享源码后重新构建即可同步。游戏自己的主题、页面和规则保留在项目内。独立仓库可以[锁定版本并验证升级](docs/framework.md#独立仓库)。
 
+**已移出的游戏目录**　如果把整个 `games/<id>/` 移到了工作区外，在框架根目录运行 `just update-framework "D:/games/client"`，路径指向含 `game.json` 的目录。默认隔离编译并运行 Windows 自测。确认后加 `--apply` 更新该游戏的三个生成目录。详见[更新外部游戏](docs/porting.md#更新外部游戏)。
+
 | 日常任务 | 入口 |
 |---|---|
 | 运行时预览配置或规则修改 | `just dev tower`，详见[编辑与调试](docs/editor.md) |
@@ -207,9 +209,9 @@ just check --starter -p web  # 隔离验证起步模板，另支持 windows、we
 | 平台 | 验证范围 | 规则更新 |
 |---|---|---|
 | Windows x86_64、Linux x86_64 | Windows 已验证，Linux 使用 WSL | 累计 Lin 字节码补丁 |
-| Android x86_64、ARM64 | 雷电两种 ABI 通过，[ARM64 手机](docs/validation.md#lin-0161-框架与端侧复测)通过触控、双音、转屏、后台恢复和冷启动读档 | 开发包支持字节码补丁 |
+| Android x86_64、ARM64 | 雷电两种 ABI 通过。上一版的 [ARM64 手机](docs/validation.md#lin-0161-框架与端侧复测)通过触控、双音、转屏、后台恢复和冷启动读档 | 开发包支持字节码补丁 |
 | Web、Web 2D | 两种引擎均通过 Chrome WebGL 2 测试 | 包内预置规则 |
-| 微信小游戏 | 开发者工具、Chrome 回放和[微信普通预览真机](docs/wechat.md#lin-0161-验证记录)均通过 | 包内预置规则 |
+| 微信小游戏 | Chrome 回放已验证。上一版有[微信普通预览真机记录](docs/wechat.md#lin-0161-验证记录) | 包内预置规则 |
 | iOS、macOS ARM64 | 已交叉链接，未完成 Xcode 导出和设备验证 | 包内预置规则 |
 
 原生开发包可以在运行中应用签名的 `game.lbc`。Web、微信和 Apple 目标只接收资源更新，新增规则需重新导出固定包。平台工具、实测范围和限制见[验证手册](docs/validation.md)。

@@ -17,7 +17,7 @@ struct Transfer {
     file: godot.Retained = godot.Retained{}
     hash: godot.Retained = godot.Retained{}
 }
-struct Channel {
+struct SocketChannel {
     name: godot.Retained = godot.Retained{}
     peer: godot.Retained = godot.Retained{}
     reply: I32 = 0
@@ -26,7 +26,7 @@ struct Channel {
 }
 struct Network {
     queue: Array[Transfer,8] = Array.Zero()
-    channels: Array[Channel,8] = Array.Zero()
+    channels: Array[SocketChannel,8] = Array.Zero()
     index: I32 = -1
     retries: I64 = 0
     timeouts: I64 = 0

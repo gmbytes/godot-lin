@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import {readZip,writeZip} from '../tools/shared/archive.mjs'
 import path from 'node:path'
 import {spawnSync} from 'node:child_process'
-import {save,write,read,inside,temporary,exists,spec,files,root,json,digest} from '../tools/shared/host.mjs'
+import {generateKeyPairSync,sign} from 'node:crypto'
+import {save,write,read,inside,temporary,exists,spec,files,root,json,digest,engine} from '../tools/shared/host.mjs'
 import {fingerprints,pluginVersion} from './platforms/wechat_check.mjs'
 import {focusedGame,gameBounds,targetReady,rotationTrace} from './platforms/android_window.mjs'
 
@@ -47,6 +48,94 @@ function sandbox(t) {
     t.after(()=>work.close())
     return work.dir
 }
+
+function updateExternal(game,options=[],failure) {
+    const child=spawnSync('just',['update-framework',path.resolve(game),...options],
+        {cwd:root,windowsHide:true,encoding:'utf8',timeout:120000})
+    if(child.error) throw child.error
+    const log=child.stdout+child.stderr
+    if(failure) {
+        assert.notEqual(child.status,0,log)
+        assert.match(log,failure)
+    } else assert.equal(child.status,0,log)
+    return log
+}
+
+test('external updates refuse unowned directories, links and unsafe key paths',
+    {skip:process.env.LIN_TEST_SOURCE==='standalone'},t=>{
+    const tmp=sandbox(t), game=tmp+'/client with spaces'
+    save(game+'/game.json',{product:'detached_game'})
+    write(game+'/godot/framework/mine.txt','unmanaged')
+    const before=fingerprints(game)
+    updateExternal(game,['--apply'],/Unmanaged editor files/)
+    updateExternal(game,['--apply','--key-dir','keys/../other'],/under keys/)
+    const alias=tmp+'/alias'
+    fs.symlinkSync(game,alias,'junction')
+    try { updateExternal(alias,[],/Refusing link/) }
+    finally { fs.unlinkSync(alias) }
+    assert.deepEqual(fingerprints(game),before)
+})
+
+test('a moved game can rehearse, update and keep its identity without leaking private files',
+    {skip:process.env.LIN_TEST_SOURCE==='standalone'||!exists(engine)},t=>{
+    const tmp=sandbox(t),game=tmp+'/目录/client & game',id='detached_game'
+    const editor=game+'/godot',addon=editor+'/addons/godot_lin',pkg=editor+'/packages'
+    const sdk=tmp+'/目录/sdk'
+    const created=spawnSync('just',['new',id,'--output',sdk],{cwd:root,windowsHide:true,encoding:'utf8',timeout:90000})
+    if(created.error) throw created.error
+    assert.equal(created.status,0,created.stdout+created.stderr)
+    fs.renameSync(inside(tmp,sdk+'/games/'+id),inside(tmp,game))
+    write(game+'/docs/note.md','authored')
+    write(editor+'/.godot/local','cache')
+    // The Godot editor saves the default horizontal orientation implicitly.
+    const displayFile=editor+'/project.godot'
+    write(displayFile,read(displayFile).replace('window/handheld/orientation=0',''))
+    const original=fingerprints(game)
+    const verifyOriginal=()=>{
+        for(const [file,sum] of Object.entries(original)) assert.equal(digest(game+'/'+file),sum,file)
+    }
+    const rehearsal=updateExternal(game)
+    assert.match(rehearsal,/STARTER_RESULT PASS/)
+    assert.match(rehearsal,/Check only/)
+    assert.deepEqual(fingerprints(game),original)
+    const report='bin/reports/framework/'+id+'/verification.json'
+    assert.equal(json(report).scene_sha256,digest('plugins/godot-lin-binding/src/scene.lin'))
+    assert.equal(json(report).test_key,true)
+    assert.equal(json(report).lin,spec.lin.version)
+    const apply=['--apply','--key-dir','keys/tests/external/'+id]
+    updateExternal(game,apply)
+    verifyOriginal()
+    assert.equal(json(addon+'/identity.json').game,id)
+    assert.equal(json(addon+'/identity.json').build,digest(addon+'/bin/game.dll'))
+    const previous=digest(pkg+'/manifest.json'),key=digest(addon+'/public.txt')
+    const asset='resources/config/plain.json'
+    write(game+'/'+asset,read(game+'/'+asset)+'\n')
+    original[asset]=digest(game+'/'+asset)
+    updateExternal(game,apply)
+    verifyOriginal()
+    assert.notEqual(digest(pkg+'/manifest.json'),previous)
+    assert.equal(digest(addon+'/public.txt'),key)
+    const backups=game+'/bin/framework_updates'
+    for(const batch of fs.readdirSync(backups)) assert.equal(read(backups+'/'+batch+'/.gitignore').trim(),'*')
+    assert(fs.readdirSync(backups).some(name=>{
+        const file=backups+'/'+name+'/previous/packages/manifest.json'
+        return exists(file)&&digest(file)===previous
+    }))
+    // Simulate a valid local build signed outside this workspace. No private key on disk.
+    const keys=generateKeyPairSync('rsa',{modulusLength:2048})
+    write(addon+'/public.txt',keys.publicKey.export({type:'spki',format:'pem'}))
+    write(pkg+'/manifest.sig',sign('sha256',fs.readFileSync(pkg+'/manifest.json'),keys.privateKey))
+    const signed=fingerprints(game)
+    updateExternal(game,apply,/Signing key mismatch/)
+    assert.deepEqual(fingerprints(game),signed)
+    const invalid=game+'/fixed/game_bootstrap/main.lin'
+    write(invalid,read(invalid)+'\ninvalid lin source\n')
+    const edited=fingerprints(game)
+    const failed=updateExternal(game,[],/Failed:/)
+    const work=failed.match(/bin\/games\/tmp_\d+/)?.[0]
+    assert(work&&!exists(work),failed)
+    assert.deepEqual(fingerprints(game),edited)
+})
 
 function mounted(game) {
     assert(json(game+'/game.json').features.includes('ui_mount'))
@@ -221,9 +310,21 @@ test('source package excludes credentials, generated files and SDKs',{skip:proce
     for (const name of entries.keys()) assert(!/\.(?:gd|gdc|gde)(?:\.uid)?$/i.test(name),name)
     for (const name of ['native','web','session','controls','bytecode','preset']) assert(entries.has('framework/templates/game_host/'+name+'.lin'))
     assert([...entries.keys()].every(name=>!name.startsWith('runtime/')))
-    const version=spec.lin.version.replaceAll('.','_')
-    assert(entries.has('framework/platforms/native/lin_'+version+'_native.patch'))
-    assert(entries.has('framework/platforms/apple/lin_'+version+'_apple.patch'))
+    for (const name of ['main.lin','project.lin','host.lin','elf_entry.s']) assert(entries.has('tools/linker/'+name),name)
+    assert(entries.has('tools/workspace/src/host_link.lin'))
+    const miniManifest='plugins/godot-lin-for-mini-game/lin.toml'
+    assert.equal(entries.has(miniManifest),exists(miniManifest))
+    if(entries.has(miniManifest)) {
+        const exporter=entries.get(miniManifest).read().toString()
+        assert.equal('godot-lin-for-mini-game@'+exporter.match(/^version\s*=\s*"([^"]+)"/m)?.[1],pluginVersion)
+    }
+    for (const [name,entry] of entries) {
+        assert(!/^framework\/platforms\/(?:native|apple)\/.*\.patch$/.test(name),name)
+        if (name.endsWith('/lin.toml') || name==='tools/sdk/bootstrap.toml') {
+            const version=entry.read().toString().match(/^lin\s*=\s*"=([^"]+)"/m)?.[1]
+            assert.equal(version,spec.lin.version,name)
+        }
+    }
     assert(entries.has('tools/workspace/src/elf.lin'))
     assert(entries.has('tests/platforms/android_window.mjs'))
     assert(entries.has('tests/runtime/api_check/lin.toml'))

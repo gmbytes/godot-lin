@@ -5,6 +5,7 @@ import std.os
 import std.strings
 import std.ffi
 import std.hash
+import std.encoding
 import std.json
 import std.time
 import process
@@ -125,8 +126,7 @@ unsafe fun SetAttributes(name: *U16, attr: U32) -> I32
 // Git makes object files read-only on Windows. Only private, disposable
 // repositories are eligible. Never change the checkout or shared source cache.
 fun PrepareTempGitCleanup(repo: String) {
-	Require((repo.StartsWith("bin/sdk/tmp_") && repo.Contains("/candidate/bin/deps/sources/lin_")) ||
-		(repo.StartsWith("bin/deps/downloads/tmp_") && repo.EndsWith("/repo")), "Expected a temporary Git repository")
+	Require(repo.StartsWith("bin/deps/downloads/tmp_") && repo.EndsWith("/repo"), "Expected a temporary Git repository")
 	let objects = repo + "/.git/objects"
 	SafePath(objects)
 	if !fs.Exists(objects) { return }
@@ -217,7 +217,7 @@ fun TryRename(src: String, dst: String, replace: Bool) -> Bool {
 	MoveOnDisk(src,dst,replace)
 }
 
-// Callers must validate both paths. Only standalone project creation accepts an external destination.
+// Callers must validate both paths before publishing a project or swapping generated directories.
 fun MoveOnDisk(src: String, dst: String, replace: Bool) -> Bool {
 	MoveError(src,dst,replace) == 0
 }
@@ -284,8 +284,26 @@ fun Json(p: String) -> ^json.JsonValue {
 	json.JsonValue.Parse(Read(p))
 }
 
+// BCRYPT_SHA256_ALG_HANDLE, Windows 10+ (bcrypt.h).
+const SHA256_ALGORITHM: USize = 0x41
+@Extern("BCryptHash", lib: "bcrypt")
+unsafe fun FileHash(algorithm: USize, key: USize, keySize: U32, data: *U8, size: U32, digest: *U8, length: U32) -> I32
+
+fun FileDigest(bytes: String) -> String {
+	// BCryptHash takes a U32 byte count. Never truncate large file sizes.
+	if bytes.Len() == 0 || bytes.Len() > 0xffffffff { return hash.Sha256Hex(bytes) }
+	var output: Array[U8,32] = Array.Zero()
+	unsafe {
+		fixed (bytes) {
+			let status = FileHash(SHA256_ALGORITHM,0,0,bytes.AsPtr(),bytes.Len() as U32,output.AsPtr(),32)
+			Require(status == 0,"Failed to calculate SHA-256 with Windows CNG")
+		}
+		encoding.HexEncode(ffi.StringFromBytes(output.AsPtr(),32))
+	}
+}
+
 fun Digest(p: String) -> String {
-	hash.Sha256Hex(Read(p))
+	FileDigest(Read(p))
 }
 
 fun Write(p: String, content: String) {
@@ -371,8 +389,14 @@ fun Clean(p: String) {
 	Dir(p)
 }
 
+const GENERATED_MARKER = "Auto-generated. Edit the framework or game sources instead."
+
+fun ManagedGameDirs() -> List[String] {
+	["framework","packages","addons/godot_lin"]
+}
+
 fun Generated(root: String, name: String) -> String {
-	Require(Has(["framework", "packages", "addons/godot_lin"], name), name)
+	Require(Has(ManagedGameDirs(), name), name)
 	let p = root + "/" + name
 	SafePath(p)
 	let mark = p + "/.lin_generated"
@@ -380,7 +404,7 @@ fun Generated(root: String, name: String) -> String {
 		Require(fs.Exists(Disk(mark)) && !fs.IsDirectory(Disk(mark)), "Refusing to replace unmarked project files: " + p)
 		RemoveTree(p)
 	}
-	Write(mark, "Auto-generated. Edit the framework or game sources instead.\n")
+	Write(mark, GENERATED_MARKER + "\n")
 	p
 }
 

@@ -14,6 +14,8 @@ lin_sha := replace_regex(lin_spec, '(?s).*"windows_sha256"\s*:\s*"([0-9a-f]{64})
 compiler_sha := replace_regex(lin_spec, '(?s).*"compiler_sha256"\s*:\s*"([0-9a-f]{64})".*', '$1')
 vsix_sha := replace_regex(lin_spec, '(?s).*"vscode_sha256"\s*:\s*"([0-9a-f]{64})".*', '$1')
 export LIN := justfile_directory() / lin
+# 禁止委派给机器上的全局版本，源码包与独立项目都使用已校验的编译器。
+export LIN_TOOLCHAIN := 'local'
 compiler := replace(lin, '/', '\')
 
 # 从锁文件安装并校验本地 Lin 编译器与编辑器扩展

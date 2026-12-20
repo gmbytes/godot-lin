@@ -41,7 +41,7 @@ fun SdkHashes(dir: String) -> Map[String,String] {
 		let data = Read(name)
 		total += data.Len()
 		Require(total <= 268435456,"Oversized SDK")
-		files.Set(file,hash.Sha256Hex(data))
+		files.Set(file,FileDigest(data))
 		seen.Add(file.ToLower())
 	}
 	for name in roots { Require(fs.Exists(dir+"/"+name),"Missing SDK root " + name) }

@@ -1,0 +1,219 @@
+//! Lin host-specific linkage. No changes to the compiler's frontend or optimizer.
+import std.fs
+import diag
+import syntax
+import ir
+import target
+import hot
+
+// An Apple archive has no dylib load callback. Run Lin's idempotent library
+// initializer before the first GDExtension invocation, preserving its arguments.
+fun AppleEntry(var lk: Arm64Linker) {
+	if !lk.fnAddrs.Has("lin_game_entry") { return }
+	lk.fnAddrs.Set("lin_godot_init",lk.assem.Pos())
+	lk.exportSyms.Push("lin_godot_init")
+	lk.assem.PushPair(ARM64_FP,ARM64_LR)
+	lk.assem.PushPair(ARM64_X0,ARM64_X1)
+	lk.assem.PushPair(ARM64_X2,ARM64_X3)
+	lk.assem.BlSym("__lin_so_init")
+	lk.assem.PopPair(ARM64_X2,ARM64_X3)
+	lk.assem.PopPair(ARM64_X0,ARM64_X1)
+	lk.assem.BlSym("lin_game_entry")
+	lk.assem.PopPair(ARM64_FP,ARM64_LR)
+	lk.assem.Ret()
+}
+
+fun HostTls(prog: ^ir.IrProgram, offsets: Map[String,I64], start: I64) -> I64 {
+	var size = start
+	for g in prog.globals {
+		if !g.isThreadLocal || offsets.Has(g.sym) { continue }
+		let off = NatAlignUp(size,if g.align > 1 { g.align } else { 1 })
+		offsets.Set(g.sym,off)
+		size = off + (if g.size > 0 { g.size } else { 8 })
+	}
+	size
+}
+
+// Only shared-library stubs are reachable. Do not put the executable CRT
+// import in a loadable module, especially on Bionic which has no glibc CRT.
+fun HostImports(names: List[String]) -> List[String] {
+	let imports: List[String] = []
+	for name in names { if name != "__libc_start_main" { imports.Push(name) } }
+	imports
+}
+
+fun HostBaseline(game: ^ir.IrProgram, targetName: String, files: Set[String]) -> hot.BaselineMeta {
+	let names: Set[String] = []
+	for fn in game.funcs {
+		if !files.Has(fn.sourceFile) || fn.isNoGC || fn.isEntryMain || !fn.isBodyLowered { continue }
+		if fn.name.StartsWith("__lin_") || fn.name.StartsWith("lin_hot_") || fn.name.StartsWith("mod_std_") { continue }
+		names.Add(fn.name)
+	}
+	hot.BuildBaselineMeta(game,targetName,names)
+}
+
+// Keep the runtime's shared-library constructor. The loader and Godot's game
+// loop can run on different threads, so detach the loader after initialization.
+fun X64Entry(var lk: NatLinker) {
+	let refs: List[NatReloc] = []
+	for r in lk.assem.relocs {
+		if r.sym == "__imp___libc_start_main" && r.sec == 0 && r.off >= lk.fnAddrs.GetOr("_start",-1) && r.off < lk.fnAddrs.GetOr("__lin_crt_main",-1) { continue }
+		refs.Push(r)
+	}
+	lk.assem.relocs = refs
+	lk.usedExterns = HostImports(lk.usedExterns)
+	lk.exportSyms.Push("__lin_host_init")
+	lk.exportSyms.Push("__lin_so_fini")
+	lk.assem.code.AlignTo(16,0xCC)
+	lk.fnAddrs.Set("__lin_host_init",lk.assem.code.Len())
+	lk.assem.PushR(REG_RBP)
+	lk.assem.XorR32(REG_RBP,REG_RBP)
+	lk.assem.CallRel32("__lin_so_init")
+	lk.assem.MovRI64(REG_RDI,1)
+	lk.assem.CallRel32("lin_gc_export_leave")
+	lk.assem.PopR(REG_RBP)
+	lk.assem.Ret()
+}
+
+fun AndroidEntry(var lk: Arm64Linker) {
+	let refs: List[Arm64Reloc] = []
+	for r in lk.assem.relocs {
+		if r.sym == "__imp___libc_start_main" && r.sec == 0 && r.off >= lk.fnAddrs.GetOr("_start",-1) && r.off < lk.fnAddrs.GetOr("__lin_crt_main",-1) { continue }
+		refs.Push(r)
+	}
+	lk.assem.relocs = refs
+	lk.usedExterns = HostImports(lk.usedExterns)
+	lk.exportSyms.Push("__lin_host_init")
+	lk.exportSyms.Push("__lin_so_fini")
+	lk.fnAddrs.Set("__lin_host_init",lk.assem.Pos())
+	lk.assem.PushPair(ARM64_FP,ARM64_LR)
+	lk.assem.MovImm64(ARM64_FP,0)
+	lk.assem.BlSym("__lin_so_init")
+	lk.assem.MovImm64(ARM64_X0,1)
+	lk.assem.BlSym("lin_gc_export_leave")
+	lk.assem.PopPair(ARM64_FP,ARM64_LR)
+	lk.assem.Ret()
+}
+
+fun HostedObject(spec: target.TargetSpec, game: ^ir.IrProgram, rt: ^ir.IrProgram, live: Bool, baseline: hot.BaselineMeta, errors: List[diag.Diagnostic]) -> List[U8] {
+	let roots = ["lin_panic","lin_set_args","lin_nat_init_args","lin_gc_shutdown","lin_rt_gc_inhibit_set","lin_nat_longjmp","lin_sys_vsnprintf","lin_sys_vprintf","lin_nat_dump_backtrace","calloc","memcmp","exit"]
+	if !spec.IsApple() { roots.Push("lin_gc_export_leave") }
+	let reach = if live { ir.IrReachableSet{ funcs: []; globals: []; vtables: [] } } else { ir.ComputeIrReachable(game,.Some(rt),[],roots) }
+	let functions: Map[String,^ir.IrFunc] = [:]
+	let exports: List[String] = []
+	let weak: Set[String] = []
+	for prog in [rt,game] {
+		for fn in prog.funcs { if live || reach.funcs.Has(fn.name) { functions.Set(fn.name,fn) } }
+	}
+	for fn in game.funcs {
+		if fn.isExport { exports.Push(fn.name) }
+		if fn.isWeak { weak.Add(fn.name) }
+	}
+	let offsets: Map[String,I64] = [:]
+	let tlsStart = HostTls(rt,offsets,0)
+	let tlsSize = HostTls(game,offsets,tlsStart)
+	let ids: Map[String,I64] = [:]
+	for hf in baseline.hotFuncs { ids.Set(hf.name,hf.funcId) }
+	if spec.ArchName() == "x86_64" {
+		var lk = NatLinker.NewForSpec(spec)
+		lk.isShared = true
+		lk.sharedName = "libgame.so"
+		lk.panicHandlerSym = game.panicHandlerSym
+		lk.exportSyms = exports
+		lk.weakSyms = weak
+		lk.hasReach = !live
+		lk.reachFuncs = reach.funcs
+		lk.reachGlobals = reach.globals
+		lk.reachVtables = reach.vtables
+		lk.allFuncs = functions
+		lk.tlsOffsets = offsets
+		lk.userTlsOff = tlsStart
+		lk.tlsTotalSize = tlsSize
+		lk.userTlsSize = tlsSize - tlsStart
+		lk.hotUpdateMode = live
+		lk.hotFuncCount = ids.Len()
+		lk.hotFuncIds = ids
+		lk.ComputeCanTriggerGc()
+		lk.ComputeRegPairRetFuncs(game,rt,true)
+		lk.EmitNativeCoreStubs("",false)
+		lk.EmitProgramDataAndFuncs(rt)
+		lk.EmitProgramDataAndFuncs(game)
+		lk.EmitBlockingWrappers()
+		if live { lk.EmitHotBaselineTables(baseline) }
+		X64Entry(var lk)
+		lk.EmitStackMapTables()
+		let archive = LinkELF64StaticLib(var lk)
+		for err in lk.errors { errors.Push(err) }
+		return archive
+	}
+	var lk = Arm64Linker.NewForSpec(spec)
+	lk.isShared = true
+	lk.fullRuntime = true
+	lk.panicHandlerSym = game.panicHandlerSym
+	lk.exportSyms = exports
+	lk.weakSyms = weak
+	lk.hasReach = !live
+	lk.reachFuncs = reach.funcs
+	lk.reachGlobals = reach.globals
+	lk.reachVtables = reach.vtables
+	lk.allFuncs = functions
+	lk.tlsOffsets = offsets
+	lk.userTlsOff = tlsStart
+	lk.tlsTotalSize = tlsSize
+	lk.userTlsSize = tlsSize - tlsStart
+	lk.hotUpdateMode = live
+	lk.hotFuncCount = ids.Len()
+	lk.hotFuncIds = ids
+	lk.ComputeRegPairRetFuncs(game,.Some(rt),true)
+	lk.EmitFullRuntimeStubs("",false)
+	lk.EmitProgramDataAndFuncs(rt)
+	lk.EmitProgramDataAndFuncs(game)
+	lk.EmitBlockingWrappers()
+	if live { lk.EmitHotBaselineTables(baseline) }
+	if spec.IsApple() { AppleEntry(var lk) } else { AndroidEntry(var lk) }
+	lk.EmitStackMapTables()
+	let archive = if spec.IsApple() { LinkMachO64Arm64StaticLib(var lk) } else { LinkELF64Arm64StaticLib(var lk) }
+	for err in lk.errors { errors.Push(err) }
+	archive
+}
+
+pub fun BuildGodotArchive(spec: target.TargetSpec, files: List[syntax.FileNode], runtime: List[syntax.FileNode], output: String, meta: String, hotFiles: Set[String]) -> List[diag.Diagnostic] {
+	let errors: List[diag.Diagnostic] = []
+	let bare = runtime.Len() == 0
+	let live = meta != ""
+	ir.SetHotNoInlineMode(live)
+	let game = ir.LowerProgramToIRForTarget(files,false,false,"",bare,spec.OsName(),spec.ArchName())
+	ir.SetHotNoInlineMode(false)
+	if game.errors.Len() > 0 { return game.errors }
+	var archive: List[U8] = []
+	if bare {
+		var lk = Arm64Linker.NewForSpec(spec)
+		for fn in game.funcs {
+			if fn.isExport { lk.exportSyms.Push(fn.name) }
+			lk.allFuncs.Set(fn.name,fn)
+		}
+		lk.ComputeRegPairRetFuncs(game,.None,true)
+		lk.EmitArm64MemcpyAndMemset()
+		lk.EmitProgramDataAndFuncs(game)
+		archive = LinkMachO64Arm64StaticLib(var lk)
+		if lk.errors.Len() > 0 { return lk.errors }
+	} else {
+		let osName = if spec.IsApple() { "macos" } else { "linux" }
+		let rt = LoadOrBuildNativeRtIr(runtime,ResolveRuntimeRootDir(runtime),osName,spec.ArchName(),false,errors).prog
+		if errors.Len() > 0 { return errors }
+		let baseline = if live { HostBaseline(game,spec.ShortName(),hotFiles) } else { hot.EmptyBaselineMeta(spec.ShortName()) }
+		archive = HostedObject(spec,game,rt,live,baseline,errors)
+		if errors.Len() > 0 { return errors }
+		if live {
+			match fs.WriteText(meta,hot.EncodeBaselineMetaJson(baseline)) {
+				.Ok(_) => {}
+				.Err(e) => errors.Push(diag.NewDiag(.BE004,e.message))
+			}
+		}
+	}
+	match fs.WriteBytes(output,archive) {
+		.Ok(_) => {}
+		.Err(e) => errors.Push(diag.NewDiag(.BE004,e.message))
+	}
+	errors
+}

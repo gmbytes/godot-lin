@@ -2,7 +2,6 @@ import std.fs
 import std.strings
 import std.json
 import std.os
-import std.hash
 import process
 
 const DEPENDENCIES = "plugins/third-party/dependencies.json"
@@ -156,40 +155,6 @@ fun Snapshot(repo: String, spec: ^json.JsonValue, dest: String, files: List[Stri
 	Run("git", args, "", "")
 	Run("tar.exe", ["-xf", path, "-C", dest], "", "")
 	RequireIo(fs.Remove(path))
-}
-
-fun CompilerPatch(variant: String) -> String {
-	Require(variant == "apple" || variant == "native", variant)
-	"framework/platforms/" + variant + "/lin_" + Version().Replace(".", "_") + "_" + variant + ".patch"
-}
-
-// Rebuilding the same Lin release with a different platform patch also changes
-// the native code used as a baseline for hot updates.
-fun CompilerFingerprint(variant: String) -> String {
-	let spec = Spec("lin")
-	if variant == "" { return Field(spec, "compiler_sha256") }
-	hash.Sha256Hex(Read(CompilerPatch(variant)) + Field(spec, "commit") + Field(spec, "compiler_sha256"))
-}
-
-fun PatchedCompiler(variant: String) -> String {
-	let patch = CompilerPatch(variant)
-	let spec = Spec("lin")
-	let fingerprint = CompilerFingerprint(variant)
-	let stamp = CACHE + "/" + variant + "_compiler.sha256"
-	let exe = Parent(Compiler()) + "/lin_" + variant + ".exe"
-	if fs.Exists(exe) && ReadOptional(stamp) == fingerprint { return exe }
-	let lock = BuildLock(variant + "_compiler")
-	defer { ReleaseBuildLock(lock) }
-	if fs.Exists(exe) && ReadOptional(stamp) == fingerprint { return exe }
-	let repo = Repository("lin_" + Version().Replace(".", "_"), spec)
-	let tmp = Temp(CACHE)
-	Snapshot(repo, spec, tmp, [])
-	Run("git", ["init", "-q"], tmp, "")
-	Run("git", ["apply", "--whitespace=nowarn", Absolute(patch)], tmp, "")
-	Run(Absolute(Compiler()), ["build", "compiler", "-o", Absolute(exe)], tmp, "")
-	Write(stamp, fingerprint)
-	RemoveTree(tmp)
-	exe
 }
 
 // 原始文件域名有时不可用。回退时只获取指定的 Git 对象，两条路径都核对同一 SHA-256。

@@ -50,29 +50,42 @@ try {
         const file='/bin/deps/downloads/'+path.basename(tool.windows_url)
         if(fs.existsSync(root+file)) fs.copyFileSync(root+file,dir+file)
     }
-    // Seed the same pinned Git objects used by the Windows game compiler. The
-    // fixture builds its own compiler without inheriting a modified worktree.
-    const source='bin/deps/sources/lin_'+spec.lin.version.replaceAll('.','_')
-    if (fs.existsSync(root+'/'+source+'/.git')) {
-        const copy=spawnSync('git',['clone','--quiet','--no-hardlinks','--no-checkout','--',root+'/'+source,dir+'/'+source],
-            {encoding:'utf8',windowsHide:true})
-        if(copy.error) throw copy.error
-        assert.equal(copy.status,0,copy.stderr)
-    }
+    // Windows and Web must work without a source checkout or locally rebuilt compiler.
+    const compilerSource=dir+'/bin/deps/sources/lin_'+spec.lin.version.replaceAll('.','_')
     const src=dir+'/games/'+id
     const old=hashGame(src)
     const vendor=dir+'/vendor'
     const active=()=>json(dir+'/framework.lock.json').version
     run(['setup','--core'])
     assert.equal(digest(dir+'/framework/license.txt'),digest('LICENSE'))
-    run(['lin','version'])
-    run(['binding-nogc'])
+    assert.equal(json(dir+'/framework.lock.json').lin,spec.lin.version)
+    const compilerVersion='lin '+spec.lin.version+' (x86_64-windows)'
+    assert(run(['lin','version']).split(/\r?\n/).includes(compilerVersion),compilerVersion)
+    // Run the public entry point twice in sequence. A compiler cache or a probe
+    // in the locked plugin tree makes even a clean SDK fail its next command.
+    const binding=dir+'/plugins/godot-lin-binding'
+    const unit=run(['unit'])
+    assert.match(unit,/BINDING_PASS wasm32-none/)
+    assert.match(unit,/PASS x86_64-windows --bare without hosted\.lin/)
+    for(const folder of ['.lin','bin']) assert(!fs.existsSync(binding+'/'+folder),folder)
     run(['check'])
+    const pluginSource=binding+'/src/resources.lin'
+    const originalPlugin=read(pluginSource)
+    write(pluginSource,originalPlugin+'\n')
+    run(['check'],/Local SDK modification: plugins\/godot-lin-binding\/src\/resources\.lin/)
+    write(pluginSource,originalPlugin)
     run(['validate'])
     run(['index',id])
     run(['editor'])
     if(fs.existsSync(src+'/tests/editor.json')) run(['test-editor'])
     run(['test'])
+    assert(!fs.existsSync(compilerSource),'Windows unexpectedly compiled a custom Lin toolchain')
+    const packageRoot=dir+'/bin/games/'+id+'/windows_x86_64/source'
+    assert(fs.existsSync(packageRoot+'/lin.toml'),'expected generated package')
+    for (const [file,absolute] of files(packageRoot)) {
+        if (path.basename(file)!=='lin.toml') continue
+        assert.equal(read(absolute).match(/^lin\s*=\s*"=([^"]+)"/m)?.[1],spec.lin.version,file)
+    }
     const gameFile=src+'/game.json'
     const config=json(gameFile)
     if (['ui_mount','settings','confirm','loading','retry'].every(name=>config.features?.includes(name))) {
@@ -119,6 +132,10 @@ try {
         console.log(sim.split(/\r?\n/).find(line=>line.includes('PASS WeChat QA simulation: 4 boots')))
         console.log('PASS isolated WeChat QA simulation and backup recovery')
     }
+    // A stale source cache is irrelevant to Windows validation. The candidate
+    // must use the checked SDK archive even when this is not a Git checkout.
+    fs.mkdirSync(compilerSource+'/.git',{recursive:true})
+    write(compilerSource+'/.git/offline-test','untouched')
     // Upgrade a real shared page along with a service. The game-owned theme and
     // text controller must survive both switches, and the old scene returns on rollback.
     const page='ui/pages/settings/settings.tscn'
@@ -153,7 +170,7 @@ try {
     run(['upgrade-framework','0.0.2','--apply'])
     assert.equal(active(),'0.0.2')
     assert(!fs.readdirSync(dir+'/bin/sdk').some(name=>name.startsWith('tmp_') && fs.existsSync(dir+'/bin/sdk/'+name+'/candidate/bin/deps/sources')),
-        'the verified candidate must not leave read-only Git objects in the SDK staging directory')
+        'Windows SDK validation must not fetch or clone compiler sources')
     assert(fs.existsSync(dir+'/framework/fixed/game_services/diagnostics/upgrade_probe.lin'))
     if(hasSettings || hasMount) {
         run(['test'])
@@ -168,6 +185,7 @@ try {
     fs.appendFileSync(bad,'tamper')
     run(['upgrade-framework','0.0.3'],/modified SDK archive/)
     run(['rollback-framework','--apply'])
+    assert.equal(read(compilerSource+'/.git/offline-test'),'untouched')
     assert.equal(active(),'0.0.1')
     assert(!fs.existsSync(dir+'/framework/fixed/game_services/diagnostics/upgrade_probe.lin'))
     if(hasSettings || hasMount) {

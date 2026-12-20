@@ -172,7 +172,7 @@ fun BundleRules(work: String, versions: List[RuleSet]) -> List[Record] {
 		let alias = "profile" + id
 		let folder = work + "/profiles/" + alias
 		InstallRules(rules, folder)
-		Write(folder + "/lin.toml", "[package]\nname = \"" + alias + "\"\nversion = \"0.1.0\"\nentry = \".\"\n")
+		Write(folder + "/lin.toml", "[package]\nlin = \"=" + Version() + "\"\nname = \"" + alias + "\"\nversion = \"0.1.0\"\nentry = \".\"\n")
 		imports.Push("import " + alias)
 		deps.Push(alias + " = { path = \"../profiles/" + alias + "\" }")
 		valid.Push("id == " + id)
@@ -180,7 +180,7 @@ fun BundleRules(work: String, versions: List[RuleSet]) -> List[Record] {
 	}
 	let paths = String.Join(deps, "\n") + "\n"
 	Write(work + "/lin.toml", Read(work + "/lin.toml") + "\n" + paths.Replace("../profiles/", "./profiles/"))
-	Write(work + "/rules/lin.toml", "[package]\nname = \"rules\"\nversion = \"0.1.0\"\nentry = \".\"\n\n[dependencies]\n" + paths)
+	Write(work + "/rules/lin.toml", "[package]\nlin = \"=" + Version() + "\"\nname = \"rules\"\nversion = \"0.1.0\"\nentry = \".\"\n\n[dependencies]\n" + paths)
 	let lines = imports
 	lines.Push("unsafe var activeProfile: I64 = 0")
 	lines.Push("pub fun SelectProfile(id: I64) -> Bool {")

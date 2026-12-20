@@ -1,8 +1,6 @@
 //! Apple 只执行交叉链接与符号检查，不涉及签名或设备安装。
 import std.fs
-import std.os
 import std.strings
-import process
 
 fun Llvm(name: String) -> String {
 	let exe = name + ".exe"
@@ -10,7 +8,7 @@ fun Llvm(name: String) -> String {
 	if configured != "" { return configured + "/" + exe }
 	let local = DEPS + "/toolchains/llvm_tools/llvm-tools-preview/lib/rustlib/x86_64-pc-windows-msvc/bin/" + exe
 	if fs.Exists(local) { return Absolute(local) }
-	let ndk = "C:/Programm/AndroidEnv/NDK/toolchains/llvm/prebuilt/windows-x86_64/bin/" + exe
+	let ndk = NdkTools() + "/" + exe
 	if fs.Exists(ndk) { return ndk }
 	exe
 }
@@ -33,16 +31,7 @@ fun InspectSymbols(file: String, temp: String) -> String {
 	Read(log)
 }
 
-// Static hosted code borrows Lin strings and needs the runtime symbols. Keep
-// this flag local to one archive so a following bare build stays independent.
-fun AppleHostArchive(compiler: String, source: String, target: String, output: String) {
-	let previous = os.Env("LIN_GAME_APPLE_HOST")
-	process.Set("LIN_GAME_APPLE_HOST","1")
-	defer { process.Set("LIN_GAME_APPLE_HOST",previous) }
-	Run(Absolute(compiler),["build","--no-cache","--target",target,"--static","-o",Absolute(output)],source,"")
-}
-
-fun AppleProbe(g: Game, compiler: String, work: String) {
+fun AppleProbe(g: Game, work: String) {
 	let ios = g.platform == "ios"
 	let min = if ios { "14.0" } else { "11.0" }
 	let tmp = Temp(g.root)
@@ -56,7 +45,7 @@ fun AppleProbe(g: Game, compiler: String, work: String) {
 	let symbol = "@Export(\"lin_godot_init\")"
 	Require(Read(entry).Split(symbol).Len() == 2, "Expected one Godot entry")
 	Write(entry,Read(entry).Replace(symbol,"@Export(\"lin_game_entry\")"))
-	AppleHostArchive(compiler,source,g.target,raw)
+	HostArchive(source,g.target,raw,"",false)
 	let ar = Llvm("llvm-ar")
 	Run(ar,["x",Absolute(raw),"lin_mod.o"],tmp,"")
 	Run(ar,["--format=darwin","rcs",Absolute(lib),"lin_mod.o"],tmp,"")

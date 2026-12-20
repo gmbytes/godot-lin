@@ -8,6 +8,8 @@ just vscode
 code godot_lin.code-workspace
 ```
 
+工作区与独立 SDK 的语言服务都使用项目锁定的 Lin 0.19.0。Just 和语言服务代理为子进程设置 `LIN_TOOLCHAIN=local`，避免机器上的其他工具链接管编译和诊断。升级后运行 `just lin version` 与 `just test-editor tower` 核对当前工作区。独立工程直接运行 `just test-editor`。
+
 ## 改动源码
 
 - 在框架工作区运行「新建游戏」，可选固定横屏 `landscape`、固定竖屏 `portrait` 和[自动横竖屏](framework.md#自动横竖屏) `auto`。默认选中横屏。该任务调用 `just new`。

@@ -16,6 +16,7 @@
 |---|---|---|
 | 下载、校验和安装依赖 | [dependencies.lin](workspace/src/dependencies.lin) | `bin/deps/` |
 | 创建独立游戏 | [new_project.lin](workspace/src/new_project.lin)、[sdk.lin](workspace/src/sdk.lin) | `just new <id> --output <目录>` 指定的工程根目录 |
+| [验证和更新移出的游戏](../docs/porting.md#更新外部游戏) | [external_game.lin](workspace/src/external_game.lin) | `just update-framework <目录>` 默认隔离验证，报告写入 `bin/reports/framework/<id>/` |
 | 选择游戏 API 与编译 | [api.lin](workspace/src/api.lin) 选择类，[统一绑定生成器](../plugins/godot-lin-binding/tools/bindgen/) 输出原生和 WASM 接口，[pipeline.lin](workspace/src/pipeline.lin) 组装固定层 | `bin/godot-api/`、`bin/games/` |
 | 绑定性能对照（主仓库） | [调度与采样](workspace/src/bench_api.lin)、[隔离场景、报告与复核程序](https://github.com/gmbytes/godot-lin/tree/main/tests/bench_api) | `just bench-api --dotnet` 写入 `bin/reports/perf/bindings/`，`just bench-api --verify` 复核最近的正式报告 |
 | 构建 LinHost 引擎 | [web_engine.lin](workspace/src/web_engine.lin)、[Web 构建配方](../framework/platforms/web/build_engine.just) | `bin/deps/templates/` |

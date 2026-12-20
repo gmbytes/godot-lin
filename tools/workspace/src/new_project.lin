@@ -1,4 +1,4 @@
-//! Only the final publication of a new standalone project may leave the workspace.
+//! Resolve local paths for explicit external project operations.
 import std.fs
 import std.io
 import std.ffi
@@ -6,12 +6,12 @@ import std.strings
 import std.time
 import process
 
-// Resolve relative to the justfile. Do not weaken SafePath for build inputs or cleanup.
-fun StandalonePath(output: String) -> String {
+// Resolve relative to the justfile. Never relax SafePath for workspace cleanup.
+fun LocalProjectDirectory(output: String, label: String) -> String {
 	let raw = output.Replace("\\","/")
-	Require(raw.Trim() != "" && !raw.StartsWith("/"),"Expected a relative path or local drive path for --output")
+	Require(raw.Trim() != "" && !raw.StartsWith("/"),"Expected a relative path or local drive path")
 	let full = if raw.Contains(":") { raw } else { Absolute(raw) }
-	Require(full.Len() >= 3 && full.ByteAt(0).IsAsciiAlpha() && full.Slice(1,3) == ":/","Invalid --output path: " + output)
+	Require(full.Len() >= 3 && full.ByteAt(0).IsAsciiAlpha() && full.Slice(1,3) == ":/","Invalid " + label + " path: " + output)
 	var dest = full.Slice(0,2)
 	for part in full.Slice(3,full.Len()).Split("/") {
 		if part == "" || part == "." { continue }
@@ -20,11 +20,17 @@ fun StandalonePath(output: String) -> String {
 			dest = Parent(dest)
 			continue
 		}
-		Require(ArchiveName(part) && part.ToLower() != ".git","Invalid --output path: " + output)
+		Require(ArchiveName(part) && part.ToLower() != ".git","Invalid " + label + " path: " + output)
 		dest += "/" + part
 		CheckLink(dest)
 	}
-	Require(dest.Len() > 2 && !fs.Exists(Disk(dest)), "Output already exists: " + dest)
+	Require(dest.Len() > 2, "Expected a project directory")
+	dest
+}
+
+fun StandalonePath(output: String) -> String {
+	let dest = LocalProjectDirectory(output,"--output")
+	Require(!fs.Exists(Disk(dest)), "Output already exists: " + dest)
 	dest
 }
 

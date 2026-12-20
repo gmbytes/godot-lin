@@ -1,6 +1,6 @@
 # 构建和验证
 
-本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.16.1 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
+本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.19.0 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
 
 ## Godot API 调用性能
 
@@ -38,7 +38,9 @@ A1 用 `V.Get`、`V.Set`、`V.HasSignal` 访问属性和信号，动态方法使
 
 ### 绑定的内存和调用边界
 
-`just binding-nogc` 与绑定子模块里的 `just nogc` 直接运行同一个测试。临时链接目录由测试创建和清理，Windows 短暂占用 DLL 时仅重试清理。`just check` 同时检查已检出的两个插件的独立 Just 配方。
+`just binding` 编译原生和 WASM 探针，并用 Node.js 验证 WASM 协议。`just binding-nogc` 与绑定子模块的 `just nogc` 使用同一个测试。框架命令从源码包清单提取插件输入，在 `bin/cache/` 的临时副本内运行探针、生成器和 NoGC 检查，结束后清理。Windows 短暂占用 DLL 时仅重试清理。`just check` 同时检查已检出的两个插件的独立 Just 配方。
+
+独立工程可以连续执行 `just unit` 和 `just check`。`just test-sdk tower` 会验证这组操作没有把编译缓存或探针写到锁定的插件目录，并确认改动插件源码仍会触发 SDK 校验失败。
 
 - 所有生成的 Lin 胶水使用 `@file:NoGC`。按需生成的 `*Api` 可以借用既有的 Lin 字符串。独立基础绑定另用 `just binding-nogc` 在 Windows 和 WASM 上做 `--bare` 链接。两项检查都不限制 Godot 和 JS 内部的分配。
 - 原生场景句柄只保存完整实例 ID。主线程通过引擎释放回调维护至多 4096 条节点记录，每次调用检查 ID 和类标签。槽位冲突时重新查询 ObjectDB。引用计数资源、单例和按需 `*Api` 不使用此表。原生端沿用上游短名称缓存，最多 128 项，每项最多 64 字节，卸载时统一回收。临时 `StringName`、`String`、`NodePath` 在同步调用结束后显式释放。返回的资源先交给 Variant 持有，再释放临时 `Ref<T>`。
@@ -90,29 +92,32 @@ A1 用 `V.Get`、`V.Set`、`V.HasSignal` 访问属性和信号，动态方法使
 
 ## Lin 工具链
 
-版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 先核对官方仓库与下载地址。首次解压前校验 SDK 压缩包，每次安装时校验 `lin.exe` 和 VS Code 语言扩展。`just lin version` 应输出 `lin 0.16.1 (x86_64-windows)`。运行 `just setup` 重建工作区工具和[编辑工程](editor.md)。版本变更后重建每个目标的固定包，再按[发布步骤](updates.md)生成新指令。原有存档按游戏自身的 schema 读取与迁移。历史版本补丁随对应提交保存在 Git 中，当前源码仅保留 0.16.1 的适配。
+版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 核对官方下载地址，首次解压前校验 SDK 压缩包，每次安装时校验 `lin.exe` 和配套 VSIX。运行 `just setup` 重建工具和[编辑工程](editor.md)，再用 `just lin version` 确认输出 `lin 0.19.0 (x86_64-windows)`。
 
-| 目标 | 实际编译器 | 为什么需要这一步 |
+各包的 `[package]` 声明 `lin = "=0.19.0"`。Just 使用 `LIN_TOOLCHAIN=local` 禁止委派到机器上的其他编译器。工作区、插件、独立 SDK、按平台生成的规则和测试使用同一版本。版本变更后重建每个平台的固定包和[累计补丁](updates.md)，存档仍由游戏自己的 schema 管理。
+
+| 目标 | 编译与链接 | 验证要点 |
 |---|---|---|
-| WASM | 官方 `lin.exe` | Web、Web 2D、微信共用 `wasm32-none` 和 `--opt=size`，托管 API 探针与游戏采用相同档位。 |
-| Windows、Linux 和 Android 游戏 | `lin_native.exe` | [原生适配](../framework/platforms/native/lin_0_16_1_native.patch)修复 x64 函数入口的浮点传参。Linux 和 Android 还需处理 ELF 符号、线程退出、RELRO 保护和页对齐。原生目标使用默认优化。 |
-| iOS 和 macOS | `lin_apple.exe` 构建静态库，官方 `lin.exe` 构建 macOS 动态库 | [Apple 适配](../framework/platforms/apple/lin_0_16_1_apple.patch)只补充静态宿主入口与 ARM64 运行时符号。当前仅验证链接。 |
+| Windows x64 | 官方 `lin.exe`，默认优化 | [混合浮点传参和托管数组清零](../tests/runtime/bindings.lin)保留 1312、1322 两个回归断言 |
+| Web、Web 2D、微信 | 官方 `lin.exe`，`wasm32-none --opt=size` | 三个入口共用同一份 Lin WASM，浏览器与小游戏均不要求 SIMD128 |
+| Linux x64 和 Android 双 ABI | [宿主链接工具](../tools/linker/host.lin) 生成可重定位目标，LLVM 链接共享库 | 运行时构造、退出、热更新基线、ELF 重定位和页对齐 |
+| iOS、macOS ARM64 | 宿主链接工具生成带运行时的静态库，macOS 动态库由官方编译器生成 | 检查 Mach-O 架构、部署版本、外部符号和引擎入口，未覆盖签名和设备运行 |
 
-[构建工具](../tools/workspace/src/dependencies.lin)从固定提交 `16be0ceaf174dd299f646e19fbe4624af7e7e6dc` 导出临时源码，只应用与当前版本和目标匹配的补丁。首次构建需要 Git，后续复用固定提交的本地对象。官方 `lin.exe` 保持原样，供 `just lin`、工具构建和语言服务使用。工具链补丁只在构建机使用，与运行时下载的游戏规则分开。升级时先检查官方输出，再逐项移除已合入上游的改动。
+### Windows 文件校验
 
-### Windows、Linux 与 Android x64 的浮点传参
+构建工具通过 Windows 10 起提供的 [SHA-256 算法句柄](https://learn.microsoft.com/en-us/windows/win32/seccng/cng-algorithm-pseudo-handles)和 [BCryptHash](https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcrypthash) 计算文件内容摘要，覆盖外部工程快照、固定包和 SDK 文件清单。空文件和超过单次接口长度的输入使用标准库。没有省略文件校验，也不更换签名密钥。
 
-Lin 0.16.1 在[原生 x64 后端](https://github.com/linlang-dev/lin/blob/16be0ceaf174dd299f646e19fbe4624af7e7e6dc/compiler/backend/native_x64.lin#L2825-L2875)用 SIMD 复制结构体和清零栈空间。函数入口尚未保存浮点参数时，使用 `XMM0` 会覆盖 System V ABI 的第一个浮点参数。Linux x86_64 下，依次传入 128 字节数组、`13.0` 和 `5.0`，其中数组首元素为 7、其余为 0。计算 `x * 100 + y + values[0]` 应得 1312，修正前实测为 12。Tower 的 `ScreenMetrics` 和缩放系数也按这个顺序传递，导致安全区出现非有限值，146 项检查中有 35 项失败。
+`just unit` 的 `TestFileDigest` 把文件与内存摘要逐一对照 Lin 标准库，覆盖内含 NUL 的二进制内容、非 ASCII 文本和边界长度。Windows x64 隔离测试处理 4 MiB 内存数据的中位数从 205.21 ms 降至 2.00 ms，预热 3 对、正式 8 对。此计时未包含扫描目录、复制、编译或 Godot 导入。
 
-Windows x64 中也存在入口清零覆盖参数的问题。给函数传入 `13.0` 和 `5.0`，再在函数内构造托管字符串数组并计算 `13 × 100 + 5 + 17`。同一套 Tower DLL 探针使用 0.16.0 得到 1322，官方 0.16.1 得到 22，修正后得到 1322。[独立绑定场景](../tests/runtime/bindings.lin)包含这两个回归用例，托管数组只存在于测试端。
+### 宿主链接
 
-[原生适配](../framework/platforms/native/lin_0_16_1_native.patch)仅在生成函数入口时为复制和清零指定空闲寄存器，System V 使用 `XMM8`，Win64 使用 `XMM4`，保留 SIMD 指令。修正后同一探针返回 1312，Linux 的 146 项全部通过。[Tower 的启动检查](../examples/tower/fixed/game_bootstrap/smoke.lin)同时验证安全区为正且在设计画布内。后续升级时先用未改动的编译器复测混合传参、托管数组清零和安全区，确认上游修复后删除对应改动。
+[工作区入口](../tools/workspace/src/host_link.lin) 从固定提交 `1eaedaca450751fc8761b5465c031ebcb189f95a` 导出编译模块到 `bin/` 临时目录，加入项目自己的入口、模块装配和宿主链接文件，用官方编译器构建。上游 Git 检出和发行 SDK 保持原样。缓存按源码与编译器摘要隔离。首次需要 Git。Windows、Web、微信日常构建无需编译该工具。
+
+Linux 和 Android 使用 `llvm-ar`、`llvm-objcopy`、`clang` 和 `ld.lld`。Windows 主机可设置 `ANDROID_NDK_HOME` 或 `ANDROID_NDK_ROOT` 指向 NDK 根目录，也可用 `LIN_GAME_LLVM` 指向其 `toolchains/llvm/prebuilt/windows-x86_64/bin`。Android 链接需要 NDK 提供的 API 24 库。Apple 交叉验证还需 Darwin 链接器，可用 `LIN_GAME_LLD` 指定。
 
 ### 动态库初始化与 Android 页对齐
 
-Lin 0.16.1 已生成 `DT_INIT_ARRAY` 和 `DT_FINI_ARRAY`。项目沿用官方入口，加载线程在初始化完成后释放运行时线程状态。签名前的 [ELF 检查](../tools/workspace/src/elf.lin)验证架构、重定位、入口地址指向的可执行段与 RELRO，并拒绝共享库引入 `__libc_start_main`。无托管运行时的 `--bare` 探针单独验证。
-
-Lin 0.16.1 的 `runtime/platform.lin` 为 Android 和 Linux 声明了同一个 `PlatErrnoPtr` 外部符号。雷电两种架构均在加载 `libgame.so` 时报告 `cannot locate symbol "__errno_location"`，随后无法创建 `LinHost`。在[原生适配](../framework/platforms/native/lin_0_16_1_native.patch)中，Android 的 `libc.so` 导入使用 Bionic 的 `__errno`，动态字符串表和 SysV 符号哈希使用同一名称。Linux 继续使用 `__errno_location`。构建检查和[独立加载检查](../tests/platforms/elf_check.mjs)都会拒绝错误的 Android 导入。修改适配会改变原生固定包指纹，升级时重建固定包与对应补丁。
+[ELF 入口表](../tools/linker/elf_entry.s) 通过 `DT_INIT_ARRAY` 和 `DT_FINI_ARRAY` 注册库生命周期，初始化后释放加载线程的运行时状态。带指针的只读数据放在 RELRO 段。Android 将 errno 访问符号链接到 Bionic 的 `__errno`，Linux 保持 `__errno_location`。链接时拒绝未解析的 Android 导入。构建时的 [ELF 检查](../tools/workspace/src/elf.lin) 和[独立加载检查](../tests/platforms/elf_check.mjs)会拒绝共享库引入可执行程序入口 `__libc_start_main`。无托管运行时的 `--bare` 探针单独验证。
 
 Android 15 开始支持 16 KiB 内存页。[Android 官方指南](https://developer.android.com/guide/practices/page-sizes?hl=zh-cn)要求同时检查 `arm64-v8a` 和 `x86_64`。Google Play 要求以 Android 15（API 35）及以上为目标的应用在 64 位设备上支持 16 KiB。根据 2026-12-18 查阅的指南，从 2027-02-01 起，不符合要求的应用更新将无法发布。
 
@@ -203,6 +208,23 @@ just verify-tower
 | 编辑和预览 | 入口与帧断点、命令命中、只读监视、LLDB 函数调用栈、配置与规则更新、失败保留原对局 | 原生逐行单步、LBC 单步、WASM 源码断点 |
 
 `just test-layout` 用 `--bare` 链接 Windows 动态库，执行没有宿主导入的 WASM，再把每个样本与 Windows 命令行程序的结果比对。`just test-layout tower` 追加地块坐标往返与消歧检查。两套测试还覆盖 15 项布局变化，包含实测视口取整和关卡参考框偏移。`just test tower` 通过 `Viewport.push_input` 注入触控，临时把设置按钮移到地块上验证不会扣费或造塔。`just replay tower` 和 `just test-layout tower` 先用无窗口 Godot 在独立副本中导出同一份[地图输入](tower_maps.md)，然后脱离引擎执行原生与 WASM 检查。两次 `scene fixture` 摘要可直接比对，玩家存档不参与。没有定义 `tests/fixture.lin` 的游戏和不带游戏名的 `just test-layout` 跳过场景准备。`just verify-tower` 则读取各平台的运行日志，需先完成对应平台的测试。已有手机记录只对当时的包有效。
+
+### Lin 0.19.0 框架与插件升级
+
+2026-12-20，Godot 4.8 Standard。使用锁定的 Windows SDK 重建工具、框架、绑定、微信导出插件和独立工程。工作区插件与包清单均只使用 Lin 0.19.0。下表按实际运行环境区分验收范围。
+
+| 范围 | 复测命令 | 结果 |
+| --- | --- | --- |
+| API 与 NoGC | `just check --api`、`just binding-all` | 985 类、15,214 个方法，15,211 个类型化入口和 3 个 Variant 入口。7 个目标构建，179 份 NoGC 源码和 15 个违规探针 |
+| 场景 | `just binding-scenes` | Windows、Web、Web 2D、微信模拟。含 128 个引用槽逐个回收、旧句柄失效和非对齐名称边界。完整 Web 保存 3D 实帧 |
+| 原生游戏 | `just test tower`、`just test tower -p linux` | Windows 和 WSL 各 148 项。游戏内更新使用当前版本的固定包和字节码基线 |
+| Android | `just test tower -p android --mode smoke --index 0`，再换成 `android-arm64` | 雷电 0 号实例分别执行两种 ABI，各 148 项。ELF 和 APK 验证 16 KiB 对齐。未覆盖 16 KiB 真机 |
+| 浏览器与小游戏 | `just test tower -p web`，另测 `web-2d`、`wechat` | 三个入口各 146 项，使用预置规则。微信为 Chrome 模拟，覆盖转屏、安全区、输入和前后台 |
+| Apple | `just probe tower -p ios`、`just probe tower -p macos` | ARM64 交叉编译与链接，未签名，未运行设备 |
+| 工程与工具 | `just unit`、`just test-editor tower`、`just test-sdk tower --wechat` | 编辑器诊断与调试、独立工程恢复、拒绝冲突、共享 UI 更新、回退和微信存档恢复 |
+| 服务与更新 | `just services tower --stress`、`just live tower`、`just updates tower`、`just updates tower -p wechat` | 同时活动 1,024 个实体、127 个挂点和 97 条提示。进程内更新、HTTP 重试、篡改拒绝与离线恢复 |
+
+[绑定测试数据](godot_api_performance.md#lin-0190-原生绑定)单独记录了名称查找与资源槽的对照。上次 Android 和微信手机验证的记录保留在下方。
 
 ### Lin 0.16.1 框架与端侧复测
 

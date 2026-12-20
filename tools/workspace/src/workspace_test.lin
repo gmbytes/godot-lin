@@ -9,6 +9,21 @@ import process
 import std.json
 
 @Test
+fun TestFileDigest(t: ^testing.Test) {
+	let tmp = Temp(CACHE)
+	defer { RemoveTree(tmp) }
+	var raw = "a\0中文🙂" + LE(0xff00fe,3)
+	for raw.Len() < 65538 { raw += raw }
+	for size in [0,1,2,3,15,16,31,32,55,56,63,64,65,127,128,4096,65536] {
+		let data = raw.Slice(1,size+1)
+		let expected = hash.Sha256Hex(data)
+		t.Equal(FileDigest(data),expected)
+		Write(tmp+"/payload",data)
+		t.Equal(Digest(tmp+"/payload"),expected)
+	}
+}
+
+@Test
 fun TestToolDirectoryInstall(t: ^testing.Test) {
 	let tmp = Temp(CACHE)
 	defer { RemoveTree(tmp) }
@@ -155,13 +170,11 @@ fun TestTargetLayout(t: ^testing.Test) {
 	for target in ["web","web-2d","wechat"] {
 		t.Equal(Parse("updates",["demo","-p",target]).platform,target)
 		t.Equal(GameOptimization(Target(target)), "--opt=size")
-		t.Equal(CompilerVariant(Target(target)), "")
+		t.Equal(NeedsHostLinker(Target(target)),false)
 	}
-	for target in ["windows", "linux", "android", "android-arm64"] {
-		t.Equal(CompilerVariant(Target(target)), "native")
-	}
-	for target in ["macos", "ios"] {
-		t.Equal(CompilerVariant(Target(target)), "apple")
+	t.Equal(NeedsHostLinker(WINDOWS),false)
+	for target in ["linux", "android", "android-arm64", "macos", "ios"] {
+		t.Equal(NeedsHostLinker(Target(target)),true)
 	}
 	for target in ["windows", "linux", "android", "android-arm64", "macos", "ios"] {
 		t.Equal(GameOptimization(Target(target)), "--opt=default")
@@ -199,7 +212,7 @@ fun TestOptions(t: ^testing.Test) {
 	t.Equal(Parse("migrate",["demo"]).orientation,"")
 	t.Equal(Parse("migrate",["demo","--orientation","portrait"]).orientation,"portrait")
 	for direction in ["landscape","portrait","auto"] {
-		let config = DisplaySettings(direction)
+		let config = "[display]\n" + DisplaySettings(direction)
 		let stretch = "window/stretch/mode=\"canvas_items\"\nwindow/stretch/aspect=\"expand\""
 		t.Assert(config.Contains(stretch),"Godot expands the canvas")
 		let old = config.Replace(stretch,"window/stretch/mode=\"disabled\"")
@@ -207,7 +220,14 @@ fun TestOptions(t: ^testing.Test) {
 		t.Assert(diff.Contains("+ window/stretch/mode=\"canvas_items\"") && diff.Contains("+ window/stretch/aspect=\"expand\""),"migration reports both stretch settings")
 		t.Equal(DisplayDiff(config,direction),"")
 	}
-	t.Assert(DisplayDiff(DisplaySettings("landscape"),"portrait").Contains("- window/handheld/orientation=0\n+ window/handheld/orientation=1"),"orientation change")
+	let saved = "[display]\n" + DisplaySettings("landscape").Replace("window/handheld/orientation=0","")
+	t.Equal(DisplayDiff(saved,"landscape"),"")
+	t.Assert(DisplayDiff(saved + "window/handheld/orientation = 1","landscape").Contains("- window/handheld/orientation=1"),"conflicting value")
+	t.Assert(DisplayDiff(saved + "window/handheld/orientation=0\nwindow/handheld/orientation=0","landscape") != "","duplicate orientation")
+	for mode in ["portrait","auto"] {
+		t.Assert(DisplayDiff(saved,mode).Contains("+ window/handheld/orientation="),"non-default orientation is required")
+	}
+	t.Assert(DisplayDiff("[display]\n" + DisplaySettings("landscape"),"portrait").Contains("- window/handheld/orientation=0\n+ window/handheld/orientation=1"),"orientation change")
 	t.Assert(DisplayDiff("","landscape").Contains("+ window/size/viewport_width=1920"),"missing display")
 
 	t.Assert(Parse("device", ["demo","-p","wechat","--fresh"]).fresh,"fresh WeChat import")
@@ -247,6 +267,30 @@ fun TestStandalonePublication(t: ^testing.Test) {
 	t.Assert(!PublishAcrossDrives(src,dst),"never replace an existing directory")
 	t.Equal(Read(dst+"/vendor/kit.zip"),"package\0bytes")
 	t.Equal(Entries(dir).Len(),2)
+}
+
+@Test
+fun TestExternalGameSwap(t: ^testing.Test) {
+	let tmp = Temp(CACHE)
+	defer { RemoveTree(tmp) }
+	let editor = tmp + "/game/godot"
+	let stage = tmp + "/stage"
+	Write(editor + "/main.tscn","mine")
+	Dir(stage + "/previous/addons")
+	for name in ManagedGameDirs() {
+		Write(editor + "/" + name + "/item","old")
+		if name != "addons/godot_lin" { Write(stage + "/next/" + name + "/item","new") }
+	}
+	// The last install fails after all three previous directories have moved.
+	t.Assert(!InstallGameDirs(Absolute(editor),Absolute(stage),true),"missing final directory")
+	for name in ManagedGameDirs() { t.Equal(Read(editor + "/" + name + "/item"),"old") }
+	Write(stage + "/next/addons/godot_lin/item","new")
+	t.Assert(InstallGameDirs(Absolute(editor),Absolute(stage),true),"install after rollback")
+	for name in ManagedGameDirs() {
+		t.Equal(Read(editor + "/" + name + "/item"),"new")
+		t.Equal(Read(stage + "/previous/" + name + "/item"),"old")
+	}
+	t.Equal(Read(editor + "/main.tscn"),"mine")
 }
 
 @Test
@@ -418,6 +462,6 @@ fun TestBuildPolicy(t: ^testing.Test) {
 	for line in ["#!/bin/bash","python build.py","cmd.exe /c something","powershell -file run","set windows-shell := [\"powershell.exe\", \"-Command\"]","node tools/pack.mjs","curl x && other"] {
 		t.Assert(!JustLineAllowed(line),line)
 	}
-	for version in ["0.16.1","0.1.0-rc1","12.0.42"] { t.Assert(SdkVersion(version),version) }
+	for version in [Version(),"0.1.0-rc1","12.0.42"] { t.Assert(SdkVersion(version),version) }
 	for version in ["../1.2.3","1..3","1.2.3-","1.2","a.b.c","1.2.3-abc-xyz"] { t.Assert(!SdkVersion(version),version) }
 }

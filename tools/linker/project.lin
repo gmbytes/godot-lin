@@ -1,0 +1,23 @@
+//! Compile in the compiler module so parsing, package resolution and hot-file
+//! selection are identical to the upstream CLI. Only the link mode differs.
+import backend
+import target
+import manifest
+import syntax
+
+pub fun GodotArchive(root: String, platform: String, output: String, meta: String, mode: String) -> I64 {
+	let targets: List[target.TargetSpec] = []
+	if AppendParsedTargets(platform,targets) != "" || targets.Len() != 1 { return 2 }
+	let spec = targets[0]
+	let ctx = manifest.ResolveTargetContext("")
+	let bare = mode == "bare"
+	SetCliBareMode(bare)
+	let deps = RequireManifestDeps(ctx.projectDir,ctx.manifest,spec)
+	let files = LoadAndParseEntryWithStdForTarget(ctx.entry,ctx.projectDir,deps,false,root + "/std",spec.OsName(),spec.ArchName())
+	let runtime: List[syntax.FileNode] = if bare { [] } else { LoadPureRuntimeFiles(root + "/runtime") }
+	let hotFiles = CollectHotPackageFiles(ctx,files)
+	if mode == "hot" && hotFiles.Len() == 0 { Println("Expected a hot_update package"); return 1 }
+	let errors = backend.BuildGodotArchive(spec,files,runtime,output,if mode == "hot" { meta } else { "" },hotFiles)
+	for err in errors { PrintRichDiag(err,files) }
+	if errors.Len() == 0 { 0 } else { 1 }
+}

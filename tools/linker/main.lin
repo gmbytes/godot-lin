@@ -1,0 +1,11 @@
+//! Host archive builder. The CLI and backend adapters are compiled alongside
+//! the pinned upstream modules in a private workspace, never in the checkout.
+import compiler
+import std.os
+
+pub fun Main() -> I64 {
+	let args = os.Args()
+	if args.Len() != 6 { return 2 }
+	_ = os.SetEnv("LIN_HOME",args[1])
+	compiler.GodotArchive(args[1],args[2],args[3],args[4],args[5])
+}

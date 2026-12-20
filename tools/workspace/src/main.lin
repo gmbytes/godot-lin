@@ -191,6 +191,22 @@ pub fun Main() -> I64 {
 	let args = os.Args()
 	Require(args.Len() >= 2 && os.Env("LIN_ROOT") != "", "Use just --list")
 	let cmd = args[1]
+	if cmd == "update-framework" {
+		// Validation and compiler errors exit the worker. Keep cleanup in its parent
+		// so even failed builds never leave a copy of a private game in bin/games.
+		if args.Len() == 2 {
+			let tmp = Temp("bin/games")
+			let status = process.Run(Absolute("bin/tools/workspace.exe"),[cmd,Base(tmp)])
+			RemoveTree(tmp)
+			return status
+		}
+		Require(args.Len() == 3 && ValidID(args[2]) && args[2].StartsWith("tmp_"),"Invalid external game staging directory")
+		let tmp = "bin/games/" + args[2]
+		SafePath(tmp)
+		Require(Entries(tmp).Len() == 0,"Expected an empty staging directory")
+		UpdateFramework(tmp,os.Env("LIN_GAME_DIR"),os.Env("LIN_UPDATE_APPLY") == "1",os.Env("LIN_UPDATE_KEYS"))
+		return 0
+	}
 	if cmd == "bench-api" {
 		BenchApi(os.Env("LIN_ARGS").Trim())
 		return 0
@@ -205,8 +221,8 @@ pub fun Main() -> I64 {
 		process.Set("LIN_RELEASE_TTL", "604800")
 		process.Set("LIN_RELEASE_COHORT", "test")
 	}
-	if cmd == "binding" || cmd == "binding-compat" {
-		BindingTests(cmd == "binding-compat")
+	if cmd == "binding" || cmd == "binding-compat" || cmd == "binding-nogc" {
+		BindingTests(cmd)
 		return 0
 	}
 	if cmd == "test-editor" || cmd == "bench-editor" {
@@ -231,7 +247,6 @@ pub fun Main() -> I64 {
 	}
 	if cmd == "unit" {
 		Run(Compiler(), ["test", "tools/workspace"], "", "")
-		Run("node", [BINDING + "/tests/web.mjs"], "", "")
 		let work = Temp(CACHE)
 		defer { RemoveTree(work) }
 		if fs.Exists("sdk.just") && fs.Exists("framework.lock.json") {

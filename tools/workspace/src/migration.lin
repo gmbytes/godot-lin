@@ -3,7 +3,10 @@ import std.fs
 import std.strings
 
 fun DisplayDiff(project: String, orientation: String) -> String {
-	let lines = project.Replace("\r","").Split("\n")
+	let lines: List[String] = []
+	for line in project.Replace("\r","").Split("\n") {
+		lines.Push(line.Trim())
+	}
 	let changes = StringBuilder.New()
 	var section = "[display]"
 	for expected in DisplaySettings(orientation).Split("\n") {
@@ -15,11 +18,17 @@ fun DisplayDiff(project: String, orientation: String) -> String {
 		}
 		let key = expected.Split("=")[0] + "="
 		let found: List[String] = []
-		var current = "[display]"
+		var current = ""
 		for line in lines {
 			if line.StartsWith("[") { current = line }
-			if current == section && line.StartsWith(key) { found.Push(line) }
+			if current != section { continue }
+			let at = line.IndexOf("=")
+			if at > 0 && line.Slice(0,at).Trim() + "=" == key {
+				found.Push(key + line.Slice(at+1,line.Len()).Trim())
+			}
 		}
+		// Godot 4.8 omits SCREEN_LANDSCAPE when saving the default orientation.
+		if found.Len() == 0 && expected == "window/handheld/orientation=0" { continue }
 		if found.Len() == 1 && found[0] == expected { continue }
 		for line in found { changes.Append("- " + line + "\n") }
 		changes.Append("+ " + expected + "\n")

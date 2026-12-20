@@ -13,7 +13,8 @@ import {generatedApi} from '../../tools/editor/godot_completion.mjs'
 assert.equal(applyChanges('字😀a\nb',[{range:{start:{line:0,character:3},end:{line:1,character:0}},text:'-'}]),'字😀-b')
 assert.equal(mappedPath(['a/bin/games/g/editor/source/first','a/bin/games/g/editor/versions/v0002/other'],{game:'g',version:2}),'a/bin/games/g/editor/versions/v0002/other')
 const config = JSON.parse(read('godot_lin.code-workspace'))
-const child = spawn(config.settings['lin.executablePath'],['lsp'],{cwd:root,windowsHide:true,stdio:['pipe','pipe','inherit']})
+const child = spawn(config.settings['lin.executablePath'],['lsp'],{cwd:root,windowsHide:true,stdio:['pipe','pipe','inherit'],
+    env:{...process.env,LIN_TOOLCHAIN:'0.0.0'}})
 const exit = once(child,'exit')
 const benchmark = process.argv[3]==='--bench'
 const deadline = setTimeout(()=>{ child.kill(); throw Error('Lin LSP timeout') },benchmark?240000:60000)

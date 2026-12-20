@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {isDeepStrictEqual as equal} from 'node:util'
 import {json,files,digest,inside,root,run,read} from '../../tools/shared/host.mjs'
-export const pluginVersion = 'godot-lin-for-mini-game@0.1.0'
+export const pluginVersion = 'godot-lin-for-mini-game@0.2.0-preview'
 
 export function fingerprints(dir) {
     inside(root + '/bin',dir)
@@ -14,7 +14,8 @@ export function verifyGlue(dir) {
     const eventPatch = read(runtime+'/event_targets.js').trim()
     assert.equal(digest(dir+'/adapter.js'),digest(runtime+'/adapter.js'),'Outdated WeChat adapter. Export again')
     const name = 'js/libs/godot.js'
-    const table = json(dir+'/.godot-mini-game-export.json').output_artifacts
+    const {exporter,version,output_artifacts:table} = json(dir+'/.godot-mini-game-export.json')
+    assert.equal(exporter+'@'+version,pluginVersion,'Outdated WeChat exporter. Export again')
     assert.equal(table[name].sha256,digest(dir+'/'+name),'Modified engine glue')
     assert.equal(read(dir+'/'+name).split(eventPatch).length,2,'Outdated canvas adapter')
     run(process.execPath,['tests/platforms/wechat_targets.js',dir])

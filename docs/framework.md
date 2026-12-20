@@ -302,13 +302,13 @@ let chapter = services.Row("chapters",godot.Int(1))
 
 工程按当前工作区的框架源码生成 SDK，使用 `0.0.0-local` 加压缩包 SHA-256 的前 12 位作为快照版本。锁文件校验完整摘要。请将 `framework.lock.json`、`vendor/` 内的 ZIP 与 JSON、`bootstrap/`、`justfile` 和游戏源码一起提交。首次运行 `just setup` 会恢复受管目录，准备编译器、Godot 和编辑索引。
 
-首次构建 Windows 游戏需要 Git 获取锁定的 Lin 源码。升级和回滚会在临时目录里验证候选框架，优先复用本地已下载的 Git 对象，在隔离目录中构建编译器。测试密钥、存档和游戏副本各自独立。
+Windows 使用发行版的 Lin 编译器。升级和回滚在临时目录中校验发行包，复用本机已下载的编译器和 Godot 压缩包，无需克隆 Lin 源码。测试密钥、存档和游戏副本各自独立。
 
 工作区根目录可使用以下命令生成本地 SDK 和单个游戏的源码归档。示例版本号用于标记框架交付物，与 Lin 版本和游戏补丁版本各自独立。
 
 ```powershell
-just sdk 0.1.0-preview
-just standalone tower 0.1.0-preview
+just sdk 0.2.0-preview
+just standalone tower 0.2.0-preview
 just test-sdk tower
 just test-sdk tower --wechat
 ```
@@ -318,8 +318,8 @@ just test-sdk tower --wechat
 升级时把**来自可信来源**的下一版 ZIP 和 JSON 一起放到独立仓库的 `vendor/`，保留原版本。摘要用于一致性检查，不证明分发者身份。
 
 ```powershell
-just upgrade-framework 0.1.1
-just upgrade-framework 0.1.1 --apply
+just upgrade-framework 0.2.0-preview
+just upgrade-framework 0.2.0-preview --apply
 just rollback-framework
 just rollback-framework --apply
 ```

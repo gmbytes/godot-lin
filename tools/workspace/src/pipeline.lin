@@ -80,7 +80,9 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 }
 
 fun EditorSkip(folder: String) -> List[String] {
-	[".godot", ".lin", folder + "/framework", folder + "/packages", folder + "/addons/godot_lin", "export_credentials.cfg", "export_presets.cfg"]
+	let skip = [".godot", ".lin", "export_credentials.cfg", "export_presets.cfg"]
+	for name in ManagedGameDirs() { skip.Push(folder + "/" + name) }
+	skip
 }
 
 fun WebHost() -> String {
@@ -92,16 +94,13 @@ fun GameOptimization(target: String) -> String {
 	if target == WEB { "--opt=size" } else { "--opt=default" }
 }
 
-fun CompilerVariant(target: String) -> String {
-	if target == WEB { return "" }
-	if target.EndsWith("-ios") || target.EndsWith("-macos") { return "apple" }
-	"native"
-}
-
 fun FixedDigest(g: Game, work: String) -> String {
 	let state = StringBuilder.New()
 	state.Append("lin-" + Version() + "\0")
-	state.Append(CompilerFingerprint(CompilerVariant(g.target)) + "\0")
+	state.Append(Field(Spec("lin"),"compiler_sha256") + "\0")
+	if NeedsHostLinker(g.target) {
+		state.Append(LinkerDigest() + Digest("tools/workspace/src/host_link.lin") + Digest("tools/workspace/src/apple.lin") + "\0")
+	}
 	state.Append(GameOptimization(g.target) + "\0")
 	for name in ["src/schema.json"] {
 		state.Append(name + "\0" + Digest(BINDING + "/" + name))
@@ -125,12 +124,6 @@ fun FixedDigest(g: Game, work: String) -> String {
 	hash.Sha256Hex(state.Build())
 }
 
-fun TargetCompiler(target: String) -> String {
-	let variant = CompilerVariant(target)
-	if variant == "" { return Compiler() }
-	PatchedCompiler(variant)
-}
-
 fun Binary(g: Game) -> String {
 	if g.target == WEB { return g.root + "/lin.wasm" }
 	if g.target == WINDOWS { return g.root + "/game.dll" }
@@ -140,7 +133,7 @@ fun Binary(g: Game) -> String {
 }
 
 fun Compile(g: Game) {
-	let compiler = TargetCompiler(g.target)
+	let compiler = Compiler()
 	let versions = Stage(g, g.root)
 	let work = g.root + "/source"
 	let binary = Binary(g)
@@ -155,16 +148,15 @@ fun Compile(g: Game) {
 		args.Push("../game.linmeta")
 	}
 	if g.platform == "ios" || g.platform == "macos" {
-		AppleProbe(g, compiler, work)
+		AppleProbe(g, work)
+	} else if binary.EndsWith(".so") {
+		ElfHostLibrary(work,g.target,binary,if Preset(g) { "" } else { g.root + "/game.linmeta" })
 	} else {
 		args.Push("-o")
 		args.Push("../" + Base(binary))
 		let log = g.root + "/compiler.log"
 		Run(Absolute(compiler), args, work, log)
 		Println(MapDiagnostic(work,Read(log)).Trim())
-		if binary.EndsWith(".so") {
-			CheckElf(binary, g.target)
-		}
 	}
 	if !Preset(g) {
 		records = CompilePatches(g, work, compiler, versions, g.packages)
@@ -253,7 +245,9 @@ fun Materialize(g: Game, editor: Bool) -> String {
 
 fun ImportProject(project: String, log: String) {
 	Run(Engine(), ["--headless", "--path", project, "--import"], "", log)
-	Require(!Read(log).Contains("ERROR:"), "Godot import error: " + log)
+	// Temporary project logs do not survive a failed isolated build.
+	let output = Read(log)
+	if output.Contains("ERROR:") { Require(false, "Godot import error: " + log + "\n" + output) }
 }
 
 fun WindowsBuild(g: Game) {

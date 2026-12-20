@@ -1,0 +1,86 @@
+//! The project links hosted archives against the same pinned Lin backend.
+//! Only project adapter files are added to the temporary source snapshot.
+import std.fs
+import std.hash
+import std.strings
+
+const LINKER = "tools/linker"
+
+fun LinkerDigest() -> String {
+	let spec = Spec("lin")
+	let parts = StringBuilder.New()
+	parts.Append(Field(spec,"compiler_sha256") + Field(spec,"commit"))
+	for file in Files(LINKER,[]) { parts.Append(file + "\0" + Digest(file)) }
+	hash.Sha256Hex(parts.Build())
+}
+
+fun HostLinker() -> String {
+	let fingerprint = LinkerDigest()
+	let tool = CACHE + "/tools/host_link_" + fingerprint + ".exe"
+	SafePath(tool)
+	if fs.Exists(tool) { return Absolute(tool) }
+	let lock = BuildLock("host_link")
+	defer { ReleaseBuildLock(lock) }
+	if fs.Exists(tool) { return Absolute(tool) }
+	let spec = Spec("lin")
+	let repo = Repository("lin_" + Version().Replace(".", "_"),spec)
+	let tmp = Temp(CACHE)
+	Snapshot(repo,spec,tmp,["compiler"])
+	Copy(LINKER + "/main.lin",tmp + "/main.lin")
+	Copy(LINKER + "/project.lin",tmp + "/compiler/godot_project.lin")
+	Copy(LINKER + "/host.lin",tmp + "/compiler/backend/godot_host.lin")
+	Run(Absolute(Compiler()),["build","../main.lin","--no-cache","-o","../link.exe"],tmp + "/compiler","")
+	Require(fingerprint == LinkerDigest(),"Linker sources changed during build")
+	Rename(tmp + "/link.exe",tool,false)
+	RemoveTree(tmp)
+	Absolute(tool)
+}
+
+fun HostArchive(source: String, target: String, output: String, meta: String, bare: Bool) {
+	let mode = if bare { "bare" } else if meta == "" { "preset" } else { "hot" }
+	let sdk = Absolute(Parent(Parent(Compiler())))
+	let path = if meta == "" { "-" } else { Absolute(meta) }
+	Run(HostLinker(),[sdk,target,Absolute(output),path,mode],source,"")
+}
+
+fun NeedsHostLinker(target: String) -> Bool {
+	target.EndsWith("-android") || target.EndsWith("-linux") || target.EndsWith("-ios") || target.EndsWith("-macos")
+}
+
+fun NdkTools() -> String {
+	let ndk = EnvOr("ANDROID_NDK_HOME",EnvOr("ANDROID_NDK_ROOT","C:/Programm/AndroidEnv/NDK"))
+	ndk.Replace("\\","/") + "/toolchains/llvm/prebuilt/windows-x86_64/bin"
+}
+
+fun ElfHostLibrary(work: String, target: String, binary: String, meta: String) {
+	let tmp = Temp(Parent(binary))
+	defer { RemoveTree(tmp) }
+	let android = target.EndsWith("-android")
+	let arch = if target.StartsWith("aarch64-") { "aarch64" } else { "x86_64" }
+	let triple = arch + (if android { "-linux-android24" } else { "-linux-gnu" })
+	let api = EnvOr("LIN_GAME_LLVM",NdkTools()) + "/../sysroot/usr/lib/" + arch + "-linux-android/24"
+	if android { Require(fs.Exists(api + "/libc.so"),"Set ANDROID_NDK_HOME to an Android NDK with API 24 stubs") }
+	HostArchive(work,target,tmp + "/lin.a",meta,false)
+	Run(Llvm("llvm-ar"),["x","lin.a","lin_mod.o"],tmp,"")
+	// The constant section contains pointers. Move it under RELRO so the
+	// dynamic loader can relocate it before making those pages read-only.
+	let convert = ["--rename-section",".rodata=.data.rel.ro,alloc,load,data,contents"]
+	if android {
+		convert.Push("--redefine-sym")
+		convert.Push("__errno_location=__errno")
+	}
+	convert.Push("lin_mod.o")
+	convert.Push("host.o")
+	Run(Llvm("llvm-objcopy"),convert,tmp,"")
+	Run(Llvm("clang"),["-target",triple,"-c",Absolute(LINKER + "/elf_entry.s"),"-o","entry.o"],tmp,"")
+	let size = ElfPage(target).ToString()
+	let args = ["-shared","--soname=libgame.so","--hash-style=both","--apply-dynamic-relocs",
+		"-z","max-page-size=" + size,"-z","common-page-size=" + size,"-z","relro","-z","now","-z","noexecstack",
+		"entry.o","host.o","-o","libgame.so"]
+	if android {
+		for option in ["-z","defs","-L" + api,"-lc","-lm","-ldl"] { args.Push(option) }
+	}
+	Run(Llvm("ld.lld"),args,tmp,"")
+	CheckElf(tmp + "/libgame.so",target)
+	Rename(tmp + "/libgame.so",binary,true)
+}

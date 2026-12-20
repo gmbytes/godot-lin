@@ -1,0 +1,198 @@
+//! Upgrade a moved game in place without registering it under games/ or replacing authored files.
+import std.fs
+import std.hash
+import std.strings
+import std.time
+import process
+
+// Copy only build inputs into a private workspace. Preserve empty module directories.
+// The second pass hashes the same inputs without writing anything.
+fun ExternalInput(path: String, relative: String, skip: List[String], copyTo: String, hashes: StringBuilder) {
+	CheckLink(path)
+	hashes.Append(relative + "\0")
+	if fs.IsDirectory(Disk(path)) {
+		hashes.Append("dir\0")
+		if copyTo != "" { Dir(copyTo + "/" + relative) }
+		for name in Entries(path) {
+			let child = path + "/" + name
+			if Has(skip,name) || Has(skip,child) { continue }
+			Require(ArchiveName(name), "Invalid game input " + child)
+			ExternalInput(child,relative + "/" + name,skip,copyTo,hashes)
+		}
+	} else {
+		let content = Read(path)
+		hashes.Append(FileDigest(content) + "\0")
+		if copyTo != "" { Write(copyTo + "/" + relative,content) }
+	}
+}
+
+fun ExternalInputs(root: String, copyTo: String) -> String {
+	let skip = EditorSkip(root + "/godot")
+	skip.Push(".git")
+	let hashes = StringBuilder.New()
+	for name in ["game.json","fixed","hot","resources","godot"] {
+		ExternalInput(root + "/" + name,name,skip,copyTo,hashes)
+	}
+	hash.Sha256Hex(hashes.Build())
+}
+
+// Check ownership before traversing any managed directory, including the addons parent.
+fun ExternalOutputs(editor: String, id: String) -> String {
+	CheckLink(editor)
+	CheckLink(editor + "/addons")
+	let hashes = StringBuilder.New()
+	var count = 0
+	for name in ManagedGameDirs() {
+		let path = editor + "/" + name
+		CheckLink(path)
+		if !fs.Exists(Disk(path)) { continue }
+		let marker = path + "/.lin_generated"
+		CheckLink(marker)
+		Require(ReadOptional(marker).Trim() == GENERATED_MARKER,
+			"Unmanaged editor files: " + path)
+		for file in Files(path,[]) {
+			hashes.Append(file.Slice(editor.Len(),file.Len()) + "\0" + Digest(file))
+		}
+		count += 1
+	}
+	if count == 0 { return "" }
+	Require(count == ManagedGameDirs().Len(),"Incomplete generated directories in " + editor)
+	let addon = editor + "/addons/godot_lin"
+	let identity = Json(addon + "/identity.json")
+	Require(Field(identity,"game") == id && Field(identity,"channel") == "local" &&
+		Field(identity,"target") == WINDOWS && Field(identity,"build") == Digest(addon + "/bin/game.dll"),
+		"Expected a matching local Windows host for " + id)
+	let manifest = editor + "/packages/manifest.json"
+	SameIdentity(identity,Json(manifest))
+	Require(VerifyProof(Read(addon + "/public.txt"),Read(manifest),Read(editor + "/packages/manifest.sig")),
+		"Invalid signed game catalog in " + editor)
+	hash.Sha256Hex(hashes.Build())
+}
+
+// Source and destination must have been validated. Roll back all earlier moves if
+// any directory (typically a DLL still open in Godot) cannot be exchanged.
+fun InstallGameDirs(editor: String, stage: String, replace: Bool) -> Bool {
+	let names = ManagedGameDirs()
+	var saved = 0
+	var installed = 0
+	for name in names {
+		if replace {
+			if !MoveOnDisk(editor + "/" + name,stage + "/previous/" + name,false) { break }
+			saved += 1
+		}
+		if !MoveOnDisk(stage + "/next/" + name,editor + "/" + name,false) { break }
+		installed += 1
+	}
+	if installed == names.Len() { return true }
+	let help = "Close Godot and recover generated directories from " + stage
+	for installed > 0 {
+		installed -= 1
+		let name = names[installed]
+		Require(MoveOnDisk(editor + "/" + name,stage + "/next/" + name,false),help)
+	}
+	for saved > 0 {
+		saved -= 1
+		let name = names[saved]
+		Require(MoveOnDisk(stage + "/previous/" + name,editor + "/" + name,false),help)
+	}
+	false
+}
+
+fun CheckExternalSnapshot(root: String, id: String, inputs: String, before: String) {
+	Require(LocalProjectDirectory(root,"game") == root, "External game directory changed during build")
+	Require(ExternalInputs(root,"") == inputs, "Game inputs changed during build. Re-run update-framework.")
+	Require(ExternalOutputs(root+"/godot",id) == before, "Generated game files changed during build. Re-run update-framework.")
+}
+
+// Stage on the game's volume so the final directory moves also work across drives.
+// Never recursively delete anything in an external game.
+fun PublishExternalGame(root: String, g: Game, inputs: String, before: String, after: String) {
+	let dest = root + "/godot"
+	let stage = LocalProjectDirectory(root + "/bin/framework_updates/" + time.NowNanos().ToString(),"backup")
+	Require(!fs.Exists(Disk(stage)),"Existing update directory " + stage)
+	RequireIo(fs.EnsureDir(Disk(stage + "/previous/addons")))
+	// A moved game may no longer inherit the workspace's /bin/ ignore rule.
+	RequireIo(fs.WriteText(Disk(stage + "/.gitignore"),"*\n"))
+	for name in ManagedGameDirs() {
+		let source = g.editor + "/" + name
+		for file in Files(source,[]) {
+			let path = stage + "/next" + file.Slice(g.editor.Len(),file.Len())
+			Require(RequireIo(CopyProjectFile(file,path)), "Copy failed: " + path)
+		}
+	}
+	Require(ExternalOutputs(stage + "/next",g.id) == after,"Generated files changed while staging")
+	CheckExternalSnapshot(root,g.id,inputs,before)
+	RequireIo(fs.EnsureDir(Disk(dest + "/addons")))
+	Require(InstallGameDirs(dest,stage,before != ""),"Cannot replace generated files. Close Godot and retry.")
+	if before != "" { Println("Previous generated directories: " + stage + "/previous") }
+	Println("Updated generated directories in " + dest)
+}
+
+fun UpdateFramework(tmp: String, path: String, apply: Bool, customKeys: String) {
+	let root = LocalProjectDirectory(path,"game")
+	let manifest = root + "/game.json"
+	CheckLink(manifest)
+	Require(fs.Exists(Disk(manifest)), "Expected a game directory containing game.json: " + root)
+	let id = Field(Json(manifest),"product")
+	Require(ValidID(id), "Expected a valid game.json product")
+	Require(Channel() == "local","update-framework only handles local editor builds")
+	Require(customKeys == "" || apply,"--key-dir requires --apply")
+	let keys = if !apply { "keys/tests/external/" + id } else if customKeys != "" {
+		customKeys.Replace("\\","/")
+	} else { "keys/games/" + id }
+	Require(keys.StartsWith("keys/") && ArchiveName(keys),"Choose a local directory under keys/")
+	SafePath(keys + "/dev_signing_key.pem")
+	let lock = BuildLock("external_" + hash.Sha256Hex(id).Slice(0,16))
+	defer { ReleaseBuildLock(lock) }
+	let editor = root + "/godot"
+	let before = ExternalOutputs(editor,id)
+	if apply && (before != "" || customKeys != "") {
+		Require(fs.Exists(keys + "/dev_signing_key.pem"),"Missing matching development key in " + keys)
+	}
+	let source = tmp + "/template"
+	let inputs = ExternalInputs(root,source)
+	let g = LoadGame(id,source,tmp + "/products/" + id,keys,"windows")
+	Println("External game " + id + " from " + root + " using Lin " + Version())
+	CheckGame(source)
+	process.Set("APPDATA",Absolute(tmp + "/userdata"))
+	if apply && before != "" {
+		// SignCatalog compares the original public key before signing the candidate.
+		Copy(editor + "/addons/godot_lin/public.txt",g.root + "/public.txt")
+	}
+	Compile(g)
+	for file in ["scene.lin","routes.lin"] {
+		Require(Digest(g.root + "/source/godot/src/" + file) == Digest(BINDING + "/src/" + file),
+			"Binding changed during build: " + file)
+	}
+	let project = Materialize(g,true)
+	let uid = "/addons/godot_lin/game.gdextension.uid"
+	if fs.Exists(Disk(editor + uid)) { Copy(editor + uid,project + uid) }
+	ImportProject(project,g.root + "/import.log")
+	Smoke(g,1)
+	let after = ExternalOutputs(project,id)
+	Require(after != "", "Missing generated game files in candidate")
+	CheckExternalSnapshot(root,id,inputs,before)
+	var result = "verified"
+	if apply {
+		if before == after {
+			result = "unchanged"
+		} else {
+			PublishExternalGame(root,g,inputs,before,after)
+			result = "applied"
+		}
+	}
+	let report = "bin/reports/framework/" + id
+	for file in ["native_test.log","import.log","identity.json","fixed.sha256"] {
+		Copy(g.root + "/" + file,report + "/" + file)
+	}
+	let schema = Digest(BINDING + "/src/schema.json")
+	Write(report + "/verification.json","{\"game\":" + Quote(id) + ",\"lin\":" + Quote(Version()) + ",\"result\":" + Quote(result) + ",\"inputs\":" + Quote(inputs) +
+		",\"schema_sha256\":" + Quote(schema) + ",\"previous\":" + Quote(before) + ",\"candidate\":" + Quote(after) +
+		",\"scene_sha256\":" + Quote(Digest(g.root + "/source/godot/src/scene.lin")) +
+		",\"routes_sha256\":" + Quote(Digest(g.root + "/source/godot/src/routes.lin")) +
+		",\"test_key\":" + (!apply).ToString() + "}\n")
+	Println("PASS framework " + result + " " + report + " schema=" + schema)
+	if !apply {
+		Println("Check only. Isolated test key. Game inputs and generated files unchanged.")
+	}
+}

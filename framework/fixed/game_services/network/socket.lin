@@ -20,7 +20,7 @@ fun DropChannel(index: I32,notify: Bool) {
     }
     _ = c.name.Release()
     _ = c.peer.Release()
-    *c = Channel{}
+    *c = SocketChannel{}
 }
 
 pub fun OpenSocket(name: godot.V,url: godot.V,reply: I32) -> Bool {

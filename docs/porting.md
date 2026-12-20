@@ -48,6 +48,30 @@ just run my_game
 
 `godot/framework`、`godot/packages` 与 `godot/addons/godot_lin` 是构建工具同步的目录。修改源文件应在 `framework/fixed/`、游戏源码目录和 `framework/platforms/` 进行。工具只替换带 `.lin_generated` 标记的同步目录，避免覆盖手工内容。先关闭使用该游戏 DLL 的 Godot 编辑器，再重建固定包。
 
+## 更新外部游戏
+
+适用于把 `games/<id>/` 整个移出工作区的项目。路径指向含 `game.json`、`fixed/`、`hot/`、`resources/` 和 `godot/` 的目录，目录名可以和 `game.json` 的 `product` 不同。带 `framework.lock.json` 的独立 SDK 仓库仍按[版本锁流程](framework.md#独立仓库)升级。
+
+在框架根目录运行。使用本地当前版本的框架和绑定，不自动拉取 Git。首次使用先执行 `just setup`。只对自己信任的游戏运行，因为验证会执行该游戏的代码。
+
+```text
+just update-framework "D:/games/client"
+```
+
+默认用独立测试密钥，在 `bin/games/` 的临时副本中检查引用、编译 Windows x64 固定包、导入场景并运行游戏自己的 `RunSmoke`。命令结束时清理副本。对比前后的构建输入及生成目录摘要，外部工程保持原样。成功记录保存在 `bin/reports/framework/<id>/`。其中 `verification.json` 标注当前 Lin 版本、本次结果和实际使用的绑定摘要，`native_test.log` 保存游戏自测日志。验证通过只说明游戏能用当前框架运行，应用更新还需匹配的开发密钥。
+
+Godot 4.8 保存 `project.godot` 时可能省略默认横屏设置。`landscape` 允许省略 `window/handheld/orientation=0`。竖屏和自动转屏须显式配置，出现重复项或方向冲突时会报告差异。
+
+准备写回时，先关闭该游戏和占用 DLL 的编辑器，再执行一条命令。
+
+```text
+just update-framework "D:/games/client" --apply
+```
+
+- 已有本地包需要原开发密钥，默认路径为框架工作区的 `keys/games/<id>/dev_signing_key.pem`。如果原密钥已单独保存在工作区的 `keys/` 下，可加 `--key-dir keys/clients/my_game` 指定目录。密钥不匹配时停止，保留原包。不要为绕过检查删除原公钥或改写签名。首次构建尚无生成目录的游戏时，可按普通构建规则创建本地开发密钥。
+- 命令重新编译和自测，只替换 `godot/framework/`、`godot/packages/`、`godot/addons/godot_lin/`。不改游戏源码、场景、资源、存档和 SDK 版本锁。原有生成目录要有 `.lin_generated` 标记。遇到目录链接、构建期间的输入变更、签名或自测失败时停止。
+- 原生成包备份在游戏目录的 `bin/framework_updates/<批次>/previous/`。每个批次带独立的 `.gitignore`，避免误提交备份。目录切换失败时尝试恢复原包。若需手动回退，请关闭编辑器，保留现有文件，将该批次的三份目录成组恢复至 `godot/` 下，避免混用不同版本的 DLL 与资源清单。
+
 ## 已有游戏的画布和输入迁移
 
 1. 运行 `just migrate my_game` 查看差异，在 `project.godot` 的 `[display]` 中设置 `window/stretch/mode="canvas_items"`、`window/stretch/aspect="expand"`。已声明 `display.orientation` 的游戏构建时会核对配置。缺少整个 `display` 字段的旧工程保留自身的项目设置。

@@ -99,15 +99,6 @@ fun VerifyCandidate(kit: Kit) {
 		SafePath(file)
 		if fs.Exists(file) { Copy(file,stage+"/"+file) }
 	}
-	// Reuse pinned objects offline, without hard links to the live SDK cache.
-	// The candidate checks the commit and builds its own compiler.
-	let sourceName = "lin_" + Field(manifest.Get("lin"),"version").Replace(".","_")
-	Require(ValidID(sourceName),"Invalid Lin source directory")
-	let source = "bin/deps/sources/"+sourceName
-	SafePath(source+"/.git")
-	if fs.IsDirectory(source+"/.git") {
-		Run("git",["clone","--quiet","--no-hardlinks","--no-checkout","--",source,stage+"/"+source],"","")
-	}
 	// 在候选目录创建独立的测试数据与开发密钥，禁止继承发布渠道。
 	process.Set("APPDATA",Absolute(stage+"/bin/test_appdata"))
 	process.Set("LIN_RELEASE_CHANNEL","local")
@@ -117,7 +108,6 @@ fun VerifyCandidate(kit: Kit) {
 		CallSdk(stage,"validate",[id])
 		CallSdk(stage,"test",[id])
 	}
-	PrepareTempGitCleanup(stage+"/"+source)
 	let after = GameSources([])
 	Require(before.Keys().Len() == after.Keys().Len(),"Game sources changed during upgrade")
 	for name in before.Keys() {
