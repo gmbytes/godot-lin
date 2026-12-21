@@ -13,10 +13,14 @@ fun StackType(index: I32) -> I32
 fun Put32(kind: I32, data: I32, size: I32) -> I32
 fun StackPut(kind: I32, data: USize, size: I32) -> I32 { Put32(kind,data as I32,size) }
 fun StackPack(kind: I32, data: USize, size: I32) -> I32 { Put32(kind,data as I32,size) }
+fun StackPackInt(n: I64) -> I32 { var v = n; Put32(2,(&v) as I32,8) }
+fun StackPackBool(ok: Bool) -> I32 { var f: U8 = if ok { 1 } else { 0 }; Put32(1,(&f) as I32,1) }
 @Extern("gd_get", lib: "env")
 fun Get32(index: I32, kind: I32, dest: I32, capacity: I32) -> I32
 fun StackGet(index: I32, kind: I32, dest: USize, capacity: I32) -> I32 { Get32(index,kind,dest as I32,capacity) }
 fun StackUnpack(index: I32, kind: I32, dest: USize, capacity: I32) -> I32 { Get32(index,kind,dest as I32,capacity) }
+fun StackUnpackInt(index: I32) -> I64 { var v: I64 = 0; _ = Get32(index,2,(&v) as I32,8); v }
+fun StackUnpackBool(index: I32) -> Bool { var f: U8 = 0; Get32(index,1,(&f) as I32,1) == 1 && f != 0 }
 fun StackId(index: I32) -> I64 {
     var value: I64 = 0
     _ = Get32(index,24,(&value) as I32,8)

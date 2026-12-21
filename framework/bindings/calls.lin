@@ -87,10 +87,15 @@ def V {
         if name.Len() > 16777216 || args.Len() > 15 { return -1 }
         fixed (name) { return StackEmitSignal(self.slot,name.AsPtr(),name.Len() as I32,args,args.Len() as I32) }
     }
+    @Inline
     pub fun GetKey(self, key: V) -> V { V{ slot: StackGetKey(self.slot,key.slot) } }
+    @Inline
     pub fun SetKey(self, key: V, value: V) -> Bool { StackSetKey(self.slot,key.slot,value.slot) }
+    @Inline
     pub fun HasSignalKey(self, key: V) -> Bool { StackHasSignalKey(self.slot,key.slot) }
+    @Inline
     pub fun CallKey(self, key: V, args: ...V) -> V { V{ slot: StackCallKey(self.slot,key.slot,args,args.Len() as I32) } }
+    @Inline
     pub fun EmitSignalKey(self, key: V, args: ...V) -> I64 { StackEmitSignalKey(self.slot,key.slot,args,args.Len() as I32) }
     pub fun Size(self) -> I64 { self.Call("size").Integer() }
     pub fun At(self, index: I64) -> V { self.Call("get",Int(index)) }

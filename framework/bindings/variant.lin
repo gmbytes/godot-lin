@@ -5,8 +5,10 @@ import std.ffi
 
 pub struct V { pub slot: I32 = 0 }
 
+@Inline
 pub fun Mark() -> I32 { StackHeight() }
 
+@Inline
 pub fun ReleaseTo(mark: I32) {
     if mark >= 0 && mark <= StackHeight() { StackPop(mark) }
 }
@@ -46,16 +48,13 @@ fun EmitViaVariant(i: I32, keySlot: I32, args: Slice[V], argc: I32, mark: I32) -
     res
 }
 
-pub fun Int(n: I64) -> V {
-    var number = n
-    V{ slot: StackPack(2,(&number) as USize,8) }
-}
+@Inline
+pub fun Int(n: I64) -> V { V{ slot: StackPackInt(n) } }
 
-pub fun Flag(ok: Bool) -> V {
-    var flag: U8 = if ok { 1 } else { 0 }
-    V{ slot: StackPack(1,(&flag) as USize,1) }
-}
+@Inline
+pub fun Flag(ok: Bool) -> V { V{ slot: StackPackBool(ok) } }
 
+@Inline
 pub fun Real(n: F64) -> V {
     var value = n
     V{ slot: StackPack(3,(&value) as USize,8) }
@@ -125,24 +124,24 @@ def Retained {
 
 def V {
     pub fun Keep(self) -> Retained { Retained{ ticket: KeepSlot(self.slot) } }
+    @Inline
     pub fun Type(self) -> I32 { StackType(self.slot) }
+    @Inline
     pub fun Valid(self) -> Bool { self.Type() > 0 }
-    pub fun Boolean(self) -> Bool {
-        var value: U8 = 0
-        StackUnpack(self.slot,1,(&value) as USize,1) == 1 && value != 0
-    }
-    pub fun Integer(self) -> I64 {
-        var value: I64 = 0
-        _ = StackUnpack(self.slot,2,(&value) as USize,8)
-        value
-    }
+    @Inline
+    pub fun Boolean(self) -> Bool { StackUnpackBool(self.slot) }
+    @Inline
+    pub fun Integer(self) -> I64 { StackUnpackInt(self.slot) }
+    @Inline
     pub fun Number(self) -> F64 {
         if self.Type() == 2 { return self.Integer() as F64 }
         var value: F64 = 0.0
         _ = StackUnpack(self.slot,3,(&value) as USize,8)
         value
     }
+    @Inline
     pub fun Id(self) -> I64 { StackId(self.slot) }
+    @Inline
     pub fun Position(self) -> Vector2 {
         var result = Vector2{}
         _ = StackUnpack(self.slot,5,(&result) as USize,8)

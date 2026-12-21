@@ -5,33 +5,48 @@
 @file:Unsafe
 import std.ffi
 
+@Cold
+fun ApiTagSlow(id: I32, owner: *ffi.CChar) -> USize {
+    var name: USize = 0
+    NewName(&name,owner)
+    let tag = F_classdb_get_class_tag()
+    let resolved = tag(&name)
+    apiTags[id] = resolved
+    Destroy(21,&name)
+    resolved
+}
+
+@Inline
 fun ApiTag(id: I32, owner: *ffi.CChar) -> USize {
     if !registered || id <= 0 || id as I64 >= apiTags.Len() { return 0 }
-    if apiTags[id] == 0 {
-        var name: USize = 0
-        NewName(&name,owner)
-        let tag = F_classdb_get_class_tag()
-        apiTags[id] = tag(&name)
-        Destroy(21,&name)
-    }
-    apiTags[id]
+    let cached = apiTags[id]
+    if cached != 0 { return cached }
+    ApiTagSlow(id,owner)
 }
 
+@Cold
+fun ApiBindSlow(id: I32, owner: *ffi.CChar, name: *ffi.CChar, hash: I64) -> USize {
+    var cls: USize = 0
+    NewName(&cls,owner)
+    let resolved = Method(&cls,name,hash)
+    apiMethods[id] = resolved
+    Destroy(21,&cls)
+    resolved
+}
+
+@Inline
 fun ApiBind(id: I32, owner: *ffi.CChar, name: *ffi.CChar, hash: I64) -> USize {
     if !registered || id <= 0 || id as I64 >= apiMethods.Len() { return 0 }
-    if apiMethods[id] == 0 {
-        var cls: USize = 0
-        NewName(&cls,owner)
-        apiMethods[id] = Method(&cls,name,hash)
-        Destroy(21,&cls)
-    }
-    apiMethods[id]
+    let cached = apiMethods[id]
+    if cached != 0 { return cached }
+    ApiBindSlow(id,owner,name,hash)
 }
 
+@Inline
 fun ApiReceiver(value: V, id: I32, owner: *ffi.CChar) -> USize {
     if !registered || value.slot <= 0 || value.slot > valueTop { return 0 }
     // Resolve the live instance on every call, including when an argument is a Ref<T>.
-    AsClass(ResolveObjectSlot(value.slot),ApiTag(id,owner))
+    ResolveLiveObjectAs(StackId(value.slot),ApiTag(id,owner))
 }
 
 fun ApiSingleton(id: I32, owner: *ffi.CChar) -> USize {
@@ -46,8 +61,20 @@ fun ApiSingleton(id: I32, owner: *ffi.CChar) -> USize {
 }
 
 fun ApiText(arg: *TextArg, text: String, kind: I32) -> Bool {
-    if text.Len() > 16777216 { return false }
-    fixed (text) { return InitText(arg,text.AsPtr(),text.Len(),kind) }
+    let n = text.Len()
+    if n > 16777216 { return false }
+    if kind == 21 && n > 0 && n <= SN_MAX_LEN {
+        if !registered { return false }
+        var cs: I64 = -1
+        fixed (text) { cs = CachedNameSlot(text.AsPtr(),n) }
+        if cs >= 0 {
+            arg.raw = snCacheHandle[cs]
+            arg.len = -1
+            return true
+        }
+    }
+    arg.len = 0
+    fixed (text) { return InitText(arg,text.AsPtr(),n,kind) }
 }
 
 // The caller owns the slot for the complete synchronous call. A Variant
@@ -65,19 +92,13 @@ fun ApiArgumentPtr(value: V, kind: I32) -> USize {
 
 const API_REF: I32 = -24
 
-// Reserve before calling the engine so signal callbacks cannot reuse the
-// return slot. Only this one value belongs to the caller's borrowed scope.
-fun ApiReturn(method: USize, obj: USize, args: USize, kind: I32) -> V {
-    if valueTop >= 8192 { return V{} }
-    valueTop += 1
-    let slot = valueTop
-    valueStack[slot] = RawVariant{}
-    valueKinds[slot] = if kind == 0 || kind == 24 || kind == API_REF { -1 } else { kind }
-    let dest = DataAt(slot)
-    if kind == 0 {
-        // The reserved slot is an initialized NIL, even after a POD value.
-        Invoke(method,obj,args,dest)
-    } else if kind == 24 || kind == API_REF {
+@Cold
+fun ApiReturnFallback(method: USize, obj: USize, args: USize, kind: I32, slot: I32) -> V {
+    let dest = (&valueStack[slot]) as USize
+    valueStack[slot].a = 0
+    valueStack[slot].b = 0
+    valueStack[slot].c = 0
+    if kind == 24 || kind == API_REF {
         var result: USize = 0
         Invoke(method,obj,args,(&result) as USize)
         if kind == API_REF {
@@ -93,14 +114,16 @@ fun ApiReturn(method: USize, obj: USize, args: USize, kind: I32) -> V {
         } else if result != 0 {
             PackValue(dest,24,(&result) as USize)
         }
-    } else if kind == 21 {
-        if !directVariantProbed { VerifyDirectVariant() }
-        if (directVariantMask & 2097152) != 0 {
-            valueStack[slot].a = 21
-            valueStack[slot].b = 0
-            valueStack[slot].c = 0
-            Invoke(method,obj,args,(&valueStack[slot].b) as USize)
-            return V{slot:slot}
+        return V{slot:slot}
+    }
+    if kind == 21 {
+        if !directVariantProbed {
+            VerifyDirectVariant()
+            if (directVariantMask & 2097152) != 0 {
+                valueStack[slot].a = 21
+                Invoke(method,obj,args,(&valueStack[slot].b) as USize)
+                return V{slot:slot}
+            }
         }
         var raw: Array[USize,2] = Array.Zero()
         let buffer = raw.AsPtr()
@@ -110,15 +133,59 @@ fun ApiReturn(method: USize, obj: USize, args: USize, kind: I32) -> V {
         Invoke(method,obj,args,buffer as USize)
         PackValue(dest,21,buffer as USize)
         CachedDestroy(21,buffer)
-    } else {
-        // Size, default constructor and destructor checked against float_64
-        // by bindgen. Containers require a valid destination before assignment.
-        var raw: Array[USize,2] = Array.Zero()
-        let buffer = raw.AsPtr()
-        DefaultValue(kind,buffer)
-        Invoke(method,obj,args,buffer as USize)
-        PackValue(dest,kind,buffer as USize)
-        if kind != 23 { CachedDestroy(kind,buffer) }
+        return V{slot:slot}
     }
+    if kind == 4 && !directVariantProbed {
+        VerifyDirectVariant()
+        if (directVariantMask & 16) != 0 {
+            valueStack[slot].a = 4
+            Invoke(method,obj,args,(&valueStack[slot].b) as USize)
+            return V{slot:slot}
+        }
+    }
+    // Size, default constructor and destructor checked against float_64
+    // by bindgen. Containers require a valid destination before assignment.
+    var raw: Array[USize,2] = Array.Zero()
+    let buffer = raw.AsPtr()
+    DefaultValue(kind,buffer)
+    Invoke(method,obj,args,buffer as USize)
+    PackValue(dest,kind,buffer as USize)
+    if kind != 23 { CachedDestroy(kind,buffer) }
     V{slot:slot}
+}
+
+// Reserve before calling the engine so signal callbacks cannot reuse the
+// return slot. Only this one value belongs to the caller's borrowed scope.
+fun ApiReturn(method: USize, obj: USize, args: USize, kind: I32) -> V {
+    let top = valueTop
+    if top >= 8192 { return V{} }
+    let slot = top + 1
+    valueTop = slot
+    if kind == 21 && (directVariantMask & 2097152) != 0 {
+        valueStack[slot].a = 21
+        valueStack[slot].b = 0
+        valueStack[slot].c = 0
+        valueKinds[slot] = 21
+        Invoke(method,obj,args,(&valueStack[slot].b) as USize)
+        return V{slot:slot}
+    }
+    if kind == 4 && (directVariantMask & 16) != 0 {
+        valueStack[slot].a = 4
+        valueStack[slot].b = 0
+        valueStack[slot].c = 0
+        valueKinds[slot] = 4
+        Invoke(method,obj,args,(&valueStack[slot].b) as USize)
+        return V{slot:slot}
+    }
+    if kind == 0 {
+        // The reserved slot is an initialized NIL, even after a POD value.
+        valueStack[slot].a = 0
+        valueStack[slot].b = 0
+        valueStack[slot].c = 0
+        valueKinds[slot] = -1
+        Invoke(method,obj,args,(&valueStack[slot]) as USize)
+        return V{slot:slot}
+    }
+    valueKinds[slot] = if kind == 24 || kind == API_REF { -1 } else { kind }
+    ApiReturnFallback(method,obj,args,kind,slot)
 }
