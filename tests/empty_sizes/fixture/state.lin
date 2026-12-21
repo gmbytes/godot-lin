@@ -1,0 +1,6 @@
+import cfg
+
+struct Game {
+    tables: ^cfg.Tables
+    value: I64 = 0
+}

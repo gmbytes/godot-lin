@@ -7,7 +7,7 @@ import src.gameplay.battle
 pub struct Actor {
     pub serial: I64 = 0
     pub node: godot.Node2D = godot.Node2D{}
-    pub lease: services.Entity = services.Entity{}
+    pub lease: services.Entity = services.EmptyEntity()
     body: godot.Sprite2D = godot.Sprite2D{}
     hp: godot.ProgressBar = godot.ProgressBar{}
     frame: I64 = -1

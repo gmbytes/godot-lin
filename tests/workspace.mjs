@@ -185,6 +185,10 @@ test('just new --output creates an isolated, locked game without overwriting a d
     independentStarter(project)
     assert.equal(config.product,'my_game')
     assert.equal(config.display.orientation,'portrait')
+    assert(!config.require_tables && !exists(project+'/bin/config'))
+    assert.match(read(project+'/fixed/game_state/state.lin'),/tables:\s*\^cfg\.Tables/)
+    assert.match(read(project+'/fixed/game_bootstrap/main.lin'),/NewGame\(root: godot\.Node, tables: \^cfg\.Tables\)/)
+    assert(exists(project+'/fixed/game_bootstrap/config_bridge.lin'))
     assert.match(read(project+'/godot/project.godot'),/viewport_width=1080\r?\nwindow\/size\/viewport_height=1920/)
     assert.match(read(project+'/godot/project.godot'),/window\/handheld\/orientation=1/)
     assert.match(read(game+'/justfile'),/exec test my_game/)
@@ -197,6 +201,8 @@ test('just new --output creates an isolated, locked game without overwriting a d
     assert.equal(digest(sdk+'.zip'),lock.sha256)
     assert.deepEqual(json(sdk+'.json'),lock)
     const kit=readZip(sdk+'.zip')
+    for(const name of ['config.lin','empty_cfg/lin.toml','empty_cfg/src/tables.lin'])
+        assert(kit.has('framework/templates/game_host/'+name),name)
     assert(kit.has('sdk.just') && kit.has('plugins/godot-lin-binding/src/scene.lin'))
     assert(kit.has('plugins/godot-lin-binding/tools/bindgen/host_api.lin'))
     assert(![...kit.keys()].some(key=>key.startsWith('tests/bench_api/')))
@@ -246,6 +252,16 @@ test('just new --output creates an isolated, locked game without overwriting a d
         for (const name of ['game.json','godot/project.godot'])
             assert.equal(read(local+'/'+name),read(auto+'/'+name))
         assert.match(read(checkout+'/bin/editor/projects.json'),/games\/my_game\//)
+        assert.match(read(checkout+'/bin/editor/projects.json'),/game_host\/empty_cfg\/src\/tables\.lin/)
+        // A clean checkout has the demo's sources, but no exported tables.
+        if (exists(checkout+'/examples/tower/game.json')) {
+            execute(['index'])
+            const mappings=read(checkout+'/bin/editor/projects.json')
+            assert.match(mappings,/games\/my_game\//)
+            assert.doesNotMatch(mappings,/examples\/tower\//)
+            execute(['index','tower'],/Missing .*catalog\.json.*just export/)
+            assert.equal(read(checkout+'/bin/editor/projects.json'),mappings)
+        }
     } else {
         fs.cpSync(auto,local,{recursive:true})
     }

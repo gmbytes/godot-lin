@@ -33,8 +33,8 @@ fun ExternalInputs(root: String, copyTo: String) -> String {
 	for name in ["game.json","fixed","hot","resources","godot"] {
 		ExternalInput(root + "/" + name,name,skip,copyTo,hashes)
 	}
-	if JsonObject(Json(root+"/game.json").Get("config")) {
-		CheckLink(root+"/bin")
+	CheckLink(root+"/bin")
+	if fs.Exists(Disk(root+"/bin/config")) {
 		ExternalInput(root+"/bin/config","bin/config",skip,copyTo,hashes)
 	}
 	hash.Sha256Hex(hashes.Build())

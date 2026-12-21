@@ -46,7 +46,7 @@ fun ApplyProfile(game: ^Game,id: I64) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let change = services.Prepare(id)
-    if change.version != id || change.version < 0 || !ValidateConfig(change.data) { return false }
+    if change.version != id || change.version < 0 || !ValidateProfile(change.data) { return false }
     if !SwitchRules(game,id,change.patch,change.functions,change.code) { return false }
     services.Confirm(change)
     OnProfile(game,id,change.data)
@@ -64,12 +64,13 @@ fun ActivateUpdate(game: ^Game) -> Bool {
     if prior.version < 0 { services.RejectUpdate(services.BAD_ACTIVATION); return false }
     if !services.StageCatalog() { return false }
     let next = services.Prepare(id)
-    if next.version != id || !ValidateConfig(next.data) {
+    if next.version != id || !ValidateProfile(next.data) {
         services.RejectUpdate(services.BAD_ACTIVATION)
         return false
     }
-    let tables = match PrepareTables(game) {
-        .Some(change) => change
+    let previousTables = game.tables
+    let nextTables = match ReadTables(.Some(previousTables)) {
+        .Some(tables) => tables
         .None => { services.RejectUpdate(services.BAD_ACTIVATION); return false }
     }
     // A data-only update with the same patch must not reload managed functions.
@@ -80,7 +81,7 @@ fun ActivateUpdate(game: ^Game) -> Bool {
         services.RejectUpdate(services.BAD_ACTIVATION)
         return false
     }
-    InstallTables(game,tables)
+    game.tables = nextTables
     services.Confirm(next)
     OnProfile(game,id,next.data)
     let applied = OnCommand(game,0,0,0) >= 0
@@ -88,12 +89,12 @@ fun ActivateUpdate(game: ^Game) -> Bool {
         services.RejectUpdate(if applied { services.UPDATE_IO } else { services.BAD_ACTIVATION })
         let restored = same || SwitchRules(game,prior.version,prior.patch,prior.functions,prior.code)
         if !restored { Trace("ERROR: Failed to restore previous rules"); services.Quit(1); return false }
-        RestoreTables(game,tables)
+        game.tables = previousTables
         OnProfile(game,prior.version,prior.data)
         _ = OnCommand(game,0,0,0)
         return false
     }
-    NotifyTables(game,tables)
+    NotifyTables(game,previousTables.release)
     Trace("LIN_UPDATE version="+I64ToString(id)+" generation="+I64ToString(services.Generation()))
     true
 }
@@ -154,8 +155,8 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
         }
         if Adaptive() { _ = services.RefreshScreen(Portrait(),true) }
         if !services.InitializePages() { Trace("ERROR: Shared page initialization failed"); services.Quit(1); return }
-        let game = match StartGame(vm.node) {
-            .Some(created) => created
+        let game = match ReadTables(.None) {
+            .Some(tables) => NewGame(vm.node,tables)
             .None => { Trace("ERROR: Generated configuration rejected"); services.Quit(1); return }
         }
         vm.game = .Some(game)

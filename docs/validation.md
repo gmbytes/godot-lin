@@ -1,6 +1,6 @@
 # 构建和验证
 
-本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.19.0 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
+本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.19.4 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
 
 ## Godot API 调用性能
 
@@ -40,7 +40,7 @@ A1 用 `V.Get`、`V.Set`、`V.HasSignal` 访问属性和信号，动态方法使
 
 `just binding` 编译原生和 WASM 探针，并用 Node.js 验证 WASM 协议。`just binding-nogc` 与绑定子模块的 `just nogc` 使用同一个测试。框架命令从源码包清单提取插件输入，在 `bin/cache/` 的临时副本内运行探针、生成器和 NoGC 检查，结束后清理。Windows 短暂占用 DLL 时仅重试清理。`just check` 同时检查已检出的两个插件的独立 Just 配方。
 
-独立工程可以连续执行 `just unit` 和 `just check`。`just test-sdk tower` 会验证这组操作没有把编译缓存或探针写到锁定的插件目录，并确认改动插件源码仍会触发 SDK 校验失败。
+独立工程可以连续执行 `just setup --core`、`just unit` 和 `just check`。SDK 包含微信导出器时也会测试 `just plugin`。`just test-sdk tower` 会验证这些操作没有把编译缓存或探针写到锁定的工具和插件目录，并确认改动插件源码仍会触发 SDK 校验失败。框架源码工作区继续使用 Lin 的工具增量缓存。
 
 - 所有生成的 Lin 胶水使用 `@file:NoGC`。按需生成的 `*Api` 可以借用既有的 Lin 字符串。独立基础绑定另用 `just binding-nogc` 在 Windows 和 WASM 上做 `--bare` 链接。两项检查都不限制 Godot 和 JS 内部的分配。
 - 原生场景句柄只保存完整实例 ID。主线程通过引擎释放回调维护至多 4096 条节点记录，每次调用检查 ID 和类标签。槽位冲突时重新查询 ObjectDB。引用计数资源、单例和按需 `*Api` 不使用此表。原生端沿用上游短名称缓存，最多 128 项，每项最多 64 字节，卸载时统一回收。临时 `StringName`、`String`、`NodePath` 在同步调用结束后显式释放。返回的资源先交给 Variant 持有，再释放临时 `Ref<T>`。
@@ -92,9 +92,9 @@ A1 用 `V.Get`、`V.Set`、`V.HasSignal` 访问属性和信号，动态方法使
 
 ## Lin 工具链
 
-版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 核对官方下载地址，首次解压前校验 SDK 压缩包，每次安装时校验 `lin.exe` 和配套 VSIX。运行 `just setup` 重建工具和[编辑工程](editor.md)，再用 `just lin version` 确认输出 `lin 0.19.0 (x86_64-windows)`。
+版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 核对官方下载地址，首次解压前校验 SDK 压缩包，每次安装时校验 `lin.exe` 和配套 VSIX。运行 `just setup` 重建工具和[编辑工程](editor.md)，再用 `just lin version` 确认输出 `lin 0.19.4 (x86_64-windows)`。
 
-各包的 `[package]` 声明 `lin = "=0.19.0"`。Just 使用 `LIN_TOOLCHAIN=local` 禁止委派到机器上的其他编译器。工作区、插件、独立 SDK、按平台生成的规则和测试使用同一版本。版本变更后重建每个平台的固定包和[累计补丁](updates.md)，存档仍由游戏自己的 schema 管理。
+各包的 `[package]` 声明 `lin = "=0.19.4"`。Just 使用 `LIN_TOOLCHAIN=local` 禁止委派到机器上的其他编译器。工作区、插件、独立 SDK、按平台生成的规则和测试使用同一版本。版本变更后重建每个平台的固定包和[累计补丁](updates.md)，存档仍由游戏自己的 schema 管理。
 
 | 目标 | 编译与链接 | 验证要点 |
 |---|---|---|

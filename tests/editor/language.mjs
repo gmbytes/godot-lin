@@ -5,7 +5,7 @@ import path from 'node:path'
 import {spawn,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {pathToFileURL,fileURLToPath} from 'node:url'
-import {root,read,slash,spec} from '../../tools/shared/host.mjs'
+import {root,read,slash,spec,exists} from '../../tools/shared/host.mjs'
 import {frame,decode} from '../../tools/editor/protocol.mjs'
 import {locations,applyChanges,mappedPath} from '../../tools/editor/language.mjs'
 import {generatedApi} from '../../tools/editor/godot_completion.mjs'
@@ -43,6 +43,19 @@ try {
     assert.equal(info.serverInfo.version,spec.lin.version)
     notify('initialized',{})
     console.log('PASS SDK',info.serverInfo)
+    const state=base+'/fixed/game_state/state.lin'
+    const stateText=read(state)
+    if (!benchmark && stateText.includes('cfg.Tables')) {
+        const doc={uri:uri(path.resolve(state))}
+        const issues=await send('textDocument/didOpen',{textDocument:{...doc,text:stateText,version:1,languageId:'lin'}},true)
+        assert.deepEqual(issues.filter(d=>d.severity===1).slice(0,3),[])
+        const link=await send('textDocument/definition',{textDocument:doc,position:find(stateText,'cfg.Table')})
+        const mapped=slash(path.relative(root,fileURLToPath((Array.isArray(link)?link[0]:link).uri)))
+        const exported=base+'/bin/config/src/tables.lin'
+        assert.equal(mapped,exists(exported)?exported:'framework/templates/game_host/empty_cfg/src/tables.lin')
+        notify('textDocument/didClose',{textDocument:doc})
+        console.log('PASS cfg.Tables definition',mapped)
+    }
     const textDocument = {uri:uri(source)}
     const diagnostics = await send('textDocument/didOpen',{textDocument:{...textDocument,text:file,version:1,languageId:'lin'}},true)
     assert.deepEqual(diagnostics.filter(d=>d.severity===1).slice(0,3),[])

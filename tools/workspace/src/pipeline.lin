@@ -27,7 +27,8 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	}
 	let versions = Collect(g, modules)
 	Copy(FIXED + "/lin.toml", work + "/lin.toml")
-	StageConfig(g,work)
+	let config = ConfigSources(g.path)
+	for file in config { Copy(file.source,work+"/"+file.relative) }
 	for entry in game { Copy(entry.source, work + "/src/" + entry.relative) }
 	// 将实际编译的依赖纳入固定包摘要，排除工具、测试和子模块元数据。
 	StageBinding(work,g.target == WEB,RequestedClasses(g),false)
@@ -38,6 +39,7 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	let hostTemplate = GAME_HOST + "/"
 	Copy(hostTemplate + backend + ".lin", work + "/src/_host.lin")
 	Copy(hostTemplate + "session.lin",work + "/src/_session.lin")
+	Copy(hostTemplate + "config.lin",work + "/src/_config.lin")
 	Copy(hostTemplate + "controls.lin",work + "/src/_controls.lin")
 	let policy = if Preset(g) { "preset" } else { "bytecode" }
 	Copy(hostTemplate + policy + ".lin", work + "/src/_policy.lin")
@@ -76,7 +78,7 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 			InstallRules(versions[0], work + "/rules")
 		}
 	}
-	MapBuild(g,root,game,services,versions,backend,policy)
+	MapBuild(g,root,game,services,config,versions,backend,policy)
 	versions
 }
 

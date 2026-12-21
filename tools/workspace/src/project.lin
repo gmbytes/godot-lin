@@ -215,6 +215,7 @@ fun Create(id: String, path: String, orientation: String) {
 	if path == "games/" + id { PublishGame(id,temp,path) } else { Rename(temp,path,false) }
 	Println(Absolute(path) + " · " + orientation)
 	Println("Edit " + path + "/fixed/gameplay/ or " + path + "/fixed/game_bootstrap/ui/home.lin")
+	Println("Optional Excel tables: set the godot-lin-config client to " + Absolute(path))
 	Println("just run " + id + "    |    just test " + id + "    |    just debug " + id)
 }
 

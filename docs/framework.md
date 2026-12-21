@@ -233,7 +233,7 @@ fun LightAndTint(root: godot.Node) -> Bool {
 | 监听与计时器 | 默认各 32 项。`Listen` 支持一次性订阅，`Schedule` 使用逻辑帧 | 短生命期优先使用 `Page` 或 `Scene` 作用域。停止后不复用旧令牌 |
 | HTTP、下载和 WebSocket | 8 个下载任务、8 个连接。`EnqueueGet` 只对显式选择的 GET 重试，最多 3 次 | `CancelTransfer` 只接受一次有效取消。超时为 -2，取消为 -4，摘要不符为 -5，落盘失败为 -6，回复内容无法保留为 -7。交易类请求由游戏处理幂等性 |
 | 资源 | `Preload` 一次最多 8 个根，依赖共享缓存。默认 24 MiB、32 个条目、64 个租约 | 先检查 `Ready()`，读完 `Release()`。`SceneAssets` 在切换前取得整组依赖，失败保留旧场景 |
-| 池、配置与数据 | `RentScene` 默认管理 64 个实体槽，`IndexRows` 验证并建立索引，`PutValue` 写入会话数据 | 重用前由业务重置对象。重复主键拒绝整批新数据，旧表仍可读 |
+| 池、配置与数据 | `RentScene` 默认管理 64 个实体槽，`game.tables` 提供已建索引的配置表，`PutValue` 写入会话数据 | 重用前由业务重置实体。配置校验失败时保留上一份快照 |
 
 详细接口和版本约束见[移植指南](porting.md)及[服务回归用例](../tests/runtime/services.lin)。使用 `just dev tower` 后按 F4，可在开发预览执行本机网络检查。无需外部服务器。生产启动不依赖这个检查。
 
@@ -278,15 +278,17 @@ fun LightAndTint(root: godot.Node) -> Bool {
 
 ## 配置表如何更换
 
-独立表用 `IndexRows`，有关联的表放进一个配置文件。可参考模板的[关卡配置](../framework/templates/starter/resources/config/levels.json)。`table_version` 是游戏定义的结构版本，`key` 指定主键，`references` 将本表字段映射到同一文件里的目标表。主键可用非空字符串或安全整数，数字和同名字符串分开处理。
+`just new` 已接入[配置宿主](../framework/templates/game_host/config.lin)。没有导出表时，游戏持有一份空快照。把 `godot-lin-config` 的 `client` 指向本游戏的 `game.json` 所在目录，在工具目录运行 `just export`。下次构建会自动引入游戏自己的 `bin/config`。例如，导出含 `id` 和 `price` 的 `items.xlsx` 后可以直接同步查询。
 
 ```lin
-let config = services.Config(godot.Str("config/levels"))
-if !services.InstallTables(config,1) { return false }
-let chapter = services.Row("chapters",godot.Int(1))
+if let .Some(item) = game.tables.items.Get(1002) {
+    let price = item.price
+}
 ```
 
-`just validate <id>` 和签名前会检查配置结构、重复主键和外键。运行时还比较游戏指定的结构版本。每个会话可切换一组关联表，一次最多 32 张表、共 10,000 行、每表 8 个外键，单文件仍受资源大小限制。框架先为全部表建索引，验证全部引用后才替换旧组。失败保留旧表。独立表不能与关联表同名。`Row` 返回深拷贝，频繁读取的数值建议在载入时转为游戏自己的结构。
+`just validate <id>` 校验清单、生成的 Lin 包和数据摘要。启动时框架解码签名资源，建立主键索引并校验外键，在 `NewGame(root, tables)` 前调用 `ValidateTables`。游戏可在 [config_bridge.lin](../framework/templates/starter/fixed/game_bootstrap/config_bridge.lin) 补充业务约束。只改数值时，`just dev <id>` 在原进程内替换整份快照。提交成功且版本变化时才调用 `OnConfigChanged`。失败时保留旧表。详见[导出、重载及回退](plans/config_runtime.md)。
+
+`resources/config/*.json` 仍用于主题和规则档位，由 `ValidateProfile` 和 `OnProfile` 处理。它们和 Excel 表各有独立的读取路径。
 
 ## 复用和升级
 

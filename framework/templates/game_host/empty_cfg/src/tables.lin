@@ -1,0 +1,15 @@
+//! A game with no exported workbooks owns an empty, per-session snapshot.
+pub struct Tables {
+    pub let release: String = ""
+}
+
+pub fun Names() -> List[String] { [] }
+
+pub fun Matches(tables: ^Tables, catalog: String) -> Bool {
+    tables.release == "" && catalog == ""
+}
+
+pub fun Load(catalog: String, files: Map[String,String]) -> ?^Tables {
+    if catalog != "" || files.Len() != 0 { return .None }
+    .Some(box Tables{})
+}

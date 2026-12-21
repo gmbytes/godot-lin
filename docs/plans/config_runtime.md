@@ -44,27 +44,36 @@ godot-lin-config/bin/server/
   config.json                服务器全部可见表，目标可改
 ```
 
-普通游戏指向 `games/<id>` 或独立游戏的根目录。框架的 `bin/games/` 保存临时构建和平台产物，生成类型和数据归各游戏所有。清理游戏的 `bin/` 或重新检出后需恢复匹配的客户端制品或重新导出。运行中的正式包使用已签名的资源，无需访问开发目录或 Excel。
+同仓游戏指向 `godot-lin/games/<id>`。独立工程指向 `<工程目录>/games/<id>`。框架的 `bin/games/` 保存临时构建和平台产物，生成类型和数据归各游戏所有。清理游戏的 `bin/` 或重新检出后需恢复匹配的客户端制品或重新导出。运行中的正式包使用已签名的资源，无需访问开发目录或 Excel。
 
 ## 2. 新游戏接入
 
-在 `game.json` 中加入以下配置。也可以写 `"config": {}` 使用全量加载。没有该字段的游戏使用原来的资源路径。
+新游戏已经具备完整的加载和重载流程。下面按同仓工程演示，工作目录为 `godot-lin`，工作簿放在同级 `comm/xlsx`。
 
-```json
-{
-  "config": {"load": "all"}
-}
+```text
+just new orchard
+just --justfile ../godot-lin-config/justfile export --client ../godot-lin/games/orchard
+just dev orchard
 ```
 
-启用后，构建工具把 Lin 包作为 `cfg` 依赖挂载，宿主需要游戏提供以下接口。可参照 [Tower 启动](../../examples/tower/fixed/game_bootstrap/main.lin)、[游戏状态](../../examples/tower/fixed/game_state/state.lin) 和 [配置适配](../../examples/tower/fixed/game_bootstrap/config_bridge.lin)。
+如果已将 `comm/export.json` 的 `client` 指向游戏目录，直接在导表工具目录执行 `just export` 即可。只需为游戏项目设置一次路径。独立建项使用 `just new orchard --output ../orchard`，在独立工程执行 `just setup`，导出目标设为 `../orchard/games/orchard`，在独立工程执行 `just dev`。
 
-| 接入点 | 要求 |
+- 没有 `bin/config` 时，构建使用[空表包](../../framework/templates/game_host/empty_cfg/src/tables.lin)。`game.tables` 始终可用，`release` 为空字符串。具体表字段在首次导出后生成。
+- 一旦有 `bin/config`，构建和索引就采用该游戏的生成包。缺清单、损坏或摘要不符会阻止构建。首版必须有表时可像 Tower 那样在 `game.json` 设置 `"require_tables": true`，目录缺失时会提示导出。
+- JSON 档位继续使用 `profiles`。Excel 的整份表快照独立于档位，多个档位共享当前版本。开发预览中首次导出需要重新编译，预览会自动重建并开始新一局。
+
+### 模板和已有工程
+
+`just new` 已经写好下列入口。新游戏只需按业务需要填写约束和刷新逻辑。已有工程升级时对照模板一次迁移，重新构建固定包。
+
+| 位置 | 行为 |
 |---|---|
-| `Game.tables: ^cfg.Tables` | 每个游戏实例持有自己的当前快照。场景、界面和战斗共用，退出会话后释放 |
-| `NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game` | 宿主全量加载成功后调用。保存传入的表并初始化派生数据 |
-| `ValidateTables(tables: ^cfg.Tables) -> Bool` | 校验业务必需键和语义。Tower 要求风、火、冰三种塔的 ID 都存在。失败阻止首次进入或拒绝候选更新 |
-| `OnProfile(game, id, data)` | 使用当前表和当前档位规则重新计算伤害、奖励等派生值 |
-| `OnConfigChanged(game: ^Game, oldRelease: String, newRelease: String)` | 版本提交后收到一次通知，刷新长期持有的 UI、数值副本和派生缓存 |
+| [状态](../../framework/templates/starter/fixed/game_state/state.lin) | 引入 `cfg`，使用 `tables: ^cfg.Tables` 持有本局快照。与场景一起释放 |
+| [构造函数](../../framework/templates/starter/fixed/game_bootstrap/main.lin) | `NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game` 保存传入的表，业务初始化时已经可以查表 |
+| [配置回调](../../framework/templates/starter/fixed/game_bootstrap/config_bridge.lin) | `ValidateTables(tables)` 默认通过。可加入必需键等业务检查。`OnConfigChanged(game, oldRelease, newRelease)` 只在版本提交后触发，默认标记界面需要刷新 |
+| [档位回调](../../framework/templates/starter/fixed/game_bootstrap/screen.lin) | `ValidateProfile(data)` 校验档位 JSON，`OnProfile(game, id, data)` 应用档位。更新失败回退时也会重新应用原档位 |
+
+已有工程将原来的档位校验函数改名为 `ValidateProfile`，移除 `game.json` 中旧的 `config.load` 设置。使用 Excel 的生成类型替换旧 JSON 数据表和手动建索引的调用。示例见 [Tower 的业务校验与派生值](../../examples/tower/fixed/game_bootstrap/config_bridge.lin)。
 
 ### 日常业务同步查表
 
@@ -94,7 +103,7 @@ if let .Some(tower) = game.tables.towers.Get(0) {
 
 ## 4. P3 重载与回退
 
-1. `just export` 在写入前运行生成的 Lin 读取器和服务器读取器。失败不发布坏表。客户端最后更新 `catalog.json`。[开发预览](../../tools/editor/preview.mjs) 分开计算代码和数据摘要。只改表数据时，沿用当前规则档位和固定包。生成源码变化时提示重建。
+1. `just export` 在写入前运行生成的 Lin 读取器和服务器读取器。失败不发布坏表。客户端最后更新 `catalog.json`。[开发预览](../../tools/editor/preview.mjs) 分开计算代码和数据摘要。只改表数据时，沿用当前规则档位和固定包。首次生成 Lin 包时自动重建预览。后续修改表结构时按 `r` 回车重建。
 2. [开发会话](../../tools/editor/dev.mjs) 在隔离目录准备候选并签发。过时结果不会替换预览指针。游戏继续使用活动版本。当前实现会重新准备本地资源包，跨版本网络增量属于 P4。
 3. [宿主更新](../../framework/templates/game_host/session.lin) 在 `ServiceTick` 的游戏逻辑边界暂存资源目录，验证候选配置后才交给业务。配置清单未变时直接复用快照。变化时同步解码完整候选，旧快照保留到提交成功。大配置的换表帧耗时需要按实际数据测量。
 4. 规则和配置经过应用、刷新及 `CommitUpdate` 后再调用 `OnConfigChanged`。失败时撤销候选，恢复旧目录、规则和表引用。若固定代码不能恢复，按原宿主策略终止本次运行。
@@ -111,7 +120,8 @@ if let .Some(tower) = game.tables.towers.Get(0) {
 | `just replay tower` | 从实际游戏导出地图与配置伤害值，在原生与 WASM 各回放三次 |
 | `just dev tower --check` | 隔离快照模拟 12→16，随后发送已签名的非法值 0，再恢复 12。验证拒绝坏值、旧版本保留、档位和二进制不变 |
 | `just live tower` | 真实宿主内的配置更新、规则切换、坏资源拒绝与恢复 |
-| `just check`、`just test wgame` | 工程检查和无配置工程回归 |
+| `just check`、`just check --starter` | 工程检查、无表模板启动和配置重载、规则切换与失败恢复 |
+| `just unit` | 同仓和独立模板、清单缺失与损坏、预览识别首次导出及数据与类型变化 |
 
 ## 6. 后续计划
 

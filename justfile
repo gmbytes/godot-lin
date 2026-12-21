@@ -53,7 +53,7 @@ binding-all: _tools binding binding-nogc
 # 获取并核验微信导出插件，仅微信任务需要
 plugin: install
     {{if path_exists(mini_dir / 'lin.toml') == 'true' { '' } else { 'git submodule update --init -- ' + mini_dir } }}
-    {{compiler}} test {{mini_dir}}
+    {{compiler}} test {{mini_dir}} --no-cache
 
 # 初始化并校验 Godot、Lin 和接口绑定
 setup *$LIN_ARGS: _tools _editor

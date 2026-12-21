@@ -6,6 +6,7 @@ entry = "src"
 shared = true
 
 [dependencies]
+cfg = { path = "./cfg" }
 rules = { path = "./rules" }
 godot = { path = "./godot" }
 services = { path = "./services" }

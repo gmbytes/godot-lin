@@ -1,7 +1,7 @@
 {
   "title": "Lin Tower",
   "product": "tower",
-  "config": {"load": "all"},
+  "require_tables": true,
   "display": {"orientation": "auto"},
   "capacity": {
     "entities": 128, "mounts": 48, "listeners": 48, "timers": 64,

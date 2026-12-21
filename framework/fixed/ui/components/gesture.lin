@@ -30,6 +30,8 @@ pub struct Gesture {
     hold: I64 = 0
 }
 
+pub fun EmptyGesture() -> Gesture { Gesture{} }
+
 pub fun StartGesture(event: Input,version: I64,now: I64,slop: F64,holdMs: I64) -> Gesture {
     if event.kind != 1 || !event.pressed || event.key != 1 || event.cancelled ||
         now < 0 || !(slop >= 0.0 && slop <= 1048576.0) || holdMs < 0 { return Gesture{} }

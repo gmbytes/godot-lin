@@ -285,8 +285,8 @@ fun CheckPreload(c: ^Checks) {
     _ = services.SetPreloadChunk(65536)
     let group = job.Take()
     let valid = group.Ready() && group.count == 2 &&
-        ValidateConfig(services.Parse(group.Read(0).Call("get_string_from_utf8"))) &&
-        ValidateConfig(services.Parse(group.Read(1).Call("get_string_from_utf8")))
+        ValidateProfile(services.Parse(group.Read(0).Call("get_string_from_utf8"))) &&
+        ValidateProfile(services.Parse(group.Read(1).Call("get_string_from_utf8")))
     let released = group.Release()
     Check(c,valid && released && !group.Release() && services.CacheStats().leases == before &&
         services.CacheStats().reserved == 0,"async profile group verified and released")

@@ -1,18 +1,19 @@
 //! Minimal independent game. Replace these commands and the matching Godot view to port your game.
+import cfg
 import godot
 import src.ui
 import services
 import rules
 import src.gameplay.aim
 
-fun NewGame(root: godot.Node) -> ^Game {
+fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game {
     _ = services.Log("Round","Ready")
     let hud = services.UILayer(services.UI_MAIN)
     let target = services.SceneRoot().GetNode2D("Field/Target")
     let pressed = target.AsNode().GetNode("Hit").AsBaseButton().Pressed()
     let action = godot.Callable.New(root,3)
     let connected = pressed.IsConnected(action) || pressed.Connect(action)
-    box Game{ round:box aim.Round{}; target:target; hud:hud; display:hud.GetLabel("%Score"); connected:connected }
+    box Game{ tables:tables; round:box aim.Round{}; target:target; hud:hud; display:hud.GetLabel("%Score"); connected:connected }
 }
 
 fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64 {

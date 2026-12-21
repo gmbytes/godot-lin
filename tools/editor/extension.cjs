@@ -82,8 +82,11 @@ function activate(context) {
         timer=setTimeout(refresh,360)
     }
     use({dispose(){disposed=true;clearTimeout(timer)}})
-    for (const pattern of ['{games,examples}/*/{fixed,hot}/**/*.lin','{games,examples}/*/game.json','framework/{fixed,bindings}/**/*.lin','framework/fixed/features.json']) {
-        const namesOnly=pattern.endsWith('.lin')
+    // The exporter rewrites generated Lin files only when the reader changes.
+    // Data-only exports must not invalidate the language server's source tree.
+    const tables='{games,examples}/*/bin/config/src/*.lin'
+    for (const pattern of ['{games,examples}/*/{fixed,hot}/**/*.lin',tables,'{games,examples}/*/game.json','framework/{fixed,bindings}/**/*.lin','framework/fixed/features.json']) {
+        const namesOnly=pattern.endsWith('.lin') && pattern!==tables
         const watcher=workspace.createFileSystemWatcher(new RelativePattern(folder,pattern),false,namesOnly,false)
         use(watcher)
         use(watcher.onDidCreate(changed))

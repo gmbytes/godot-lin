@@ -22,7 +22,9 @@ git clone https://github.com/gmbytes/godot-lin.git
 cd godot-lin
 ```
 
-Tower 使用游戏工程内的 [Lin 配置表](docs/plans/config_runtime.md)。首次检出或清理 `examples/tower/bin/config` 后，在同级 `godot-lin-config` 目录执行 `just export`。空白工作区可先执行一次 `just sample` 创建 `comm/xlsx` 样例和导出路径。已有源表时直接指定目标游戏。其他未启用配置表的工程保持原有流程。
+用 `just new` 创建的游戏自带 [Lin 配置加载和热重载](docs/plans/config_runtime.md)。没有 Excel 表也能启动。需要表时，将同级 `godot-lin-config` 的 `client` 指向含 `game.json` 的游戏目录，在工具目录执行 `just export`。游戏自动加载自己的 `bin/config`，业务通过 `game.tables.items.Get(1002)` 等接口同步查询。
+
+Tower 需要示例表。首次检出或清理 `examples/tower/bin/config` 后，在工具目录运行 `just export --client ../godot-lin/examples/tower`。空白工作区可先在工具目录执行一次 `just sample` 创建 `comm/xlsx` 样例和导出设置。
 
 在根目录初始化并启动游戏。
 
@@ -31,7 +33,7 @@ just setup
 just run tower
 ```
 
-`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.19.0** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。各个 Lin 包用 `lin = "=0.19.0"` 锁定版本。
+`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.19.4** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。各个 Lin 包用 `lin = "=0.19.4"` 锁定版本。
 
 **构建约定**　项目脚本统一使用 Just，复杂逻辑使用编译后的 Lin。项目不引入 Python 或 Shell 构建脚本。第三方库和 Godot 源码构建可使用上游自己的工具链。详见[工程约定](AGENTS.md)和[工具目录](tools/readme.md)。
 

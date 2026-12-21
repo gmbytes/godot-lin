@@ -46,7 +46,7 @@ fun ApplyLayout(g: ^Game) {
     g.traces = 1
 }
 
-fun ValidateConfig(data: godot.V) -> Bool {
+fun ValidateProfile(data: godot.V) -> Bool {
     let color = data.Get("accent")
     color.Type() == 4 && color.Call("is_valid_html_color").Boolean()
 }

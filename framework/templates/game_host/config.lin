@@ -21,7 +21,7 @@ fun ReadConfigBytes(name: String) -> String {
 
 fun ReadTables(previous: ?^cfg.Tables) -> ?^cfg.Tables {
     let catalog = ReadConfigBytes("catalog")
-    if catalog == "" || catalog.Len() > 262144 { return .None }
+    if catalog.Len() > 262144 { return .None }
     if let .Some(active) = previous {
         if cfg.Matches(active,catalog) { return .Some(active) }
     }
@@ -38,30 +38,9 @@ fun ReadTables(previous: ?^cfg.Tables) -> ?^cfg.Tables {
     .None
 }
 
-fun StartGame(node: godot.Node) -> ?^Game {
-    if let .Some(tables) = ReadTables(.None) {
-        let game = NewGame(node,tables)
-        return .Some(game)
-    }
-    .None
-}
-
-struct TableChange {
-    old: ^cfg.Tables
-    next: ^cfg.Tables
-}
-
-fun PrepareTables(game: ^Game) -> ?TableChange {
-    if let .Some(next) = ReadTables(.Some(game.tables)) { return .Some(TableChange{old:game.tables;next:next}) }
-    .None
-}
-
-fun InstallTables(game: ^Game, change: TableChange) { game.tables = change.next }
-fun RestoreTables(game: ^Game, change: TableChange) { game.tables = change.old }
-
-fun NotifyTables(game: ^Game, change: TableChange) {
-    if change.old.release != change.next.release {
-        OnConfigChanged(game,change.old.release,change.next.release)
+fun NotifyTables(game: ^Game, oldRelease: String) {
+    if oldRelease != game.tables.release {
+        OnConfigChanged(game,oldRelease,game.tables.release)
     }
 }
 
@@ -69,9 +48,9 @@ fun NotifyTables(game: ^Game, change: TableChange) {
 fun ReloadConfig(game: ^Game) -> Bool {
     if services.Updating() { return false }
     if let .Some(next) = ReadTables(.None) {
-        let change = TableChange{old:game.tables;next:next}
-        InstallTables(game,change)
-        NotifyTables(game,change)
+        let previous = game.tables.release
+        game.tables = next
+        NotifyTables(game,previous)
         return true
     }
     false

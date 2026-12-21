@@ -30,6 +30,8 @@ pub struct UIHandle {
     generation:I32 = 0
 }
 
+pub fun EmptyUIHandle() -> UIHandle { UIHandle{} }
+
 fun LiveUI(h:UIHandle) -> Bool {
     h.context > 0 && h.context == scope && h.index >= 0 && h.index < CAP_MOUNTS && h.generation > 0 &&
         Current().instances[h.index].generation == h.generation

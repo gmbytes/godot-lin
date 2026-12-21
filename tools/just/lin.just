@@ -30,7 +30,10 @@ install:
     {{assert(sha256_file(lin) == compiler_sha, 'Lin 编译器校验失败')}}
     {{assert(sha256_file(lin_vsix) == vsix_sha, 'Lin VS Code 扩展校验失败')}}
 
-# Windows 会锁定正在使用的 EXE。先让 Lin 在缓存中增量编译，内容有变才更新正式工具。
+# 独立工程的 tools 和 plugins 由 SDK 锁定，禁止 Lin 在其中写入 .lin/cache。
+tool_cache := if path_exists('sdk.just') == 'true' { '--no-cache ' } else { '' }
+
+# Windows 会锁定正在使用的 EXE。先在 bin 下编译，内容有变才更新正式工具。
 _native-tool project name: install
-    {{compiler}} build {{project}} -o bin\cache\tools\{{name}}.exe
-    {{if sha256_file('bin/cache/tools/' + name + '.exe') == (if path_exists('bin/tools/' + name + '.exe') == 'true' { sha256_file('bin/tools/' + name + '.exe') } else { '' }) { '' } else { compiler + ' build ' + project + ' -o bin\tools\' + name + '.exe' } }}
+    {{compiler}} build {{project}} {{tool_cache}}-o bin\cache\tools\{{name}}.exe
+    {{if sha256_file('bin/cache/tools/' + name + '.exe') == (if path_exists('bin/tools/' + name + '.exe') == 'true' { sha256_file('bin/tools/' + name + '.exe') } else { '' }) { '' } else { compiler + ' build ' + project + ' ' + tool_cache + '-o bin\tools\' + name + '.exe' } }}

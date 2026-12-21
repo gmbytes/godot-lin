@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {root,temporary,write,read,json,save,files,sha} from '../../tools/shared/host.mjs'
 import {projectFiles,validate} from '../../tools/editor/validate.mjs'
-import {choose,generated,promote} from '../../tools/editor/preview.mjs'
+import {inputs,choose,generated,promote} from '../../tools/editor/preview.mjs'
 
 const starter='framework/templates/starter'
 test('literal validator reports original files and lines; no extra game needed',()=>{
@@ -20,24 +20,17 @@ test('literal validator reports original files and lines; no extra game needed',
     assert(result.some(v=>v.text.includes('Cyclic asset')))
     assert(result.some(v=>v.text.includes('textures/unknown')))
 })
-test('linked tables are validated regardless of declaration order',()=>{
+test('profile resources must be valid JSON objects',()=>{
     const entries=projectFiles(starter)
-    const file='resources/config/levels.json'
-    const tryBad=(mutate,pattern)=>{
-        const doc=JSON.parse(read(starter+'/'+file))
-        mutate(doc)
-        entries.set(file,JSON.stringify(doc))
-        const errors=validate(entries)
-        assert.equal(errors.length,1)
-        assert.equal(errors[0].file,file)
-        assert.match(errors[0].text,pattern)
+    const file='resources/config/plain.json'
+    for (const invalid of ['null','false','[]','12']) {
+        entries.set(file,invalid)
+        const issues=validate(entries)
+        assert.equal(issues.length,1)
+        assert.equal(issues[0].file,file)
+        assert.match(issues[0].text,/JSON configuration object/)
     }
-    tryBad(d=>d.tables.levels.rows[1].id='first',/Duplicate primary key/)
-    tryBad(d=>d.tables.levels.rows[1].chapter=2,/Missing foreign key/)
-    tryBad(d=>d.tables.levels.references.chapter='absent',/Unknown reference/)
-    tryBad(d=>d.tables.chapters.rows[0].id=1.2,/Invalid primary key/)
-    tryBad(d=>d.table_version=0,/Invalid table_version/)
-    entries.set(file,'{\n"oops":\n}')
+    entries.set(file,'{"oops":}')
     assert.match(validate(entries)[0].text,/Invalid JSON/)
 })
 test('workspace rejects reverse imports, name collisions, broken and cyclic page dependencies',t=>{
@@ -46,7 +39,7 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
     const put=(file,body)=>write(tmp.dir+'/'+file,body)
     for(const dir of ['framework/fixed',starter]) for(const [name,file] of files(dir,generated))
         put(dir+'/'+name,fs.readFileSync(file))
-    for(const file of ['tools/shared/host.mjs','tools/shared/tables.mjs','tools/editor/validate.mjs','tools/editor/preview.mjs','plugins/third-party/dependencies.json'])
+    for(const file of ['tools/shared/host.mjs','tools/editor/validate.mjs','tools/editor/preview.mjs','plugins/third-party/dependencies.json'])
         put(file,read(file))
     const tool=root+'/bin/tools/workspace.exe'
     const run=pattern=>{
@@ -57,6 +50,12 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
         if (pattern) assert.match(log,pattern)
     }
     run()
+    const descriptor=starter+'/game.json'
+    put(descriptor,JSON.stringify({...json(descriptor),require_tables:'true'}))
+    run(/require_tables must be a boolean/)
+    put(descriptor,JSON.stringify({...json(descriptor),require_tables:true}))
+    run(/Missing .*catalog\.json.*just export/)
+    put(descriptor,read(descriptor))
     const main=starter+'/fixed/game_bootstrap/main.lin'
     put(main,'// location probe\nservices.Text("missing_key","")\n')
     run(/game_bootstrap\/main\.lin:2: error: Missing key missing_key/)
@@ -97,8 +96,43 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
     put(base+'gameplay/invalid.lin','@Extern("clock")\n')
     run(/Native call in gameplay/)
     put(base+'gameplay/invalid.lin','')
+    const config=starter+'/bin/config/'
+    put(config+'src/items.lin','')
+    run(/Missing .*catalog\.json.*just export/)
+    put(config+'data/catalog.json','{}')
+    run(/Invalid config catalog/)
+    put(config+'data/catalog.json','{"release":"'+'a'.repeat(64)+'","target":"client","format_version":1,"tables":{}}')
+    run(/Config release mismatch/)
     put(base+'game_state/main.lin','')
     run(/Module conflict/)
+})
+test('preview discovers the first export, keeps the active profile for table edits and detects schema changes',t=>{
+    const tmp=temporary('bin/cache','tables_')
+    t.after(()=>tmp.close())
+    const game=tmp.dir+'/game'
+    const settings={...json(starter+'/game.json'),profiles:[{version:0,data:'plain'},{version:1,data:'next'}]}
+    save(game+'/game.json',settings)
+    const empty=inputs(game)
+    assert.equal(empty.tableRelease,undefined)
+    const base=game+'/bin/config/'
+    write(base+'lin.toml','[package]')
+    assert.throws(()=>inputs(game),/Missing .*catalog\.json.*just export/)
+    for(const name of ['reader','tables','items']) write(base+'src/'+name+'.lin',name)
+    const publish=value=>{
+        write(base+'data/items.lcfg',value)
+        save(base+'data/catalog.json',{release:sha(value),tables:{items:{}}})
+        return inputs(game)
+    }
+    const first=publish('first')
+    assert.notEqual(first.fixed,empty.fixed)
+    assert.equal(first.tableRelease,sha('first'))
+    const next=publish('next')
+    assert.notEqual(next.data,first.data)
+    assert.deepEqual(choose(next,first,undefined,0),{version:0,dataOnly:true})
+    assert.deepEqual(choose(next,first,undefined,1),{version:1,dataOnly:true})
+    write(base+'src/items.lin','different schema')
+    assert.throws(()=>choose(inputs(game),next),/Press r/)
+    assert.deepEqual(json(game+'/game.json'),settings)
 })
 test('preview selects changed configuration, keeps authored input immutable and refuses a fixed change',()=>{
     const active={fixed:'a',hot:'b',config:new Map([['config/start.json','1']]),profiles:[{version:0,data:'start'},{version:1,data:'next'}]}

@@ -5,7 +5,6 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import {root,read,files,inside,slash} from '../shared/host.mjs'
 import {generated} from './preview.mjs'
-import {validateConfig} from '../shared/tables.mjs'
 
 export function projectFiles(folder) {
     const dir=inside(root,folder)
@@ -37,9 +36,8 @@ export function validate(records) {
         if (key.startsWith('config/') && file.endsWith('.json')) {
             const count=issues.length
             const data=parse(file)
-            if (issues.length===count) {
-                try { validateConfig(data) } catch (e) { error(file,1,e.message) }
-            }
+            if (issues.length===count && (!data || typeof data!=='object' || Array.isArray(data)))
+                error(file,1,'Expected a JSON configuration object')
         }
         if (key.startsWith('localization/') && file.endsWith('.json')) {
             const table=parse(file)

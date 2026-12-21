@@ -247,11 +247,9 @@ fun ProbeResourceUpdates(project: Game) {
 		Tree(project.path + "/" + part,fixture + "/" + part,[".lin"])
 	}
 	Copy(project.path + "/game.json",fixture + "/game.json")
-	if UsesConfig(project) {
-		for code in [false,true] {
-			for file in ConfigFiles(project.path,code) {
-				Copy(project.path+"/bin/config/"+file,fixture+"/bin/config/"+file)
-			}
+	for code in [false,true] {
+		for file in ConfigFiles(project.path,code) {
+			Copy(project.path+"/bin/config/"+file,fixture+"/bin/config/"+file)
 		}
 	}
 	probe.path = fixture

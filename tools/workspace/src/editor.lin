@@ -17,10 +17,8 @@ fun EditorProject(game: Game) -> String {
     for file in GameSources(g.path) {
         pairs.Push(SourcePair(file.source,work + "/src/" + file.relative))
     }
-    if UsesConfig(g) {
-        for file in ConfigFiles(g.path,true) {
-            if file.EndsWith(".lin") { pairs.Push(SourcePair(g.path+"/bin/config/"+file,work+"/cfg/"+file)) }
-        }
+    for file in ConfigSources(g.path) {
+        if file.relative.EndsWith(".lin") { pairs.Push(SourcePair(file.source,work+"/"+file.relative)) }
     }
     for file in ServiceSources() {
         pairs.Push(SourcePair(file.source,work + "/services/" + file.relative))
@@ -28,7 +26,7 @@ fun EditorProject(game: Game) -> String {
     for file in RequireIo(fs.ListWithExt("framework/bindings",".lin")) {
         pairs.Push(SourcePair("framework/bindings/" + file,work + "/godot/src/" + file))
     }
-    for name in ["session","native","bytecode"] {
+    for name in ["session","config","native","bytecode"] {
         let dest = if name == "native" { "host" } else if name == "bytecode" { "policy" } else { name }
         pairs.Push(SourcePair(GAME_HOST + "/" + name + ".lin",work + "/src/_" + dest + ".lin"))
     }
@@ -84,7 +82,12 @@ fun PrepareEditor(id: String) {
     let lock = BuildLock("editor_index")
     defer { ReleaseBuildLock(lock) }
     for game in projects {
-        maps.Push(EditorProject(LocalProject(game,"windows")))
+        let project = LocalProject(game,"windows")
+        if id == "" && TablesRequired(project.path) && !HasTableExport(project.path) {
+            Println("Skipping index for "+game+". Export tables to "+project.path+" and run just index "+game)
+            continue
+        }
+        maps.Push(EditorProject(project))
     }
     let map = StageIndex(id,maps)
     Rename(map + ".tmp",map,true)

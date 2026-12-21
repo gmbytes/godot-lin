@@ -1,0 +1,9 @@
+//! The reader has checked types, keys and references. Add game-specific checks here.
+import cfg
+
+fun ValidateTables(tables: ^cfg.Tables) -> Bool { true }
+
+// Refresh derived values only after the entire update has committed.
+fun OnConfigChanged(game: ^Game, oldRelease: String, newRelease: String) {
+    game.dirty = true
+}

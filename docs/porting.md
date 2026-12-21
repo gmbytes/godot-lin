@@ -43,7 +43,7 @@ just run my_game
 | 3 | `fixed/game_state/state.lin` | 定义 `Game`、长期不变的状态结构和 Godot 节点句柄。场景中存在的对象只保留运行时引用，落盘时写业务 ID。 |
 | 4 | `fixed/game_bootstrap/main.lin` | 初始化、操作码和快照。业务运算放到 `fixed/gameplay/`，存档迁移放到 `fixed/game_state/`。`game_bootstrap` 和 `game_state` 映射到同一源码树，相对路径不能重名。 |
 | 5 | `fixed/game_rules_base/`、`hot/` | 初始规则和各版本覆盖。公共规则函数的名称、参数、类型、返回值在一个基线内保持兼容。 |
-| 6 | `resources/` | 配置、纹理、音频、语言。保持配置结构符合游戏的 `ValidateConfig` 校验函数。 |
+| 6 | `resources/` | 配置、纹理、音频、语言。档位 JSON 交给 `ValidateProfile`。Excel 配置由工具导出到游戏的 `bin/config`。 |
 | 7 | `fixed/game_bootstrap/smoke.lin`、`tests/` | 替换起步游戏的断言、触摸坐标、WASM 操作和可选的热更用例。 |
 
 `godot/framework`、`godot/packages` 与 `godot/addons/godot_lin` 是构建工具同步的目录。修改源文件应在 `framework/fixed/`、游戏源码目录和 `framework/platforms/` 进行。工具只替换带 `.lin_generated` 标记的同步目录，避免覆盖手工内容。先关闭使用该游戏 DLL 的 Godot 编辑器，再重建固定包。
@@ -85,12 +85,12 @@ just update-framework "D:/games/client" --apply
 [Lin 示例](../framework/templates/starter/fixed/game_bootstrap/main.lin)定义三个入口，宿主在 Godot 主线程调用。操作码和快照由游戏自己定义，保持双端一致。
 
 ```lin
-fun NewGame(root: godot.Node) -> ^Game
+fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game
 fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64
 fun ReadView(g: ^Game, kind: I64) -> List[I32]
 ```
 
-- `NewGame` 接收场景根节点下的 `LinHost`。使用 `services.UILayer(services.UI_MAIN).GetLabel("%Score")` 获取唯一名称的标签，`services.SceneRoot().GetNode2D("Field/Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已释放的对象需要重新绑定。参见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
+- `NewGame` 接收 `LinHost` 和当前会话已校验的表。模板已写好 `import cfg`、`Game.tables` 及其赋值。旧项目可按[接入说明](plans/config_runtime.md#2-新游戏接入)迁移。使用 `services.UILayer(services.UI_MAIN).GetLabel("%Score")` 获取唯一名称的标签，`services.SceneRoot().GetNode2D("Field/Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已释放的对象需要重新绑定。参见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
 - `OnCommand` 接受操作码以及两个整数参数。启动时用 `op=0` 刷新画面，要求返回非负数。模板用 `1` 表示点击，`2` 表示推进一帧。共享弹窗保留 `2147483646` 和 `2147483647` 两个命令。
 - `ReadView` 返回按 `kind` 区分的快照。默认数组依次为横坐标、纵坐标、命中半径、得分、连击、逻辑帧号。
 - 模板在 [NewGame](../framework/templates/starter/fixed/game_bootstrap/main.lin) 中将 `../Field/Target/Hit` 这个 `TextureButton` 的 `AsBaseButton().Pressed()` 连接到 `godot.Callable.New(root, 3)`。`op=3` 直接使用原生圆形遮罩的命中结果。空地触摸经 `OnInput` 处理，旧坐标命令 `op=1` 供独立回放使用。宿主重开会清理旧连接。用 `Disconnect` 可提前解除。信号有节点参数时，首个参数是本次会话的节点句柄。
@@ -101,7 +101,7 @@ fun ReadView(g: ^Game, kind: I64) -> List[I32]
 
 ## 生命周期
 
-在 [main.tscn](../framework/templates/starter/godot/main.tscn) 中保留一个 `LinHost`。原生扩展与 Web 引擎都将节点回调送到 [游戏会话入口](../framework/templates/game_host/session.lin)。在 [screen.lin](../framework/templates/starter/fixed/game_bootstrap/screen.lin) 中实现 `ValidateConfig`、`OnProfile`、`OnReady`、`OnDraw`、`OnTick`、`OnInput`、`OnPause` 与 `OnStop`。用户输入和 Godot 信号都可复用游戏的 `OnCommand`。在 `OnStop` 释放本游戏额外持有的绘图层与资源。
+在 [main.tscn](../framework/templates/starter/godot/main.tscn) 中保留一个 `LinHost`。原生扩展与 Web 引擎都将节点回调送到 [游戏会话入口](../framework/templates/game_host/session.lin)。在 [screen.lin](../framework/templates/starter/fixed/game_bootstrap/screen.lin) 中实现 `ValidateProfile`、`OnProfile`、`OnReady`、`OnDraw`、`OnTick`、`OnInput`、`OnPause` 与 `OnStop`。用户输入和 Godot 信号都可复用游戏的 `OnCommand`。在 `OnStop` 释放本游戏额外持有的绘图层与资源。
 
 ## 管理服务
 

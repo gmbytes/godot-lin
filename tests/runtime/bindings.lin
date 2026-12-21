@@ -1,18 +1,22 @@
 //! Run the pinned binding project's Lin probes inside our actual game host.
+import cfg
 import godot
 import services
 import rules
 import std.strings
 
 struct Game {
+    tables: ^cfg.Tables
     root: godot.Node
     observed: I64 = 0
     queued: godot.Node2D = godot.Node2D{}
     pending: godot.Node = godot.Node{}
 }
 
-fun NewGame(root: godot.Node) -> ^Game { box Game{root:root} }
-fun ValidateConfig(data: godot.V) -> Bool { data.Type() == 27 }
+fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game { box Game{root:root; tables:tables} }
+fun ValidateTables(tables: ^cfg.Tables) -> Bool { tables.release == "" }
+fun OnConfigChanged(g: ^Game, oldRelease: String, newRelease: String) {}
+fun ValidateProfile(data: godot.V) -> Bool { data.Type() == 27 }
 fun OnProfile(g: ^Game,id: I64,data: godot.V) {}
 fun Restart(g: ^Game) { godot.ResetConnections(g.root); _ = Bind(g.root.id) }
 fun OnReady(g: ^Game) -> Bool { Bind(g.root.id) }

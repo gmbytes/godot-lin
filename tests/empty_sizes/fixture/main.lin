@@ -1,11 +1,15 @@
+import cfg
 import godot
 import rules
 import services
 import std.strings
 
-fun NewGame(root: godot.Node) -> ^Game {
-    box Game{ value: rules.InitialValue() }
+fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game {
+    box Game{ tables:tables; value:rules.InitialValue() }
 }
+
+fun ValidateTables(tables: ^cfg.Tables) -> Bool { tables.release == "" }
+fun OnConfigChanged(g: ^Game, oldRelease: String, newRelease: String) {}
 
 fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64 {
     g.value
@@ -16,7 +20,7 @@ fun ReadView(g: ^Game, kind: I64) -> List[I32] {
     values.Push(g.value as I32)
     values
 }
-fun ValidateConfig(data: godot.V) -> Bool { data.Get("base").Boolean() }
+fun ValidateProfile(data: godot.V) -> Bool { data.Get("base").Boolean() }
 fun OnProfile(g: ^Game,id: I64,data: godot.V) {}
 fun Restart(g: ^Game) { g.value = 0 }
 fun OnReady(g: ^Game) -> Bool { g.value == 0 }

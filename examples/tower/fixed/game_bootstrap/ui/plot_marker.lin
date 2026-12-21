@@ -5,7 +5,7 @@ import services
 
 pub struct PlotMarker {
     pub node:godot.Node = godot.Node{}
-    pub handle:services.UIHandle = services.UIHandle{}
+    pub handle:services.UIHandle = services.EmptyUIHandle()
 }
 
 pub fun NewMarker() -> PlotMarker {

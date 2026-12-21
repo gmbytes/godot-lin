@@ -22,8 +22,9 @@ fun EmptyProject() {
 		Dir(EMPTY_DIR + "/hot/" + name)
 	}
 	Write(EMPTY_DIR + "/resources/config/base.json", "{\"base\":true}")
+	Dir(EMPTY_DIR + "/fixed/gameplay")
 	Write(EMPTY_DIR + "/fixed/game_rules_base/game_logic.lin", "pub fun InitialValue() -> I64 { 0 }\n")
-	Write(EMPTY_DIR + "/fixed/game_state/state.lin", "struct Game { value: I64 = 0 }\n")
+	Copy("tests/empty_sizes/fixture/state.lin", EMPTY_DIR + "/fixed/game_state/state.lin")
 	Copy("tests/empty_sizes/fixture/main.lin", EMPTY_DIR + "/fixed/game_bootstrap/main.lin")
 	let editor = EMPTY_DIR + "/godot"
 	Write(editor + "/project.godot", Read(STARTER + "/godot/project.godot").Replace("@ID@", EMPTY_ID))

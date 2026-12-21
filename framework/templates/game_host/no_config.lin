@@ -1,9 +1,0 @@
-import godot
-
-struct TableChange {}
-
-fun StartGame(node: godot.Node) -> ?^Game { .Some(NewGame(node)) }
-fun PrepareTables(game: ^Game) -> ?TableChange { .Some(TableChange{}) }
-fun InstallTables(game: ^Game, change: TableChange) {}
-fun RestoreTables(game: ^Game, change: TableChange) {}
-fun NotifyTables(game: ^Game, change: TableChange) {}

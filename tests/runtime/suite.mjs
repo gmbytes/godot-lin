@@ -50,7 +50,7 @@ async function verify(session,marker) {
 }
 function prepare() {
     for (const part of ['fixed','hot','resources','game.json','godot/project.godot']) fs.cpSync(src+'/'+part,fixture+'/'+part,{recursive:true})
-    if(configSource.config) {
+    if(exists(src+'/bin/config')) {
         const input=src+'/bin/config'
         for(const [name,file] of files(input)) {
             if(name==='lin.toml' || /^src\/[A-Za-z0-9_]+\.lin$|^data\/(catalog\.json|[A-Za-z0-9_]+\.lcfg)$/.test(name)) {

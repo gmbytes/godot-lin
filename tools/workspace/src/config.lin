@@ -3,23 +3,30 @@ import std.fs
 import std.strings
 import std.hash
 
-fun UsesConfig(g: Game) -> Bool {
-    g.suite != "bindings" && JsonObject(Json(g.path + "/game.json").Get("config"))
+fun TablesRequired(game: String) -> Bool {
+    let settings = Json(game+"/game.json")
+    let required = settings.Get("require_tables").Stringify()
+    Require(!KeyExists(settings,"require_tables") || required == "true" || required == "false","require_tables must be a boolean in "+game+"/game.json")
+    required == "true"
 }
 
+fun HasTableExport(game: String) -> Bool {
+    let dir = game+"/bin/config"
+    SafePath(dir)
+    fs.Exists(Disk(dir))
+}
+
+// No export yet is valid. A partial export must never silently select empty tables.
 fun ConfigFiles(game: String, code: Bool) -> List[String] {
-    let cfg = Json(game+"/game.json").Get("config")
-    for option in Members(cfg) {
-        Require(option.key == "load" && Text(option.val) == "all","Only config.load = all is supported")
-    }
+    if !TablesRequired(game) && !HasTableExport(game) { return [] }
     let root = game + "/bin/config"
     let path = root + "/data/catalog.json"
     SafePath(path)
-    Require(fs.Exists(path), "Missing " + path + ". Run just export in godot-lin-config with --client pointing to " + game)
+    Require(fs.Exists(Disk(path)), "Missing " + path + ". Run just export in godot-lin-config with --client pointing to " + game)
     let raw = Read(path)
     Require(raw.Len() <= 262144,"Oversized config catalog "+path)
     let doc = ExactJson(raw,path)
-    Require(Field(doc,"target") == "client" && Number(doc,"format_version") == 1 && IsHex(Field(doc,"release"),64),"Invalid config catalog: "+path)
+    Require(Field(doc,"target") == "client" && Number(doc,"format_version") == 1 && IsHex(Field(doc,"release"),64) && JsonObject(doc.Get("tables")),"Invalid config catalog: "+path)
     let prefix = "{\"release\":"+Quote(Field(doc,"release"))+","
     Require(raw.StartsWith(prefix) && raw.EndsWith("}") && hash.Sha256Hex(raw.Slice(prefix.Len(),raw.Len()-1)) == Field(doc,"release"),"Config release mismatch "+path)
     let list = if code { ["lin.toml","src/reader.lin","src/tables.lin"] } else { ["data/catalog.json"] }
@@ -52,18 +59,19 @@ fun ConfigFiles(game: String, code: Bool) -> List[String] {
     list
 }
 
-fun StageConfig(g: Game, work: String) {
-    if UsesConfig(g) {
-        for file in ConfigFiles(g.path,true) { Copy(g.path+"/bin/config/"+file,work+"/cfg/"+file) }
-        Write(work+"/lin.toml",Read(work+"/lin.toml")+"\ncfg = { path = \"./cfg\" }\n")
-        Copy(GAME_HOST+"/config.lin",work+"/src/_config.lin")
-    } else {
-        Copy(GAME_HOST+"/no_config.lin",work+"/src/_config.lin")
+fun ConfigSources(game: String) -> List[SourceFile] {
+    let files = ConfigFiles(game,true)
+    let root = if files.Len() == 0 { GAME_HOST+"/empty_cfg" } else { game+"/bin/config" }
+    if files.Len() == 0 {
+        files.Push("lin.toml")
+        files.Push("src/tables.lin")
     }
+    let sources: List[SourceFile] = []
+    for file in files { sources.Push(SourceFile{source:root+"/"+file;relative:"cfg/"+file}) }
+    sources
 }
 
 fun PackageConfig(g: Game, dest: String, assets: List[String], seen: Set[String]) {
-    if !UsesConfig(g) { return }
     let root = g.path+"/bin/config/"
     for file in ConfigFiles(g.path,false) {
         let rel = "config/generated/"+Base(file)

@@ -262,7 +262,11 @@ async function watch() {
     }
     async function refresh(ticket) {
         const state=inputs(game)
-        if (!session || restart) {
+        // The first export replaces the empty cfg package with concrete Lin types.
+        // Keep the current game alive until the newly compiled host is ready.
+        const firstExport=session && session.applied.tableRelease===undefined && state.tableRelease!==undefined
+        if (!session || restart || firstExport) {
+            if (firstExport) console.log('First table export detected. Rebuilding the preview with generated Lin types.')
             restart=false
             const next=new Session()
             try {
@@ -302,7 +306,7 @@ async function watch() {
             const watcher=fs.watch(inside(root,dir),{recursive:true},(_,file)=>{
                 const path=slash(file||'')
                 if (dir===game && path.startsWith('bin/')) {
-                    if(path==='bin/config/data/catalog.json') schedule()
+                    if(path==='bin/config/data/catalog.json' || path==='bin/config') schedule()
                     return
                 }
                 if (path && (generated(path) || dir===game && !/^(game\.json$|fixed\b|godot\b|hot\b|resources\b)/.test(path))) return

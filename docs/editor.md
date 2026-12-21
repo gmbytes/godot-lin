@@ -8,7 +8,7 @@ just vscode
 code godot_lin.code-workspace
 ```
 
-工作区与独立 SDK 的语言服务都使用项目锁定的 Lin 0.19.0。Just 和语言服务代理为子进程设置 `LIN_TOOLCHAIN=local`，避免机器上的其他工具链接管编译和诊断。升级后运行 `just lin version` 与 `just test-editor tower` 核对当前工作区。独立工程直接运行 `just test-editor`。
+工作区与独立 SDK 的语言服务都使用项目锁定的 Lin 0.19.4。Just 和语言服务代理为子进程设置 `LIN_TOOLCHAIN=local`，避免机器上的其他工具链接管编译和诊断。升级后运行 `just lin version` 与 `just test-editor tower` 核对当前工作区。独立工程直接运行 `just test-editor`。
 
 ## 改动源码
 
@@ -69,6 +69,7 @@ just dev tower --check
 
 一次运行一条命令。`just dev` 为该会话生成隔离的 Windows 开发包和本机更新目录。修改 `resources/` 或 `hot/` 后连续保存会合并。单独修改一份配置时自动选对应版本，热规则默认使用最后一个版本，`--version` 可锁定。游戏确认激活后终端才显示耗时。编译失败或更早的构建已过期时保留原对局，配置更新只复用运行中游戏已经确认的规则。
 
+- Excel 表由 `godot-lin-config` 导出。首次导出会生成 Lin 类型，预览自动重建并重新开始游戏。以后只改数据会保留当前对局和规则档位。新增表或修改字段类型后输入 `r` 回车重建。VS Code 工作区扩展监听生成的 Lin 源码，只有类型代码变化才刷新表索引。手动刷新可用 `just index <id>`。
 - 固定源码、共享页面、场景和绑定变化需要重建，在终端输入 `r` 回车。输入 `q` 回车结束。开发会话独立于正式存档和 `bin/dist/`。
 - 在有共享弹窗的项目中按 F4 开启本地网络检查。关闭页面即可取消。`--check` 也会运行同样一组请求，核对成功、超时、503 后重试、取消，再验证规则和资源激活。
 - `just validate <id>` 检查静态资源路径、场景引用、依赖图与语言键。`just validate --starter` 只检查起步模板。

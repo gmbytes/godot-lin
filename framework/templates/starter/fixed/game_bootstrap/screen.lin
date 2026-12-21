@@ -6,7 +6,7 @@ import services
 import rules
 import std.strings
 
-fun ValidateConfig(data: godot.V) -> Bool {
+fun ValidateProfile(data: godot.V) -> Bool {
     data.Get("accent").Call("is_valid_html_color").Boolean() && data.Get("name").Type() == 4
 }
 

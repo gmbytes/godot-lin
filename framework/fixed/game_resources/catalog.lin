@@ -258,8 +258,10 @@ pub fun ProfileData(id: I64) -> godot.V {
     return Config(profile.Get("data"))
 }
 
+// Profile and authored JSON resources only. Generated tables are read through TableBytes.
 pub fun Config(key: godot.V) -> godot.V {
-    if key.Type() != 4 || !key.Call("begins_with",godot.Str("config/")).Boolean() { return godot.V{} }
+    if key.Type() != 4 || !key.Call("begins_with",godot.Str("config/")).Boolean() ||
+        key.Call("begins_with",godot.Str("config/generated/")).Boolean() { return godot.V{} }
     let bytes = Asset(key)
     if bytes.Type() != 29 || bytes.Size() > 262144 { return godot.V{} }
     Parse(bytes.Call("get_string_from_utf8"))

@@ -187,8 +187,7 @@ fun SignCatalog(root: String, folder: String, keys: String, action: String, vers
 		if file.EndsWith(".json") {
 			let path = folder + "/resources/" + file
 			SafePath(path)
-			let document = ExactJson(Read(path), file)
-			if asset.key.StartsWith("config/") { CheckTables(document, file) }
+			_ = ExactJson(Read(path), file)
 		}
 	}
 	let key = SigningKey(Read(priv))

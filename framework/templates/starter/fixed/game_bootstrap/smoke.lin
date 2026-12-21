@@ -1,3 +1,4 @@
+import cfg
 import godot
 import services
 import std.strings
@@ -36,25 +37,12 @@ fun RunSmoke(g: ^Game) {
             services.TopUI().Is("settings") && services.BackUI(),"shared settings entry and touch size")
     }
     Expect(t,ProfileValues(g,a),"baseline rules")
-    let levels = services.Config(godot.Str("config/levels"))
-    Expect(t,services.InstallTables(levels,1) && services.Row("chapters",godot.Int(1)).Get("label").Is("Basics"),"linked tables and integer key")
-    let first = services.Row("levels",godot.Str("first"))
-    _ = services.Set(first,"label",godot.Str("local"))
-    Expect(t,services.Row("levels",godot.Str("first")).Get("label").Is("Warm up"),"row returns a copy")
-    Expect(t,!services.InstallTables(levels,2),"schema mismatch")
-    let records = levels.Get("tables").Get("levels").Get("rows")
-    _ = services.Set(records.At(0),"chapter",godot.Int(2))
-    Expect(t,!services.InstallTables(levels,1) && services.Row("levels",godot.Str("first")).Get("chapter").Number() == 1.0,"invalid foreign key keeps old tables")
-    _ = services.Set(records.At(0),"chapter",godot.Int(1))
-    _ = services.Set(records.At(1),"id",godot.Str("first"))
-    Expect(t,!services.InstallTables(levels,1) && !services.IndexRows("levels",records,"id") &&
-        services.Row("levels",godot.Str("second")).Get("label").Is("Quick step"),"duplicate in a linked table preserves all tables")
+    let release = g.tables.release
+    let catalog = services.Manifest().Get("assets").Get("config/generated/catalog")
+    Expect(t,if catalog.Valid() { release.Len() == 64 } else { release == "" && cfg.Names().Len() == 0 },"mounted table snapshot")
+    Expect(t,ReloadConfig(g) && g.tables.release == release,"reload current snapshot")
     Expect(t,g.hint == "Tap the moving star","localization")
     Expect(t,!services.Language("missing") && services.Text("not_found","fallback").Is("fallback"),"language fallback")
-    let rows = services.Parse(godot.Str("[{\"id\":\"a\",\"v\":3},{\"id\":\"b\",\"v\":4}]"))
-    Expect(t,services.IndexRows("level",rows,"id"),"index rows")
-    _ = services.Set(rows.At(1),"id",godot.Str("a"))
-    Expect(t,!services.IndexRows("level",rows,"id") && services.Row("level",godot.Str("b")).Get("v").Number() == 4.0,"atomic duplicate rejection")
     Expect(t,services.PutValue("session/hp",godot.Int(17)) && services.Value("session/hp").Integer() == 17 && services.RemoveBranch("session") == 1 && !services.Value("session/hp").Valid(),"session values")
     Expect(t,services.SetPreference("probe",godot.Flag(true)) && services.Preference("probe").Boolean() && services.SetPreference("probe",godot.Nil()),"preferences")
     let cache = services.CacheStats()

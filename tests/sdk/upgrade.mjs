@@ -64,10 +64,13 @@ try {
     // Run the public entry point twice in sequence. A compiler cache or a probe
     // in the locked plugin tree makes even a clean SDK fail its next command.
     const binding=dir+'/plugins/godot-lin-binding'
+    if(fs.existsSync(dir+'/plugins/godot-lin-for-mini-game/lin.toml')) run(['plugin'])
     const unit=run(['unit'])
     assert.match(unit,/BINDING_PASS wasm32-none/)
     assert.match(unit,/PASS x86_64-windows --bare without hosted\.lin/)
     for(const folder of ['.lin','bin']) assert(!fs.existsSync(binding+'/'+folder),folder)
+    for(const project of ['tools/workspace','tools/editor','plugins/godot-lin-binding/tools/bindgen','plugins/godot-lin-for-mini-game'])
+        assert(!fs.existsSync(dir+'/'+project+'/.lin/cache'),project+' wrote to the locked SDK')
     run(['check'])
     const pluginSource=binding+'/src/resources.lin'
     const originalPlugin=read(pluginSource)

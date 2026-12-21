@@ -67,7 +67,7 @@ fun PrepareEngine(dest: String) {
 fun MiniExport(g: Game, project: String, dest: String, bare: Bool, probe: Bool) {
 	Require(fs.Exists(PLUGIN + "/lin.toml"), "Missing mini-game plugin. Run just plugin")
 	let exe = "bin/tools/mini.exe"
-	Run(Compiler(), ["build", PLUGIN, "-o", exe], "", "")
+	Run(Compiler(), ["build", PLUGIN, "--no-cache", "-o", exe], "", "")
 	let input = g.root + "/mini_input"
 	Clean(input)
 	if !bare {

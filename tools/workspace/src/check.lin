@@ -117,7 +117,7 @@ fun Generate(mode: String) {
 	Run(Absolute(Engine()), ["--headless", "--dump-extension-api", "--dump-gdextension-interface-json"], api, api + "/dump.log")
 	let log = api + "/generator.log"
 	let generator = "bin/tools/godot_bindgen.exe"
-	Run(Compiler(), ["build", BINDING + "/tools/bindgen", "-o", generator], "", "")
+	Run(Compiler(), ["build", BINDING + "/tools/bindgen", "--no-cache", "-o", generator], "", "")
 	Run(generator, [api, BINDING + "/src", mode], "", log)
 	let text = Read(log)
 	Require(text.Contains("Godot.Lin:") && !text.Contains("ERROR:"), text)
@@ -403,7 +403,7 @@ fun BuildFileAllowed(name: String) -> Bool {
 	if HasSuffix(file,[".mjs",".js",".cjs",".ts"]) {
 		if file.StartsWith("tests/") || file.Contains("/tests/") || file.StartsWith("framework/platforms/web/") { return true }
 		if (file.StartsWith("examples/") || file.StartsWith("games/")) && file.Contains("/godot/") { return true }
-		return file.StartsWith("tools/editor/") || Has(["tools/shared/archive.mjs","tools/shared/host.mjs","tools/shared/tables.mjs"],file)
+		return file.StartsWith("tools/editor/") || Has(["tools/shared/archive.mjs","tools/shared/host.mjs"],file)
 	}
 	true
 }
@@ -467,12 +467,16 @@ fun CheckWorkspace() {
 		Require(!packages.Has(pkg), "Duplicate Android ID: " + pkg)
 		packages.Add(pkg)
 		CheckGame(g.path)
+		// A clean source checkout omits generated tables. Check complete exports when present.
+		if HasTableExport(g.path) {
+			for code in [true,false] { _ = ConfigFiles(g.path,code) }
+		}
 		for part in EditorSkip(g.editor) {
 			skip.Push(part)
 		}
 	}
 	CheckGame(STARTER)
-	for name in ["native", "web", "session", "bytecode", "preset"] {
+	for name in ["native", "web", "session", "config", "bytecode", "preset"] {
 		Require(IsExact(GAME_HOST + "/" + name + ".lin"), "Missing game host template: " + name)
 	}
 	let seen: Set[String] = Set.New()

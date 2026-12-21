@@ -1,8 +1,10 @@
+import cfg
 import godot
 import services
 import src.gameplay.aim
 
 struct Game {
+    tables: ^cfg.Tables
     best: I64 = 0
     hint: String = ""
     record: String = ""

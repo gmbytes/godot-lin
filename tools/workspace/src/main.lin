@@ -246,7 +246,7 @@ pub fun Main() -> I64 {
 		return 0
 	}
 	if cmd == "unit" {
-		Run(Compiler(), ["test", "tools/workspace"], "", "")
+		Run(Compiler(), ["test", "tools/workspace", "--no-cache"], "", "")
 		let work = Temp(CACHE)
 		defer { RemoveTree(work) }
 		if fs.Exists("sdk.just") && fs.Exists("framework.lock.json") {
@@ -334,6 +334,7 @@ pub fun Main() -> I64 {
 		Require(opt.starter == (opt.id == ""),"just validate <game> | --starter")
 		let g = if opt.starter { LoadGame("starter",STARTER,"bin/games/starter","keys/tests/starter","windows") } else { LocalProject(opt.id,"windows") }
 		CheckGame(g.path)
+		for code in [true,false] { _ = ConfigFiles(g.path,code) }
 		_ = ServiceSources()
 		_ = Collect(g,g.path)
 		return 0
