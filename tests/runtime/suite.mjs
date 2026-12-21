@@ -50,6 +50,14 @@ async function verify(session,marker) {
 }
 function prepare() {
     for (const part of ['fixed','hot','resources','game.json','godot/project.godot']) fs.cpSync(src+'/'+part,fixture+'/'+part,{recursive:true})
+    if(configSource.config) {
+        const input=src+'/bin/config'
+        for(const [name,file] of files(input)) {
+            if(name==='lin.toml' || /^src\/[A-Za-z0-9_]+\.lin$|^data\/(catalog\.json|[A-Za-z0-9_]+\.lcfg)$/.test(name)) {
+                write(fixture+'/bin/config/'+name,fs.readFileSync(file))
+            }
+        }
+    }
     if (baselineOnly) {
         assert(plan,'Provide tests/first_update.json for this game or use a three-version test setup')
         assert.match(plan.module,/^game_[a-z_]+$/)

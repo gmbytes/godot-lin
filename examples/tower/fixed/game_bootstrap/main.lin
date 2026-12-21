@@ -1,4 +1,5 @@
 //! 战斗状态独立于引擎。表现层同步场景节点并提供整型快照。
+import cfg
 import godot
 import services
 import src.gameplay.session
@@ -9,7 +10,7 @@ import src.gameplay.battle
 import rules
 import src.gameplay.field
 
-fun NewGame(root: godot.Node) -> ^Game {
+fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game {
     let data: List[I32] = []
     let hud = services.UILayer(services.UI_MAIN)
     let report = services.UILayer(services.UI_MODAL).GetNode("Report")
@@ -20,7 +21,8 @@ fun NewGame(root: godot.Node) -> ^Game {
     let bound = mapped && ui.Bind(hud,report)
     if !mapped { Trace("TOWER_SCENE_INVALID SceneRoot/Battlefield") } else if !bound { Trace("TOWER_SCENE_INVALID UIRoot/UIMain or UIModal/Report") }
     box Game{
-        play: box session.Session{b:battle.NewBattle(lane)}
+        tables: tables
+        play: box session.Session{b:battle.NewBattle(lane,TableTuning(tables))}
         roster: roster
         hud: hud; report: report; bound:bound
         coins: hud.GetLabel("%Coins")
@@ -102,7 +104,7 @@ fun ReadView(t: ^Game, kind: I64) -> List[I32] {
         _ = services.Set(stats,"fault",godot.Int(b.fault))
         _ = services.DebugPage("battle",stats)
     }
-    for value in [b.state, b.tick, b.wave, b.life, b.coins, b.kills, b.leaks, b.skill, b.lastHit, b.lastPay, t.play.card, t.play.slot, t.play.speed, battle.Power(battle.WIND,1), battle.Payout(battle.SLIME), b.mobCount, b.shotCount, b.fxCount] {
+    for value in [b.state, b.tick, b.wave, b.life, b.coins, b.kills, b.leaks, b.skill, b.lastHit, b.lastPay, t.play.card, t.play.slot, t.play.speed, b.tuning.damage[battle.WIND*4+1], battle.Payout(battle.SLIME), b.mobCount, b.shotCount, b.fxCount] {
         out.Push(value as I32)
     }
     out.Push(if t.play.paused { 1 as I32 } else { 0 as I32 })

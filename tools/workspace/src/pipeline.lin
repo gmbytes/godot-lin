@@ -27,6 +27,7 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	}
 	let versions = Collect(g, modules)
 	Copy(FIXED + "/lin.toml", work + "/lin.toml")
+	StageConfig(g,work)
 	for entry in game { Copy(entry.source, work + "/src/" + entry.relative) }
 	// 将实际编译的依赖纳入固定包摘要，排除工具、测试和子模块元数据。
 	StageBinding(work,g.target == WEB,RequestedClasses(g),false)

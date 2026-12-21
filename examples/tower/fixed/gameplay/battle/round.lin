@@ -46,14 +46,14 @@ pub struct Tuning {
 	pub reward: Array[I64,4] = Array.Zero()
 }
 
-pub fun ReadTuning() -> Tuning {
+pub fun ReadTuning(damage: Array[I64,3]) -> Tuning {
 	var values = Tuning{}
 	for i in 1..4 {
 		let speed = rules.NextSpeed(i)
 		values.nextSpeed[i] = if speed >= 1 && speed <= 3 { speed } else { 1 }
 	}
 	for kind in 0..3 {
-		for rank in 1..4 { values.damage[kind*4+rank] = Power(kind,rank) }
+		for rank in 1..4 { values.damage[kind*4+rank] = Power(damage[kind],rank) }
 	}
 	for kind in 0..4 { values.reward[kind] = Payout(kind) }
 	values
@@ -91,8 +91,8 @@ pub struct Battle {
 }
 
 // The VM owns one round and its pre-sampled path. No per-actor boxes.
-pub fun NewBattle(lane: ^field.Lane) -> ^Battle {
-	let b = box Battle{lane:lane;tuning:ReadTuning()}
+pub fun NewBattle(lane: ^field.Lane, tuning: Tuning) -> ^Battle {
+	let b = box Battle{lane:lane;tuning:tuning}
 	b.guards[2] = building.Guard{rank:1}
 	b
 }
@@ -105,10 +105,9 @@ pub fun Radius(kind: I64, rank: I64) -> I64 {
 	182 + 15 * rank + 11 * kind
 }
 
-pub fun Power(kind: I64, rank: I64) -> I64 {
-	let damage: Array[I64,3] = [12, 15, 28]
+pub fun Power(damage: I64, rank: I64) -> I64 {
 	let scaling: Array[I64,4] = [0, 10, 23, 38]
-	rules.Power(damage[kind] * scaling[rank] / 10)
+	rules.Power(damage * scaling[rank] / 10)
 }
 
 pub fun Payout(kind: I64) -> I64 {

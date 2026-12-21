@@ -294,6 +294,10 @@ fun CheckPreload(c: ^Checks) {
 
 fun RunSmoke(g: ^Game) {
     let c = box Checks{}
+    Check(c,ReloadConfig(g) && g.tables.towers.Has(0) && g.tables.towers.Count() >= 3,"reload generated tables")
+    if let .Some(wind) = g.tables.towers.Get(0) {
+        Check(c,wind.damage == g.play.b.tuning.damage[1],"generated tower damage")
+    } else { Check(c,false,"missing tower") }
     Check(c,services.Host().GetParent().id != 0,"live host")
     let sampleCount = (g.play.b.lane.count-1+3)/4+1
     Check(c,ReadView(g,1).Len() == (field.PLOTS+sampleCount)*2,"map shape")
@@ -380,7 +384,7 @@ fun RunSmoke(g: ^Game) {
     Check(c,Choose(g,1),"first patch")
     for _ in 0..30 { _ = Command(g,11); if g.play.b.lastHit > 0 { break } }
     Check(c,!shot.lease.Node().IsValid() && !shot.lease.Return(),"projectile released after impact")
-    Check(c,g.play.b.lastHit == 12 && battle.Power(0,1) == 18,"projectile keeps initial damage")
+    Check(c,g.play.b.lastHit == 12 && g.play.b.tuning.damage[1] == 18,"projectile keeps initial damage")
     Restart(g)
     Check(c,Choose(g,2) && g.radius == 65 && rules.NextSpeed(3) == 4,"cumulative patch")
     Check(c,Choose(g,0) && g.radius == 61 && rules.NextSpeed(3) == 1,"rollback")

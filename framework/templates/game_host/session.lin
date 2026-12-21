@@ -68,6 +68,10 @@ fun ActivateUpdate(game: ^Game) -> Bool {
         services.RejectUpdate(services.BAD_ACTIVATION)
         return false
     }
+    let tables = match PrepareTables(game) {
+        .Some(change) => change
+        .None => { services.RejectUpdate(services.BAD_ACTIVATION); return false }
+    }
     // A data-only update with the same patch must not reload managed functions.
     let same = next.version == prior.version && next.patch == prior.patch && (next.patch == 0 || services.Same(services.Digest(prior.code),services.Digest(next.code)))
     if !services.ArmUpdate() { services.RejectUpdate(services.UPDATE_IO); return false }
@@ -76,6 +80,7 @@ fun ActivateUpdate(game: ^Game) -> Bool {
         services.RejectUpdate(services.BAD_ACTIVATION)
         return false
     }
+    InstallTables(game,tables)
     services.Confirm(next)
     OnProfile(game,id,next.data)
     let applied = OnCommand(game,0,0,0) >= 0
@@ -83,10 +88,12 @@ fun ActivateUpdate(game: ^Game) -> Bool {
         services.RejectUpdate(if applied { services.UPDATE_IO } else { services.BAD_ACTIVATION })
         let restored = same || SwitchRules(game,prior.version,prior.patch,prior.functions,prior.code)
         if !restored { Trace("ERROR: Failed to restore previous rules"); services.Quit(1); return false }
+        RestoreTables(game,tables)
         OnProfile(game,prior.version,prior.data)
         _ = OnCommand(game,0,0,0)
         return false
     }
+    NotifyTables(game,tables)
     Trace("LIN_UPDATE version="+I64ToString(id)+" generation="+I64ToString(services.Generation()))
     true
 }
@@ -147,7 +154,10 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
         }
         if Adaptive() { _ = services.RefreshScreen(Portrait(),true) }
         if !services.InitializePages() { Trace("ERROR: Shared page initialization failed"); services.Quit(1); return }
-        let game = NewGame(vm.node)
+        let game = match StartGame(vm.node) {
+            .Some(created) => created
+            .None => { Trace("ERROR: Generated configuration rejected"); services.Quit(1); return }
+        }
         vm.game = .Some(game)
         let rc = OnCommand(game,0,0,0)
         if rc < 0 || !ApplyProfile(game,0) || !OnReady(game) {

@@ -73,6 +73,11 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
     for i in 0..field.PLOTS { src.Append("    m.plots["+N(i)+"] = "+PointLiteral(lane.plots[i])+"\n") }
     for i in 0..lane.count { src.Append("    m.points["+N(i)+"] = "+PointLiteral(lane.points[i])+"\n") }
     src.Append("    m\n}\n")
+    let damage: List[String] = []
+    for kind in 0..3 {
+        if let .Some(tower) = g.tables.towers.Get(kind) { damage.Push(N(tower.damage)) }
+    }
+    src.Append("fun FixtureDamage() -> Array[I64,3] { ["+String.Join(damage,",")+"] }\n")
     let bytes = godot.Str(src.Build()).Call("to_utf8_buffer")
     Probe(t,field.Valid(lane) && services.WriteChecked(godot.Str("res://_fixture.lin"),bytes),"export scene fixture")
     TestDone(t,"FIXTURE")

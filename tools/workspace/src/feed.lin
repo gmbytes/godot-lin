@@ -24,7 +24,7 @@ fun CheckAssetPath(id: String, file: String) {
 	let group = parts[0]
 	let ext = file.Split(".")
 	Require(ext.Len() == 2 && ext[0] == id && Has(Groups(),group), "Invalid asset path: " + id)
-	let valid = if group == "textures" { Has(["png","jpg","webp"],ext[1]) } else if group == "audio" { ext[1] == "wav" } else { ext[1] == "json" }
+	let valid = if id.StartsWith("config/generated/") { if id == "config/generated/catalog" { ext[1] == "json" } else { ext[1] == "lcfg" } } else if group == "textures" { Has(["png","jpg","webp"],ext[1]) } else if group == "audio" { ext[1] == "wav" } else { ext[1] == "json" }
 	Require(valid,"Invalid asset path: " + id)
 }
 

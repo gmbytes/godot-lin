@@ -38,6 +38,13 @@ fun StandaloneSource(id: String, game: String, dir: String, sdk: String) {
 	let guide = "开发时运行 just dev，使用 just validate 检查配置和资源。独立工程会自动传入游戏名。恢复后可阅读 [框架手册](docs/framework.md)。\n\n"
 	let upgrade = "将可信的框架 ZIP 和 JSON 放进 vendor/。运行 just upgrade-framework <版本> 查看差异，追加 --apply 做隔离验证并切换。保留旧版本归档，用 just rollback-framework --apply 回退。\n"
 	Write(dir+"/README.md",intro+guide+upgrade)
+	if JsonObject(Json(game+"/game.json").Get("config")) {
+		for code in [false,true] {
+			for file in ConfigFiles(game,code) {
+				PublicCopy("games/"+id+"/bin/config/"+file,game+"/bin/config/"+file,dir)
+			}
+		}
+	}
 	let skip = SourceSkip()
 	skip.Push("data")
 	for part in EditorSkip(game+"/godot") { skip.Push(part) }

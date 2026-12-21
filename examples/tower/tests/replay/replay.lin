@@ -16,7 +16,7 @@ pub fun ReadCheckpoint(i:I32) -> I64 {
 pub fun Replay() -> I32 {
     let lane = box FixtureMap()
     if !field.Valid(lane) { return 9 }
-    let b = battle.NewBattle(lane)
+    let b = battle.NewBattle(lane,battle.ReadTuning(FixtureDamage()))
     let t = box session.Session{b:b}
     if session.Dispatch(t,20,0,0) < 0 || session.Dispatch(t,30,0,0) != 120 { return 1 }
     if session.Dispatch(t,40,0,0) != 60 || session.Dispatch(t,40,0,0) != -7 || b.coins != 60 { return 2 }
@@ -25,7 +25,7 @@ pub fun Replay() -> I32 {
     if b.tick != 0 { return 4 }
     let stress = battle.Stress(b)
     if stress != 0 { return stress }
-    let play = box session.Session{b:battle.NewBattle(lane)}
+    let play = box session.Session{b:battle.NewBattle(lane,battle.ReadTuning(FixtureDamage()))}
     for i in 0..8 {
         if session.Dispatch(play,51,0,0) < 0 { return 5 }
         let state = play.b

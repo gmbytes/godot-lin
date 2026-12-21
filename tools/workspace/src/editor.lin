@@ -17,6 +17,11 @@ fun EditorProject(game: Game) -> String {
     for file in GameSources(g.path) {
         pairs.Push(SourcePair(file.source,work + "/src/" + file.relative))
     }
+    if UsesConfig(g) {
+        for file in ConfigFiles(g.path,true) {
+            if file.EndsWith(".lin") { pairs.Push(SourcePair(g.path+"/bin/config/"+file,work+"/cfg/"+file)) }
+        }
+    }
     for file in ServiceSources() {
         pairs.Push(SourcePair(file.source,work + "/services/" + file.relative))
     }

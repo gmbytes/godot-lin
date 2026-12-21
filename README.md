@@ -22,6 +22,8 @@ git clone https://github.com/gmbytes/godot-lin.git
 cd godot-lin
 ```
 
+Tower 使用游戏工程内的 [Lin 配置表](docs/plans/config_runtime.md)。首次检出或清理 `examples/tower/bin/config` 后，在同级 `godot-lin-config` 目录执行 `just export`。空白工作区可先执行一次 `just sample` 创建 `comm/xlsx` 样例和导出路径。已有源表时直接指定目标游戏。其他未启用配置表的工程保持原有流程。
+
 在根目录初始化并启动游戏。
 
 ```text

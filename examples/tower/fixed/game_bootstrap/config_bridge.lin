@@ -1,0 +1,25 @@
+import cfg
+import src.gameplay.battle
+
+fun ValidateTables(tables: ^cfg.Tables) -> Bool {
+    for kind in 0..3 {
+        if let .Some(tower) = tables.towers.Get(kind) {
+            if tower.damage <= 0 || tower.damage > 10000 { return false }
+        } else { return false }
+    }
+    true
+}
+
+fun TableTuning(tables: ^cfg.Tables) -> battle.Tuning {
+    var damage: Array[I64,3] = Array.Zero()
+    for kind in 0..3 {
+        if let .Some(tower) = tables.towers.Get(kind) { damage[kind] = tower.damage }
+    }
+    battle.ReadTuning(damage)
+}
+
+fun OnConfigChanged(game: ^Game, oldRelease: String, newRelease: String) {
+    game.play.b.tuning = TableTuning(game.tables)
+    game.dirty = true
+    Trace("TOWER_CONFIG damage="+I64ToString(game.play.b.tuning.damage[1])+" old="+oldRelease+" new="+newRelease)
+}

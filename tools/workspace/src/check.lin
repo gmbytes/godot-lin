@@ -462,6 +462,7 @@ fun CheckWorkspace() {
 	Require(!fs.Exists("templates") && !fs.Exists("platform") && !fs.Exists("runtime"), "Obsolete root folders")
 	for id in ids {
 		let g = Project(id, "windows")
+		skip.Push(g.path + "/bin")
 		let pkg = Field(Json(g.path + "/game.json"), "android_id")
 		Require(!packages.Has(pkg), "Duplicate Android ID: " + pkg)
 		packages.Add(pkg)

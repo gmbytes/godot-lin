@@ -52,11 +52,11 @@ fun ValidateConfig(data: godot.V) -> Bool {
 }
 fun OnProfile(g: ^Game,id: I64,data: godot.V) {
     g.profile = id
-    g.play.b.tuning = battle.ReadTuning()
+    g.play.b.tuning = TableTuning(g.tables)
     g.accent = data.Get("accent").Call("trim_prefix",godot.Str("#")).Call("hex_to_int").Integer()
     g.radius = rules.TouchRadius(61)
     g.dirty = true
-    Trace("TOWER_PROFILE id="+I64ToString(id)+" damage="+I64ToString(battle.Power(0,1))+" reward="+I64ToString(battle.Payout(0))+" tick="+I64ToString(g.play.b.tick))
+    Trace("TOWER_PROFILE id="+I64ToString(id)+" damage="+I64ToString(g.play.b.tuning.damage[1])+" reward="+I64ToString(battle.Payout(0))+" tick="+I64ToString(g.play.b.tick))
 }
 // Exercise the real window, container sorting, input transforms and font
 // scaling without editing project.godot or keeping another gameplay scene.
@@ -238,7 +238,7 @@ fun ResetBattle(g: ^Game,lane: ^field.Lane) {
     services.CancelPointer()
     g.selection = services.WorldAnchor{}
     g.selectionGeneration += 1
-    g.play.b = battle.NewBattle(lane)
+    g.play.b = battle.NewBattle(lane,TableTuning(g.tables))
     g.play.paused = false
     g.play.autoPlay = false
     g.play.recorded = false

@@ -27,10 +27,27 @@ export function inputs(game) {
             source.push([dir+'/'+name,file])
         }
     }
+    let tableRelease
+    if (settings.config) {
+        const folder='bin/config/'
+        const catalog=json(inside(game,game+'/'+folder+'data/catalog.json'))
+        tableRelease=catalog.release
+        const entries=['lin.toml','src/reader.lin','src/tables.lin','data/catalog.json']
+        for(const id of Object.keys(catalog.tables)) {
+            assert(/^[A-Za-z][A-Za-z0-9_]*$/.test(id),'Invalid table name')
+            entries.push('src/'+id+'.lin','data/'+id+'.lcfg')
+        }
+        for(const entry of entries.sort()) {
+            const file=inside(game,game+'/'+folder+entry)
+            const hash=entry.startsWith('data/')?data:fixed
+            hash.update(folder+entry+'\0'+digest(file))
+            source.push([folder+entry,file])
+        }
+    }
     for (const dir of ['framework/bindings','framework/fixed','framework/templates/game_host','plugins/godot-lin-binding/src']) {
         for (const [name,file] of files(inside(root,dir),generated)) fixed.update(dir+'/'+name+'\0'+digest(file))
     }
-    const result={source,config,profiles,fixed:fixed.digest('hex'),hot:hot.digest('hex'),data:data.digest('hex')}
+    const result={source,config,profiles,tableRelease,fixed:fixed.digest('hex'),hot:hot.digest('hex'),data:data.digest('hex')}
     result.tag=sha(result.fixed+result.hot+result.data)
     return result
 }
@@ -44,7 +61,7 @@ export function snapshot(dir,state) {
     for (const [name,file] of state.source) write(inside(dir,dir+'/'+name),fs.readFileSync(file))
 }
 
-export function choose(state,applied,requested) {
+export function choose(state,applied,requested,active=0) {
     if (state.fixed!==applied.fixed) throw Error('Fixed code, binding, scene or configuration changed. Press r to rebuild.')
     const profiles=state.profiles
     const changed=profiles.filter(p=>{
@@ -52,7 +69,8 @@ export function choose(state,applied,requested) {
         return state.config.get(key)!==applied.config.get(key)
     })
     const dataOnly=state.hot===applied.hot
-    const version=requested ?? (dataOnly && changed.length===1 ? changed[0].version : profiles.at(-1).version)
+    const tablesOnly=dataOnly && changed.length===0 && state.tableRelease!==applied.tableRelease
+    const version=requested ?? (tablesOnly ? active : dataOnly && changed.length===1 ? changed[0].version : profiles.at(-1).version)
     assert(profiles.some(p=>p.version===version),'Missing profile '+version)
     return {version,dataOnly}
 }

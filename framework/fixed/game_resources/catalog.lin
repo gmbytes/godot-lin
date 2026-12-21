@@ -167,6 +167,10 @@ pub fun ValidAsset(id: godot.V,file: godot.V) -> Bool {
     }
     if start { return false }
     let ext = file.Call("get_extension")
+    if id.Call("begins_with",godot.Str("config/generated/")).Boolean() {
+        if id.Is("config/generated/catalog") { return ext.Is("json") }
+        return ext.Is("lcfg")
+    }
     if id.Call("begins_with",godot.Str("config/")).Boolean() || id.Call("begins_with",godot.Str("localization/")).Boolean() { return ext.Is("json") }
     if id.Call("begins_with",godot.Str("audio/")).Boolean() { return ext.Is("wav") }
     id.Call("begins_with",godot.Str("textures/")).Boolean() && (ext.Is("png") || ext.Is("jpg") || ext.Is("webp"))
@@ -238,6 +242,14 @@ fun Blob(entry: godot.V,code: Bool) -> godot.V {
     let data = ReadBytes(path,entry.Get("size").Number() as I64)
     if VerifiedBlob(entry,data) { return data }
     godot.V{}
+}
+
+// The managed snapshot owns the decoded rows. Do not retain a second whole-table cache.
+pub fun TableBytes(key: godot.V) -> godot.V {
+    if key.Type() != 4 || !key.Call("begins_with",godot.Str("config/generated/")).Boolean() { return godot.V{} }
+    let entry = Manifest().Get("assets").Call("get",key)
+    if entry.Type() != 27 { return godot.V{} }
+    return Blob(entry,false)
 }
 
 pub fun ProfileData(id: I64) -> godot.V {

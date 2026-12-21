@@ -1,0 +1,76 @@
+//! Game-local Lin package and data are separate inputs to the fixed and resource builds.
+import std.fs
+import std.strings
+import std.hash
+
+fun UsesConfig(g: Game) -> Bool {
+    g.suite != "bindings" && JsonObject(Json(g.path + "/game.json").Get("config"))
+}
+
+fun ConfigFiles(game: String, code: Bool) -> List[String] {
+    let cfg = Json(game+"/game.json").Get("config")
+    for option in Members(cfg) {
+        Require(option.key == "load" && Text(option.val) == "all","Only config.load = all is supported")
+    }
+    let root = game + "/bin/config"
+    let path = root + "/data/catalog.json"
+    SafePath(path)
+    Require(fs.Exists(path), "Missing " + path + ". Run just export in godot-lin-config with --client pointing to " + game)
+    let raw = Read(path)
+    Require(raw.Len() <= 262144,"Oversized config catalog "+path)
+    let doc = ExactJson(raw,path)
+    Require(Field(doc,"target") == "client" && Number(doc,"format_version") == 1 && IsHex(Field(doc,"release"),64),"Invalid config catalog: "+path)
+    let prefix = "{\"release\":"+Quote(Field(doc,"release"))+","
+    Require(raw.StartsWith(prefix) && raw.EndsWith("}") && hash.Sha256Hex(raw.Slice(prefix.Len(),raw.Len()-1)) == Field(doc,"release"),"Config release mismatch "+path)
+    let list = if code { ["lin.toml","src/reader.lin","src/tables.lin"] } else { ["data/catalog.json"] }
+    let seen: Set[String] = Set.New()
+    for entry in Members(doc.Get("tables")) {
+        let id = entry.key
+        Require(AssetName(id) && !seen.Has(id.ToLower()) && !Has(["catalog","tables","reader"],id.ToLower()),"Invalid config table "+id)
+        seen.Add(id.ToLower())
+        let file = id+".lcfg"
+        Require(IsHex(Field(entry.val,"schema"),64) && Field(entry.val,"file") == file && Field(entry.val,"load") == "startup","Invalid config description "+id)
+        if code {
+            list.Push("src/"+id+".lin")
+        } else {
+            SafePath(root+"/data/"+file)
+            let bytes = Read(root+"/data/"+file)
+            Require(bytes.Len() == Number(entry.val,"size") && bytes.Len() <= 16777216 && bytes.Len() >= 77 &&
+                bytes.StartsWith("LCFG1"+Field(entry.val,"schema")) && hash.Sha256Hex(bytes) == Field(entry.val,"version"),"Config data mismatch: "+file)
+            list.Push("data/"+file)
+        }
+    }
+    list.Sort()
+    if code {
+        let inputs: List[String] = []
+        for file in list {
+            SafePath(root+"/"+file)
+            inputs.Push(file+":"+Digest(root+"/"+file))
+        }
+        Require(hash.Sha256Hex(String.Join(inputs,"\n")) == Field(doc,"reader_hash"),"Generated Lin package does not match "+path)
+    }
+    list
+}
+
+fun StageConfig(g: Game, work: String) {
+    if UsesConfig(g) {
+        for file in ConfigFiles(g.path,true) { Copy(g.path+"/bin/config/"+file,work+"/cfg/"+file) }
+        Write(work+"/lin.toml",Read(work+"/lin.toml")+"\ncfg = { path = \"./cfg\" }\n")
+        Copy(GAME_HOST+"/config.lin",work+"/src/_config.lin")
+    } else {
+        Copy(GAME_HOST+"/no_config.lin",work+"/src/_config.lin")
+    }
+}
+
+fun PackageConfig(g: Game, dest: String, assets: List[String], seen: Set[String]) {
+    if !UsesConfig(g) { return }
+    let root = g.path+"/bin/config/"
+    for file in ConfigFiles(g.path,false) {
+        let rel = "config/generated/"+Base(file)
+        let key = rel.Split(".")[0]
+        Require(!seen.Has(key),"Generated asset conflicts with "+key)
+        seen.Add(key)
+        Copy(root+file,dest+"/"+rel)
+        assets.Push(Quote(key)+":{"+Describe(dest+"/"+rel,rel,FileSize(root+file))+"}")
+    }
+}

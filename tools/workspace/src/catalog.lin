@@ -86,6 +86,7 @@ fun Resources(g: Game, packages: String) -> String {
 			assets.Push(Quote(parts[0]) + ":{" + Describe(dest + "/" + name, name, size) + DescribeDeps(graph,parts[0]) + "}")
 		}
 	}
+	PackageConfig(g,dest,assets,seen)
 	let levels: Map[String,I64] = Map.New()
 	for key in graph.Keys() { _ = DependencyDepth(graph,seen,levels,key,0) }
 	for profile in g.profiles {
@@ -246,6 +247,13 @@ fun ProbeResourceUpdates(project: Game) {
 		Tree(project.path + "/" + part,fixture + "/" + part,[".lin"])
 	}
 	Copy(project.path + "/game.json",fixture + "/game.json")
+	if UsesConfig(project) {
+		for code in [false,true] {
+			for file in ConfigFiles(project.path,code) {
+				Copy(project.path+"/bin/config/"+file,fixture+"/bin/config/"+file)
+			}
+		}
+	}
 	probe.path = fixture
 	let last = probe.profiles[probe.profiles.Len()-1]
 	let config = fixture + "/resources/config/" + Field(last,"data") + ".json"

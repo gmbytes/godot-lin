@@ -1,5 +1,8 @@
 # Root-only local products, verification projects and private signing material.
 /bin/
+/examples/*/bin/
+/games/*/bin/
+/framework/templates/starter/bin/
 /keys/
 # Keep old local output ignored on existing checkouts.
 /artifacts/

@@ -30,6 +30,7 @@ class Session {
         this.accepted=this.work.dir+'/accepted'
         this.env={...env,LIN_DEV_SESSION:path.basename(this.work.dir),APPDATA:this.work.dir+'/appdata'}
         fs.mkdirSync(this.accepted)
+        this.activeProfile=0
         this.lines=[]
         this.confirmed=''
     }
@@ -81,6 +82,8 @@ class Session {
         this.closed=once(this.app,'close')
         for (const stream of [this.app.stdout,this.app.stderr]) {
             createInterface({input:stream}).on('line',line=>{
+                const profile=line.match(/(?:\[INFO\] Version |LIN_UPDATE version=)(\d+)/)
+                if(profile) this.activeProfile=Number(profile[1])
                 this.lines.push(line)
                 if (this.lines.length>512) this.lines.shift()
                 if (!check || /LIN_UPDATE|LIN_NET|ERROR:/.test(line)) console.log(line)
@@ -102,7 +105,8 @@ class Session {
         while(Date.now()<end && this.app.exitCode===null) {
             const index=this.lines.findIndex(line=>pattern.test(line)||/ERROR:|LIN_UPDATE_REJECTED/.test(line))
             if (index>=0) {
-                const line=this.lines.splice(0,index+1).at(-1)
+                this.lastOutput=this.lines.splice(0,index+1)
+                const line=this.lastOutput.at(-1)
                 if (pattern.test(line)) return line
                 throw Error(line)
             }
@@ -151,6 +155,10 @@ async function regression() {
         assert(!fs.existsSync(pointer),'A superseded build became visible')
         write(data,initial+'\n\n')
         assert(await session.activate({version:0,dataOnly:true},()=>true))
+        if (fs.existsSync(game+'/tests/editor.json') && JSON.parse(read(game+'/tests/editor.json')).preview_table) {
+            const {checkConfig}=await import('../../tests/editor/config.mjs')
+            await checkConfig(session,state)
+        }
         const accepted=digest(pointer)
         const latest=state.profiles.at(-1).version
         const rule=[...files(session.src+'/hot')].find(([file])=>file.endsWith('.lin'))
@@ -273,7 +281,7 @@ async function watch() {
             console.log('Preview ready. Save resources or hot rules. F4 checks the local network fixture. Type r + Enter to rebuild, q + Enter to quit.')
             if (version===undefined || version===0) return
         } else if(state.tag===session.applied.tag) return
-        const options=choose(state,session.applied,version)
+        const options=choose(state,session.applied,version,session.activeProfile)
         snapshot(session.src,state)
         const current=()=>!closed && ticket===revision && state.tag===inputs(game).tag
         if (await session.activate(options,current)) {
@@ -293,6 +301,10 @@ async function watch() {
         for (const dir of [game,'framework/fixed','framework/bindings','framework/templates/game_host','plugins/godot-lin-binding/src']) {
             const watcher=fs.watch(inside(root,dir),{recursive:true},(_,file)=>{
                 const path=slash(file||'')
+                if (dir===game && path.startsWith('bin/')) {
+                    if(path==='bin/config/data/catalog.json') schedule()
+                    return
+                }
                 if (path && (generated(path) || dir===game && !/^(game\.json$|fixed\b|godot\b|hot\b|resources\b)/.test(path))) return
                 schedule()
             })
