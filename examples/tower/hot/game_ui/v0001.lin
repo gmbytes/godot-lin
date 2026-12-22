@@ -2,3 +2,5 @@
 pub fun TouchRadius(radius: I64) -> I64 {
     radius + 4
 }
+
+pub fun BagUseVisible(remaining: I64) -> Bool { remaining > 0 }

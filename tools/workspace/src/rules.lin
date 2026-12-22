@@ -21,7 +21,7 @@ fun VersionDir(n: I64) -> String {
 }
 
 fun Collect(g: Game, modules: String) -> List[RuleSet] {
-	let base = modules + "/fixed/game_rules_base"
+	let base = modules + "/game/rules"
 	let current: Map[String, String] = Map.New()
 	for file in RequireIo(fs.ListWithExt(base, ".lin")) {
 		let name = file.Slice(0, file.Len() - 4)

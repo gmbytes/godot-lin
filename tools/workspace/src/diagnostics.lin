@@ -14,7 +14,7 @@ fun MapRules(g: Game,root: String,version: RuleSet,dir: String,pairs: List[Strin
     }
 }
 
-fun MapBuild(g: Game,root: String,game: List[SourceFile],shared: List[SourceFile],config: List[SourceFile],versions: List[RuleSet],backend: String,policy: String) {
+fun MapBuild(g: Game,root: String,game: List[SourceFile],shared: List[SourceFile],config: List[SourceFile],versions: List[RuleSet]) {
     let pairs: List[String] = []
     for file in game { pairs.Push(MapEntry("src/"+file.relative,file.source)) }
     for file in shared { pairs.Push(MapEntry("services/"+file.relative,file.source)) }
@@ -24,10 +24,6 @@ fun MapBuild(g: Game,root: String,game: List[SourceFile],shared: List[SourceFile
     for path in RequireIo(fs.ListWithExt("framework/bindings",".lin")) { pairs.Push(MapEntry("godot/src/"+path,"framework/bindings/"+path)) }
     if g.purpose == "dev" { pairs.Push(MapEntry("src/_inspector.lin","tools/editor/network_check.lin")) }
     if g.purpose == "debug" { pairs.Push(MapEntry("src/_inspector.lin","tools/editor/inspector.lin")) }
-    pairs.Push(MapEntry("src/_session.lin",GAME_HOST+"/session.lin"))
-    pairs.Push(MapEntry("src/_config.lin",GAME_HOST+"/config.lin"))
-    pairs.Push(MapEntry("src/_host.lin",GAME_HOST+"/"+backend+".lin"))
-    pairs.Push(MapEntry("src/_policy.lin",GAME_HOST+"/"+policy+".lin"))
     if Preset(g) {
         for version in versions { MapRules(g,root,version,"profiles/profile"+version.version.ToString(),pairs) }
     } else { MapRules(g,root,versions[0],"rules",pairs) }

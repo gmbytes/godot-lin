@@ -30,9 +30,11 @@ fun ExternalInputs(root: String, copyTo: String) -> String {
 	let skip = EditorSkip(root + "/godot")
 	skip.Push(".git")
 	let hashes = StringBuilder.New()
-	for name in ["game.json","fixed","hot","resources","godot"] {
+	for name in ["game.json","game","hot","resources","godot"] {
 		ExternalInput(root + "/" + name,name,skip,copyTo,hashes)
 	}
+	CheckLink(root+"/ui.json")
+	if fs.Exists(Disk(root+"/ui.json")) { ExternalInput(root+"/ui.json","ui.json",skip,copyTo,hashes) }
 	CheckLink(root+"/bin")
 	if fs.Exists(Disk(root+"/bin/config")) {
 		ExternalInput(root+"/bin/config","bin/config",skip,copyTo,hashes)
@@ -132,8 +134,35 @@ fun PublishExternalGame(root: String, g: Game, inputs: String, before: String, a
 	Println("Updated generated directories in " + dest)
 }
 
-fun UpdateFramework(tmp: String, path: String, apply: Bool, customKeys: String) {
+// A detached game has its own manifest. A standalone checkout owns a locked
+// SDK, so a different framework may rehearse its one game but never replace it.
+fun ExternalGameRoot(path: String, apply: Bool) -> String {
 	let root = LocalProjectDirectory(path,"game")
+	CheckLink(root+"/game.json")
+	if fs.Exists(Disk(root+"/game.json")) { return root }
+	CheckLink(root+"/"+SDK_LOCK)
+	Require(fs.Exists(Disk(root+"/"+SDK_LOCK)), "Expected game.json or "+SDK_LOCK+" in "+root)
+	Require(!apply, "Locked project. Use just upgrade-framework <version> --apply in "+root)
+	let games = root+"/games"
+	CheckLink(games)
+	Require(fs.IsDirectory(Disk(games)), "Missing games directory in "+root)
+	var selected = ""
+	for id in Entries(games) {
+		if !ValidID(id) { continue }
+		let dir = games+"/"+id
+		CheckLink(dir)
+		CheckLink(dir+"/game.json")
+		if !fs.Exists(Disk(dir+"/game.json")) { continue }
+		Require(selected == "", "Multiple games. Specify the directory containing game.json.")
+		Require(Field(Json(dir+"/game.json"),"product") == id,"Game ID does not match directory "+dir)
+		selected = dir
+	}
+	Require(selected != "", "No game.json found under "+games)
+	selected
+}
+
+fun UpdateFramework(tmp: String, path: String, apply: Bool, customKeys: String) {
+	let root = ExternalGameRoot(path,apply)
 	let manifest = root + "/game.json"
 	CheckLink(manifest)
 	Require(fs.Exists(Disk(manifest)), "Expected a game directory containing game.json: " + root)
@@ -153,7 +182,7 @@ fun UpdateFramework(tmp: String, path: String, apply: Bool, customKeys: String) 
 	if apply && (before != "" || customKeys != "") {
 		Require(fs.Exists(keys + "/dev_signing_key.pem"),"Missing matching development key in " + keys)
 	}
-	let source = tmp + "/template"
+	let source = tmp + "/external"
 	let inputs = ExternalInputs(root,source)
 	let g = LoadGame(id,source,tmp + "/products/" + id,keys,"windows")
 	Println("External game " + id + " from " + root + " using Lin " + Version())

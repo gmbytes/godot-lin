@@ -85,11 +85,15 @@ async function test(mode='test') {
     save(dir+'/touch.json',recipe)
     fs.copyFileSync('tests/platforms/touch.mjs',dir+'/touch.js')
     fs.copyFileSync('tests/platforms/wechat_game.js',dir+'/wechat_game.js')
+    const frames=new Set(['left','portrait','right',...recipe.wechat_frames??[]])
     const started=performance.now()
     const messages = await captureChrome(folder,dir,{
         // 验收要完整冷启动四次，更新测试三次。多次加载使用 Web 更新测试相同的总时限。
         timeoutMs:simulate || updates ? 135000 : undefined,
-        snapshot:recipe.auto_rotate && !simulate && !updates ? (name,png)=>write(folder+'/wechat_'+name+'.png',png) : undefined,
+        snapshot:recipe.auto_rotate && !simulate && !updates ? (name,png)=>{
+            assert(frames.has(name),'Unexpected test frame '+name)
+            write(folder+'/wechat_'+name+'.png',png)
+        } : undefined,
         transform:html=>html.split('<script')[0]+'<script type="module" src="wechat_game.js"></script></body></html>',
         finished:updates ? /WX_UPDATES_DONE|MINI_START_FAILED/ : simulate ? /WX_QA_DONE|MINI_START_FAILED/ : /WX_GAME_DONE|MINI_START_FAILED/
     })
@@ -118,7 +122,7 @@ async function test(mode='test') {
         assert(result.includes(token),'Missing '+token+'\n'+result)
     if (recipe.auto_rotate) {
         for (const name of ['left','portrait','right']) assert(messages.includes('WX_FRAME '+name),result)
-        if (recipe.steps.includes('long_press')) assert(messages.includes('WX_FRAME long_press'),result)
+        for (const name of recipe.wechat_frames??[]) assert(messages.includes('WX_FRAME '+name),result)
         assert.equal(messages.filter(m=>m.startsWith('LIN_GAME_READY ')).length,1,result)
         console.log('PASS accelerometer-driven portrait and both landscape directions in one game session')
     }

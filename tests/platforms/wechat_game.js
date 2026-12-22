@@ -82,12 +82,16 @@ function accelerometer() {
         stopAccelerometer() {clearInterval(timer); timer=null}
     })
 }
+let clearColor
 async function hold(turn,initial=false) {
     if (!initial && held===turn) return
     const start=initial ? 0 : messages.length
     held=turn
-    await waitFor('turn='+turn+' portrait='+(turn===0),start)
-    await waitFor('UI_TARGET ',start)
+    await waitFor((clearColor?'LIN_VIEWPORT ':'UI_LAYOUT ') + (clearColor?'turn='+turn+' portrait='+(turn===0):''),start)
+    if (!clearColor) {
+        await waitFor('turn='+turn+' portrait='+(turn===0),start)
+        await waitFor('UI_TARGET ',start)
+    }
     await delay(200)
     if (!listener) throw Error('No accelerometer listener')
     for (const line of messages.slice(start)) {
@@ -108,7 +112,11 @@ async function frame(name) {
     if (held===1) ctx.setTransform(0,-1,1,0,0,stage.width)
     if (held===-1) ctx.setTransform(0,1,-1,0,stage.height,0)
     ctx.drawImage(stage,0,0)
-    if (!ctx.getImageData(0,0,out.width,out.height).data.some((n,i)=>i%4!==3 && n>40)) throw Error('Blank frame '+name)
+    if (clearColor) {
+        const pixel=ctx.getImageData(out.width>>1,out.height>>1,1,1).data
+        if (pixel[3]<250 || clearColor.some((v,i)=>Math.abs(pixel[i]-v)>4))
+            throw Error('Unexpected empty scene background '+name+' '+pixel)
+    } else if (!ctx.getImageData(0,0,out.width,out.height).data.some((n,i)=>i%4!==3 && n>40)) throw Error('Blank frame '+name)
     const body=await new Promise(resolve=>out.toBlob(resolve))
     if (!body || !(await request('/__snapshot/'+name,{method:'POST',body})).ok) throw Error('Cannot capture '+name)
     report('WX_FRAME '+name)
@@ -158,7 +166,7 @@ async function play() {
             return pack
         }})
     }
-    const {steps,wechat_pause:pause,wechat_resize:resize,device,updates,auto_rotate,wechat_hold_before:holds} = await (await request('touch.json')).json()
+    const {clearColor:background,steps,wechat_frames:frames=[],wechat_pause:pause,wechat_resize:resize,device,updates,auto_rotate,wechat_hold_before:holds} = await (await request('touch.json')).json()
     if (auto_rotate) {
         phone(390,844,2)
         accelerometer()
@@ -168,6 +176,7 @@ async function play() {
     const ota = updates && await (await import('./wechat_updates.js')).prepare(window.wx,request,updates,fail)
     await import('./game.js')
     await waitFor('LIN_GAME_DRAWN')
+    clearColor=background
     if (auto_rotate) {
         // DevTools and phones without access can start with no gravity events.
         // The first usable frame must already match the actual window.
@@ -221,7 +230,8 @@ async function play() {
     let lastAction=0
     for (const step of steps) {
         if (typeof step === 'string') {
-            if (auto_rotate && step==='long_press') {
+            if (auto_rotate && frames.includes(step)) {
+                if (!/^[a-z0-9_]+$/.test(step)) throw Error('Invalid snapshot ID')
                 await delay(100)
                 await frame(step)
             }

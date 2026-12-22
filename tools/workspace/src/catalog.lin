@@ -243,10 +243,14 @@ fun ProbeResourceUpdates(project: Game) {
 	ExportGame(probe,false)
 	let fixture = Temp(probe.root)
 	defer { RemoveTree(fixture) }
-	for part in ["resources","fixed","hot"] {
+	for part in ["resources","game","hot"] {
 		Tree(project.path + "/" + part,fixture + "/" + part,[".lin"])
 	}
 	Copy(project.path + "/game.json",fixture + "/game.json")
+    if fs.Exists(project.path+"/ui.json") {
+        Copy(project.path+"/ui.json",fixture+"/ui.json")
+        Tree(project.path+"/godot",fixture+"/godot",EditorSkip(project.path+"/godot"))
+    }
 	for code in [false,true] {
 		for file in ConfigFiles(project.path,code) {
 			Copy(project.path+"/bin/config/"+file,fixture+"/bin/config/"+file)

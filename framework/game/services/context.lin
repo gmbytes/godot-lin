@@ -1,0 +1,155 @@
+@file:NoGC
+@file:Unsafe
+import godot
+
+struct Context {
+    usage: ServiceUsage = ServiceUsage{}
+    timings: Timings = Timings{}
+    metrics: ScreenMetrics = ScreenMetrics{}
+    gravity: GravityDirection = GravityDirection{}
+    fontPercent: I64 = 100
+    layout: LayoutSnapshot = LayoutSnapshot{}
+    sceneOwner: I32 = 0
+    navigation: Navigation = Navigation{}
+    views: Array[UIView,VIEW_COUNT] = Array.Zero()
+    uiEvents: Array[UIEvent,UI_EVENTS] = Array.Zero()
+    uiFirst: I32 = 0
+    uiCount: I32 = 0
+    uiFrame: I64 = -1
+    uiDispatch: UIEvent = UIEvent{}
+    mounts: UIMounts = UIMounts{}
+    instances: Array[UIInstance,CAP_MOUNTS] = Array.Zero()
+    catalog: Catalog = Catalog{}
+    audio: Mixer = Mixer{}
+    cache: Cache = Cache{}
+    loader: AssetLoader = AssetLoader{}
+    pool: Pool = Pool{}
+    data: godot.Retained = godot.Retained{}
+    events: Events = Events{}
+    net: Network = Network{}
+    updater: Coordinator = Coordinator{}
+    dispatching: Bool = false
+    logLimit: I32 = 64
+    logLevel: I32 = 0
+    root: I64 = 0
+    token: I32 = 0
+    first: I32 = 0
+    count: I32 = 0
+    outbox: Array[Message,CAP_REQUESTS] = Array.Zero()
+    response: godot.Retained = godot.Retained{}
+    ticks: I64 = 0
+    exitCode: I64 = -1
+    earliestExit: I64 = 0
+    paused: Bool = false
+    restoreRendering: Bool = false
+    testing: Bool = false
+    drawn: Bool = false
+    resumes: I64 = 0
+    touches: I64 = 0
+    pointer: I64 = -1
+    mouseDown: Bool = false
+    cancelling: Bool = false
+    cancellation: Input = Input{}
+    lastPress: Input = Input{}
+    inputEvent: I64 = 0
+    inputSnapshot: Input = Input{}
+    pressLayout: I64 = 0
+    pressPixelX: F64 = 0.0
+    pressPixelY: F64 = 0.0
+}
+
+unsafe var slots: Array[Context,9] = Array.Zero()
+unsafe var scope: I32 = 0
+unsafe var serial: I32 = 0
+
+fun Active(token: I32) -> Bool {
+    token > 0 && slots[token % 8 + 1].token == token
+}
+
+fun Current() -> *Context {
+    if Active(scope) { return &slots[scope % 8 + 1] }
+    &slots[0]
+}
+
+pub fun Acquire(root: godot.Node) -> I32 {
+    if root.id <= 0 { return 0 }
+    for _ in 0..8 {
+        if serial == 2147483647 { return 0 }
+        serial += 1
+        let index = serial % 8 + 1
+        if slots[index].token != 0 { continue }
+        // Array.Zero() does not apply struct field initializers.
+        slots[index] = Context{}
+        slots[index].root = root.id
+        slots[index].token = serial
+        return serial
+    }
+    0
+}
+
+pub fun SwapServices(token: I32) -> I32 {
+    let previous = scope
+    scope = if Active(token) { token } else { 0 as I32 }
+    previous
+}
+
+pub fun Host() -> godot.Node { godot.Node{ id: Current().root } }
+pub fun ContextId() -> I32 { scope }
+pub fun ActiveCount() -> I32 {
+    var n: I32 = 0
+    for i in 1..slots.Len() { if slots[i].token != 0 { n += 1 } }
+    n
+}
+
+pub fun SetReply(bytes: godot.V) {
+    ClearReply()
+    Current().response = bytes.Keep()
+}
+
+pub fun ReplyBytes() -> godot.V {
+    let value = ReplyValue()
+    if value.Type() == 29 { return value }
+    if value.Type() == 4 { return value.Call("to_utf8_buffer") }
+    if value.Valid() { return Json(value).Call("to_utf8_buffer") }
+    godot.V{}
+}
+pub fun ClearReply() {
+    _ = Current().response.Release()
+    Current().response = godot.Retained{}
+}
+
+pub fun Take() -> Message {
+    let ctx = Current()
+    if ctx.count <= 0 { return Message{} }
+    let message = ctx.outbox[ctx.first]
+    ctx.outbox[ctx.first] = Message{}
+    ctx.first = (ctx.first + 1) % CAP_REQUESTS
+    ctx.count -= 1
+    if message.reply > 0 { ReturnReply() }
+    message
+}
+
+pub fun Drain() {
+    for Current().count > 0 { Take().Close() }
+    ClearReply()
+}
+
+pub fun Release(token: I32) -> Bool {
+    if !Active(token) { return false }
+    let previous = SwapServices(token)
+    Drain()
+    ShutdownViews()
+    ReleaseMounts()
+    SurfacePause(false)
+    CloseAudio()
+    CloseUpdates()
+    CloseNetwork()
+    CloseEvents()
+    ClosePool()
+    CloseData()
+    DropAssets()
+    Unmount()
+    slots[token % 8 + 1] = Context{}
+    _ = SwapServices(previous)
+    true
+}

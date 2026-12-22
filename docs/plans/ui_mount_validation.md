@@ -1,4 +1,4 @@
-# Tower 与建项模板验收
+# Tower 与空项目挂载验收
 
 本轮验证针对 [UI 挂载与地图架构](ui_map_mount.md) 正式接入后的工作区。Windows x64、Godot 4.8、Lin 0.13.1，2026-12-18 至 19。先用 Tower 覆盖真实交互，再从 `just new` 创建独立横屏和竖屏工程。测试工程位于忽略的 `bin/qa/`，示例目录仅保留 Tower。
 
@@ -13,7 +13,7 @@
 | iOS、macOS | ARM64 Mach-O 入口和静态链接检查通过 | 本轮未在 Apple 设备或模拟器运行 |
 | Tower · Web、Web 2D、微信模拟 | 各 144 项，0 失败 | 浏览器载入 Godot 和 Lin WASM。微信另有 18 个场景，验证 WebGL 首帧、胶囊和安全区、DPR 2、10 项交互预期及后台恢复 |
 | Tower · 雷电实例 0 | x86_64、ARM64 各 146 项，均通过触控回放 | 两个 ABI 均检查 APK 与 ELF 对齐，并实测设置、建造、升级、开波、切规则和暂停。见[运行截图](../images/tower_android.png) |
-| 起步模板 | 横竖屏分别验证 Windows、Web、Web 2D 和微信模拟。8 组各 36 项 | 默认点击目标和设置页。无背景的模态页也能阻止世界按钮计分 |
+| 空项目 | `just check --blank` 在隔离目录建项 | 验证空场景、共享页面、返回和场景输入保护 |
 | 独立新项目 | 两个方向分别通过 `setup --core`、`validate`、36 项游戏、224 项服务和 744 组布局 | 使用 `just new --output` 独立生成、锁定和还原 SDK，游戏没有示例按钮和专属命令 |
 | 共享模块 | Tower 服务 224 项，活动对局更新 33 项，本地下载与故障注入 125 项 | 另用不声明 `ui_mount` 的旧游戏副本验证 132 项游戏和 112 项服务 |
 | 独立 SDK | 初始还原、升级、拒绝本地变更与损坏归档、回退、重建后源码摘要一致 | 校验共享设置与 UI 根场景的内容真实更新并恢复。另跑微信 QA 模拟，含四次启动、两轮触摸、PCM、存档与备份恢复 |
@@ -26,7 +26,7 @@ just check
 just check --api
 just unit
 just validate tower
-just validate --starter
+just check --blank
 just test-layout
 just test-layout tower
 just replay tower
@@ -43,7 +43,7 @@ just probe tower -p macos
 just test-sdk tower --wechat
 ```
 
-横竖屏模板使用 `just check --starter --orientation landscape -p windows` 和 `just check --starter --orientation portrait -p windows`。平台可换为 `web`、`web-2d`、`wechat`。独立工程可以按下列命令在未使用的目录复现，横屏去掉 `--orientation portrait`。测试数据不进入游戏仓库。
+横竖屏空项目分别运行 `just check --blank --orientation landscape -p windows` 和 `just check --blank --orientation portrait -p windows`，其他目标用 `-p web`、`-p web-2d` 和 `-p wechat`。
 
 ```text
 just new qa_portrait --orientation portrait --output bin/qa/ui_mount_live/final/portrait
@@ -68,7 +68,7 @@ just run tower --skip-build -- --preview --scene-map --preview-size=320x240 --me
 
 窗口保持前台。普通截图写入 `bin/tower.png`，战斗预览写入 `bin/tower_battle.png`。同名文件会覆盖。参考[战斗画面](../images/tower_windows.png)、[设置](../images/tower_settings.png)和[选中守卫](../images/tower_compact.png)。
 
-本机过程记录在 `bin/reports/perf/tower/ui_mount_live/`。`final_*` 是游戏和服务回归，`starter_*_final` 是各端模板，`fresh_*` 是独立建项，`legacy_final_*` 是旧入口，`menu_*` 是菜单路径复测，`sdk_final_03.log` 是最后一次独立 SDK 回归，`unit_contract.log` 包含层名、顺序和模板隔离检查。首次联调的失败日志保留用于对照。SDK 测试严格检查源文件，在测试期间修改示例会触发保护。
+早期挂载验收的本机过程记录在 `bin/reports/perf/tower/ui_mount_live/`。历史数字对应当时的项目，当前请按上面的命令重新验证。独立 SDK 验收期间请保持源文件不变。
 
 ## 2. 发现与修复
 
@@ -110,7 +110,7 @@ just run tower --skip-build -- --preview --scene-map --preview-size=320x240 --me
 | R02 | 1 倍与 2 倍底板得到相同的逻辑伸缩区 208 × 40 和内容区 200 × 36。2 倍采样 96 × 96，打包预留 104 × 104。拒绝裁切、旋转和非法边框 | 未纳入实际图集编码、透明边缘、全语言资源回退和峰值测量 |
 | R03 | 原生和 WASM 验证同一 Godot 场景，纯 Lin 测试对照两端布局和回放 | 不代表第二种渲染引擎的验证 |
 
-核心用例在[运行时服务](../../tests/runtime/services.lin)、[纯布局](../../tests/layout/mount.lin)、[战斗检查](../../examples/tower/fixed/game_bootstrap/smoke.lin)、[模板检查](../../framework/templates/starter/fixed/game_bootstrap/smoke.lin)与[建项隔离](../../tests/workspace.mjs)。SDK 的版本样本由[独立验收](../../tests/sdk/upgrade.mjs)在临时目录中生成，不发布到远端。
+核心用例在[运行时服务](../../tests/runtime/services.lin)、[纯布局](../../tests/layout/mount.lin)、[战斗检查](../../examples/tower/game/bootstrap/smoke.lin)、[空工程检查](../../framework/host/controls.lin)与[建项隔离](../../tests/workspace.mjs)。SDK 的版本样本由[独立验收](../../tests/sdk/upgrade.mjs)在临时目录中生成，不发布到远端。
 
 ## 5. 设备复查
 

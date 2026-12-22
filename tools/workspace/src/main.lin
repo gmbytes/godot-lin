@@ -13,8 +13,7 @@ struct Options {
 	api: Bool = false
 	simulate: Bool = false
 	fresh: Bool = false
-	starter: Bool = false
-	configDemo: Bool = false
+	blank: Bool = false
 	stress: Bool = false
 	emulator: Bool = false
 	watch: Bool = false
@@ -52,17 +51,16 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			break
 		}
 		if arg == "--help" || arg == "-h" {
-			Println("just setup [--core | game] | just check [--api] [--starter [--orientation landscape|portrait|auto]]")
-			Println("just new <game> [--orientation landscape|portrait|auto] [--output <directory>] [--config-demo]")
+			Println("just setup [--core | game] | just check [--api] [--blank [--orientation landscape|portrait|auto]]")
+			Println("just new <game> [--orientation landscape|portrait|auto] [--output <directory>]")
+			Println("  just new my_game --orientation portrait --output ../my_game")
+			Println("  just update-framework ../my_game   (check with the current framework)")
+			Println("just gen-view <game> | just validate <game>")
 			Println("just migrate <game> [--orientation landscape|portrait|auto]")
 			Println("just build|run|test|export|preview|patch|bench|probe <game> [-p platform]")
 			Println("just services <game> [--stress]")
 			Println("just --list")
 			os.Exit(0)
-		}
-		if arg == "--config-demo" && cmd == "new" {
-			opt.configDemo = true
-			continue
 		}
 		if arg == "--core" && cmd == "setup" {
 			opt.core = true
@@ -84,8 +82,8 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			opt.api = true
 			continue
 		}
-		if arg == "--starter" && Has(["check","validate"],cmd) {
-			opt.starter = true
+		if arg == "--blank" && cmd == "check" {
+			opt.blank = true
 			continue
 		}
 		if arg == "--skip-build" && Has(["run", "test", "preview"], cmd) {
@@ -161,18 +159,18 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		opt.id = arg
 	}
 	if cmd == "new" {
-		Require(opt.id != "", "just new <game> [--orientation landscape|portrait|auto] [--output <directory>] [--config-demo]")
+		Require(opt.id != "", "just new <game> [--orientation landscape|portrait|auto] [--output <directory>]")
 		if opt.orientation == "" { opt.orientation = "landscape" }
 	}
 	if cmd == "setup" {
 		Require(!opt.core || opt.id == "", "just setup [--core | game]")
 	}
 	if cmd == "check" {
-		Require(opt.id == "" && (opt.orientation == "" || opt.starter), "just check [--api] [--starter [-p windows|web|wechat] [--orientation landscape|portrait|auto]]")
+		Require(opt.id == "" && (opt.orientation == "" || opt.blank), "just check [--api] [--blank [-p windows|web|web-2d|wechat] [--orientation landscape|portrait|auto]]")
 	}
 	if opt.platform != "" {
 		if cmd == "check" {
-			Require(opt.starter && Has(["windows","web","web-2d","wechat"], opt.platform), "Use just check --starter -p windows|web|web-2d|wechat")
+			Require(opt.blank && Has(["windows","web","web-2d","wechat"], opt.platform), "Use just check --blank -p windows|web|web-2d|wechat")
 		} else {
 			Require(opt.id != "", "Specify a game before -p")
 		}
@@ -260,6 +258,8 @@ pub fun Main() -> I64 {
 			Bundle("","windows",work)
 			process.Set("LIN_TEST_SOURCE",Absolute(work+"/lin_game_"+Version().Replace(".","_")+".zip"))
 		}
+		InitGame(work+"/blank","blank","landscape")
+		process.Set("LIN_BLANK_PROJECT",work+"/blank")
 		Run("node", ["--test", "tests/editor/tools.mjs", "tests/workspace.mjs", "tests/release.mjs", "tests/platforms/elf.mjs", "tests/platforms/wechat_io.mjs"], "", "")
 		return 0
 	}
@@ -280,7 +280,6 @@ pub fun Main() -> I64 {
 	if cmd == "new" {
 		// Just exports named options separately so a quoted path is always one argument.
 		if os.Env("LIN_NEW_HELP") == "1" { input.Push("--help") }
-		if os.Env("LIN_NEW_CONFIG_DEMO") == "1" { input.Push("--config-demo") }
 		let output = os.Env("LIN_NEW_OUTPUT")
 		let direction = os.Env("LIN_NEW_ORIENTATION")
 		if output != "" || direction != "" {
@@ -330,15 +329,16 @@ pub fun Main() -> I64 {
 	}
 	if cmd == "new" {
 		if opt.output != "" {
-			CreateStandalone(opt.id, opt.orientation, opt.output, opt.configDemo)
+			CreateStandalone(opt.id, opt.orientation, opt.output)
 		} else {
-			Create(opt.id, GamePath(opt.id), opt.orientation, opt.configDemo)
+			Create(opt.id, GamePath(opt.id), opt.orientation)
 		}
 		return 0
 	}
+	if cmd == "gen-view" { GenerateViews(opt.id); return 0 }
 	if cmd == "validate" {
-		Require(opt.starter == (opt.id == ""),"just validate <game> | --starter")
-		let g = if opt.starter { LoadGame("starter",STARTER,"bin/games/starter","keys/tests/starter","windows") } else { LocalProject(opt.id,"windows") }
+		Require(opt.id != "","just validate <game>")
+		let g = LocalProject(opt.id,"windows")
 		CheckGame(g.path)
 		for code in [true,false] { _ = ConfigFiles(g.path,code) }
 		_ = ServiceSources()
@@ -350,14 +350,13 @@ pub fun Main() -> I64 {
 		return 0
 	}
 	if cmd == "check" {
-		if !opt.api && !opt.starter { CheckWorkspace() }
+		if !opt.api && !opt.blank { CheckWorkspace() }
 		if opt.api {
 			Generate("check")
 			CheckApiClasses()
 		}
-		if opt.starter {
-			CheckGame(STARTER)
-			CheckStarter(opt.platform,opt.orientation)
+		if opt.blank {
+			CheckBlank(opt.platform,opt.orientation)
 		}
 		return 0
 	}
@@ -366,7 +365,7 @@ pub fun Main() -> I64 {
 			_ = Project(opt.id, "windows")
 		}
 		InstallEngine()
-		if opt.core { CheckGameLayout(STARTER) } else { CheckGame(STARTER) }
+		CheckNewLayout(opt.core)
 		Generate("check")
 		if !opt.core { PrepareEditor(opt.id) }
 		return 0
@@ -417,10 +416,10 @@ pub fun Main() -> I64 {
 		}
 		return 0
 	}
-	let template = os.Env("LIN_TEMPLATE_TEST")
+	let template = os.Env("LIN_BLANK_TEST")
 	let g = if cmd == "fixture-patch" && template != "" {
-		Require(opt.id == "starter" && ValidID(template) && template.StartsWith("tmp_"),"Invalid template test output")
-		LoadGame(opt.id,STARTER,"bin/games/"+template+"/products/starter","keys/tests/starter","windows")
+		Require(opt.id == "blank" && ValidID(template) && template.StartsWith("tmp_"),"Invalid blank game test output")
+		LoadGame(opt.id,"bin/games/"+template+"/blank","bin/games/"+template+"/products/blank","keys/tests/blank","windows")
 	} else if Has(["debug","native-debug","dev-build","dev-patch","device","fixture-patch","services","live","updates"],cmd) {
 		LocalProject(opt.id,opt.platform)
 	} else { Project(opt.id,opt.platform) }

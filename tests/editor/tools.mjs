@@ -5,15 +5,18 @@ import fs from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import {root,temporary,write,read,json,save,files,sha} from '../../tools/shared/host.mjs'
 import {projectFiles,validate} from '../../tools/editor/validate.mjs'
-import {inputs,choose,generated,promote} from '../../tools/editor/preview.mjs'
+import {inputs,choose,generated,promote,ignorePreviewInput} from '../../tools/editor/preview.mjs'
 
-const starter='framework/templates/starter'
+const blank=process.env.LIN_BLANK_PROJECT
+assert(blank,'Run the test suite with just unit')
 test('literal validator reports original files and lines; no extra game needed',()=>{
-    const entries=projectFiles(starter)
+    const entries=projectFiles(blank)
     assert.deepEqual(validate(entries),[])
-    entries.set('fixed/gameplay/bad.lin','// skipped\nservices.Text("bad_key","")\nservices.Language("bad_locale")\ngodot.Load("res://MAIN.tscn")')
+    entries.set('game/gameplay/bad.lin','// skipped\nservices.Text("bad_key","")\nservices.Language("bad_locale")\ngodot.Load("res://MAIN.tscn")')
     const cfg=JSON.parse(entries.get('game.json'))
-    cfg.asset_dependencies['textures/star']=['config/plain','textures/unknown']
+    entries.set('resources/localization/en.json','{}')
+    entries.set('resources/localization/zh_cn.json','{}')
+    cfg.asset_dependencies={'config/plain':['config/plain','textures/unknown']}
     entries.set('game.json',JSON.stringify(cfg))
     const result=validate(entries)
     assert.deepEqual(result.filter(v=>v.file.endsWith('bad.lin')).map(v=>v.line),[2,2,3,4])
@@ -21,7 +24,7 @@ test('literal validator reports original files and lines; no extra game needed',
     assert(result.some(v=>v.text.includes('textures/unknown')))
 })
 test('profile resources must be valid JSON objects',()=>{
-    const entries=projectFiles(starter)
+    const entries=projectFiles(blank)
     const file='resources/config/plain.json'
     for (const invalid of ['null','false','[]','12']) {
         entries.set(file,invalid)
@@ -33,34 +36,104 @@ test('profile resources must be valid JSON objects',()=>{
     entries.set(file,'{"oops":}')
     assert.match(validate(entries)[0].text,/Invalid JSON/)
 })
+test('preview tracks shared runtime, host and empty tables but ignores platform export files',()=>{
+    for(const path of ['features.json','lin.toml','game/ui/assets/mount/ui_root.tscn','game/resources/updates/updates.lin','game/rules/lin.toml','bindings/ptrcall_native.lin','host/session.lin','host/controls.lin','host/empty_cfg/src/tables.lin'])
+        assert.equal(ignorePreviewInput('framework',path),false,path)
+    for(const path of ['platforms/web/index.html','game/ui/.lin/cache'])
+        assert.equal(ignorePreviewInput('framework',path),true,path)
+})
 test('workspace rejects reverse imports, name collisions, broken and cyclic page dependencies',t=>{
     const tmp=temporary('bin/cache','check_')
     t.after(()=>tmp.close())
     const put=(file,body)=>write(tmp.dir+'/'+file,body)
-    for(const dir of ['framework/fixed',starter]) for(const [name,file] of files(dir,generated))
-        put(dir+'/'+name,fs.readFileSync(file))
+    for(const [name,file] of files('framework',name=>generated(name)||name==='platforms'))
+        put('framework/'+name,fs.readFileSync(file))
     for(const file of ['tools/shared/host.mjs','tools/editor/validate.mjs','tools/editor/preview.mjs','plugins/third-party/dependencies.json'])
         put(file,read(file))
+    for (const [name,file] of files(blank)) put('games/blank/'+name,fs.readFileSync(file))
+    put('games/blank/resources/localization/en.json','{}')
     const tool=root+'/bin/tools/workspace.exe'
-    const run=pattern=>{
-        const child=spawnSync(tool,['validate'],{cwd:tmp.dir,encoding:'utf8',windowsHide:true,
-            env:{...process.env,LIN_ARGS:'--starter',LIN_ROOT:tmp.dir}})
+    const run=(pattern,cmd='validate')=>{
+        const child=spawnSync(tool,[cmd],{cwd:tmp.dir,encoding:'utf8',windowsHide:true,
+            env:{...process.env,LIN_ARGS:'blank',LIN_ROOT:tmp.dir}})
         const log=child.stdout+child.stderr
         assert.equal(child.status,pattern?1:0,log)
         if (pattern) assert.match(log,pattern)
     }
     run()
-    const descriptor=starter+'/game.json'
-    put(descriptor,JSON.stringify({...json(descriptor),require_tables:'true'}))
+    const panel='games/blank/godot/ui/panel.tscn'
+    const scene='[gd_scene format=3]\n[node name="Panel" type="Control"]\n'+
+        '[node name="Accept" type="Button" parent="."]\nunique_name_in_owner = true\n'
+    put(panel,scene)
+    const ui='games/blank/ui.json'
+    const page={scene:'res://ui/panel.tscn',layer:'Modal',args:{itemId:'I64'},watch:['coins'],
+        nodes:{Accept:'Button'},signals:{'%Accept.pressed':'AcceptPurchase'},focus:'%Accept'}
+    const declaration=(overrides={})=>put(ui,JSON.stringify({pages:{purchase:{...page,...overrides}}}))
+    declaration()
+    run()
+    run(null,'gen-view')
+    const output=tmp.dir+'/bin/games/blank/generated/ui/'
+    const api=output+'src/ui/_views.lin', glue=output+'services/_views.lin'
+    const first=[read(api),read(glue)]
+    for(const source of first) assert.match(source,/^@file:NoGC$/m)
+    assert.match(first[0],/PurchasePage\(itemId: I64\)/)
+    assert.match(first[0],/pub accept: godot\.Button/)
+    assert.match(first[1],/BindField\(id,root,0,"%Accept","Button",/)
+    run(null,'gen-view')
+    assert.deepEqual([read(api),read(glue)],first)
+    put(panel,scene.replace('Accept','Renamed'))
+    run(/missing unique node %Accept/,'gen-view')
+    assert(!fs.existsSync(api)&&!fs.existsSync(glue),'invalid scenes left stale bindings')
+    put(panel,scene+scene.slice(scene.indexOf('[node name="Accept"')))
+    run(/duplicate unique node/)
+    put(panel,scene)
+    for(const [change,error] of [
+        [{nodes:{Accept:'Label'}},/expected Label, got Button/],
+        [{signals:{'%Accept.down':'Go'}},/unsupported signal/],
+        [{signals:{'%Accept.pressed':'Open'}},/Duplicate generated UI symbol/],
+        [{args:{itemId:'String'}},/one I64/],
+        [{args:{let:'I64'}},/one I64/],
+        [{watch:'coins'},/expected array/],
+        [{watch:['coins','coins']},/invalid UI subscription/],
+        [{events:true},/expected non-empty string/],
+        [{content:'%Accept'},/invalid content/],
+        [{cache:null},/expected bool/],
+        [{modal:false},/inconsistent modal/],
+        [{scene:'res://../panel.tscn'},/Invalid path/],
+    ]) {
+        declaration(change)
+        run(error,'gen-view')
+    }
+    put(ui,'{"pages":{"purchase":{"scene":"one","scene":"two"}}}')
+    run(/duplicate key scene|Invalid JSON structure/,'gen-view')
+    put(ui,'{"pages":{}} trailing')
+    run(/Invalid JSON structure/,'gen-view')
+    const container='[gd_scene format=3]\n[ext_resource type="PackedScene" path="res://ui/panel.tscn" id="p"]\n'
+    put('games/blank/godot/ui/outer.tscn',container+
+        '[node name="Outer" type="Control"]\n[node name="Card" parent="." instance=ExtResource("p")]\n')
+    declaration({scene:'res://ui/outer.tscn',nodes:{Buy:{type:'Button',path:'Card/%Accept'}},
+        focus:'Card/%Accept',signals:{'Card/%Accept.pressed':'Buy'}})
+    run(null,'gen-view')
+    assert.match(read(glue),/"Card\/%Accept"/)
+    put(panel,scene+'[connection signal="pressed" from="Accept" to="." method="hide"]\n')
+    run(/pressed is already connected/,'gen-view')
+    put(panel,scene)
+    put('games/blank/godot/ui/outer.tscn',container+'[node name="Outer" instance=ExtResource("p")]\n')
+    declaration({scene:'res://ui/outer.tscn'})
+    run(null,'gen-view')
+    assert.deepEqual(read(api),first[0])
+    put(ui,read(blank+'/ui.json'))
+    const descriptor='games/blank/game.json'
+    put(descriptor,JSON.stringify({...json(blank+'/game.json'),require_tables:'true'}))
     run(/require_tables must be a boolean/)
-    put(descriptor,JSON.stringify({...json(descriptor),require_tables:true}))
+    put(descriptor,JSON.stringify({...json(blank+'/game.json'),require_tables:true}))
     run(/Missing .*catalog\.json.*just export/)
-    put(descriptor,read(descriptor))
-    const main=starter+'/fixed/game_bootstrap/main.lin'
+    put(descriptor,read(blank+'/game.json'))
+    const main='games/blank/game/bootstrap/main.lin'
     put(main,'// location probe\nservices.Text("missing_key","")\n')
-    run(/game_bootstrap\/main\.lin:2: error: Missing key missing_key/)
-    put(main,read(main))
-    const spec='framework/fixed/features.json'
+    run(/bootstrap\/main\.lin:2: error: Missing key missing_key/)
+    put(main,read(blank+'/game/bootstrap/main.lin'))
+    const spec='framework/features.json'
     const original=json(spec)
     put(spec,JSON.stringify({...original,events:{version:1,requires:['settings']}}))
     run(/cyclic framework feature/)
@@ -80,15 +153,15 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
     put(spec,JSON.stringify({...original,ui_mount:{...mount,assets:[]}}))
     run(/Undeclared shared scene/)
     put(spec,JSON.stringify(original))
-    const shell='framework/fixed/ui/mount/ui_root.tscn'
+    const shell='framework/game/ui/assets/mount/ui_root.tscn'
     put(shell,read(shell)+'\n[ext_resource type="PackedScene" path="res://ui/hud.tscn" id="app"]\n')
     run(/Shared resource depends on game/)
     put(shell,read(shell))
-    const source='framework/fixed/ui/pages/pages.lin'
+    const source='framework/game/ui/internal/pages.lin'
     put(source,read(source)+'\nimport\tsrc.gameplay.aim\n')
     run(/Service depends on game/)
     put(source,read(source))
-    const base=starter+'/fixed/'
+    const base='games/blank/game/'
     for (const pkg of ['godot','services','std.fs','std.time','std.net','std.ffi','src.ui']) {
         put(base+'gameplay/invalid.lin','import '+pkg+'\n')
         run(/Gameplay depends on host/)
@@ -96,24 +169,27 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
     put(base+'gameplay/invalid.lin','@Extern("clock")\n')
     run(/Native call in gameplay/)
     put(base+'gameplay/invalid.lin','')
-    const config=starter+'/bin/config/'
+    const config='games/blank/bin/config/'
     put(config+'src/items.lin','')
     run(/Missing .*catalog\.json.*just export/)
     put(config+'data/catalog.json','{}')
     run(/Invalid config catalog/)
     put(config+'data/catalog.json','{"release":"'+'a'.repeat(64)+'","target":"client","format_version":1,"tables":{}}')
     run(/Config release mismatch/)
-    put(base+'game_state/main.lin','')
+    put(base+'state/main.lin','')
     run(/Module conflict/)
 })
 test('preview discovers the first export, keeps the active profile for table edits and detects schema changes',t=>{
     const tmp=temporary('bin/cache','tables_')
     t.after(()=>tmp.close())
     const game=tmp.dir+'/game'
-    const settings={...json(starter+'/game.json'),profiles:[{version:0,data:'plain'},{version:1,data:'next'}]}
+    const settings={...json(blank+'/game.json'),profiles:[{version:0,data:'plain'},{version:1,data:'next'}]}
     save(game+'/game.json',settings)
     const empty=inputs(game)
     assert.equal(empty.tableRelease,undefined)
+    save(game+'/ui.json',{pages:{}})
+    assert.throws(()=>choose(inputs(game),empty),/Press r/)
+    fs.unlinkSync(game+'/ui.json')
     const base=game+'/bin/config/'
     write(base+'lin.toml','[package]')
     assert.throws(()=>inputs(game),/Missing .*catalog\.json.*just export/)

@@ -1,0 +1,57 @@
+//! 自动化坐标由真实控件提供，仅在输出给外部设备时换算成窗口像素。
+import godot
+import services
+import src.ui
+import src.gameplay.field
+
+fun TracePoint(a: services.LayoutSnapshot,name: String,x: F64,y: F64) {
+    let p = services.ToWindow(a,x,y)
+    Trace("UI_TARGET "+name+" "+N((p.x+0.5) as I64)+" "+N((p.y+0.5) as I64)+" "+N((p.width+0.5) as I64)+" "+N((p.height+0.5) as I64))
+}
+
+fun TraceButton(a: services.LayoutSnapshot,name: String,button: godot.Button) {
+    if !godot.Obj(button.id).Call("is_visible_in_tree").Boolean() { return }
+    let center = ButtonCenter(button)
+    TracePoint(a,name,center.x as F64,center.y as F64)
+}
+
+fun TraceSettings(g: ^Game) {
+    let settings = services.PageRoot("settings")
+    TraceButton(g.layout,"settings_toggle",settings.GetButton("Card/Primary"))
+    TraceButton(g.layout,"settings_back",settings.GetButton("Card/Back"))
+}
+
+fun TraceTargets(g: ^Game) {
+    let a = g.layout
+    let hud = ui.HudView()
+    Trace("UI_LAYOUT version="+N(a.version)+" width="+N(a.width as I64)+" height="+N(a.height as I64)+" mode="+N(a.mode)+" turn="+N(a.turn)+" portrait="+a.portrait.ToString())
+    TraceButton(a,"card",ui.Card(hud,0))
+    TraceButton(a,"upgrade",ui.Card(hud,0))
+    TraceButton(a,"sell",ui.Card(hud,1))
+    TraceButton(a,"go",hud.go)
+    TraceButton(a,"pause",hud.pause)
+    TraceButton(a,"settings",hud.settings)
+    TraceButton(a,"bag",hud.bag)
+    if ui.IsVisible(ui.BAG) {
+        TraceButton(a,"bag_iron",ui.BagView().iron)
+        TraceButton(a,"bag_back",ui.BagView().back)
+    }
+    if ui.IsVisible(ui.ITEM_DETAIL) {
+        TraceButton(a,"item_use",ui.ItemDetailView().useButton)
+        TraceButton(a,"item_back",ui.ItemDetailView().back)
+    }
+    TraceButton(a,"more",hud.more)
+    if g.menuOpen {
+        TraceButton(a,"pick",hud.quickPick)
+        TraceButton(a,"dismiss",hud.quickClose)
+        TraceButton(a,"quick_rule0",hud.quickInitial)
+        TraceButton(a,"quick_rule1",hud.quickBloom)
+        TraceButton(a,"quick_rule2",hud.quickSolar)
+    }
+    for i in 0..3 { TraceButton(a,"rule"+N(i),ui.Rule(hud,i)) }
+    for i in 0..field.PLOTS {
+        let p = g.play.b.lane.plots[i]
+        TracePoint(a,"plot"+N(i),g.world.X(p.x as F64),g.world.Y(p.y as F64))
+        if g.modal == 4 { TraceButton(a,"candidate"+N(i),g.report.GetButton("%Plot"+N(i))) }
+    }
+}

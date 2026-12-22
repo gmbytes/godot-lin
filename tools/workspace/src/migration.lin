@@ -53,7 +53,7 @@ fun PreviewMigration(id: String,requested: String) {
 	let current = cfg.Get("features")
 	let enabled: List[String] = []
 	for item in Items(current) { enabled.Push(Text(item)) }
-	let spec = Json(FIXED + "/features.json")
+	let spec = Json(FRAMEWORK + "/features.json")
 	if current.Stringify() != "null" && !current.Stringify().StartsWith("[") {
 		conflicts = true
 		Println("! features must be an array. Preserve existing values when resolving this conflict.")
@@ -66,8 +66,7 @@ fun PreviewMigration(id: String,requested: String) {
 	}
 	let order: List[String] = []
 	let active: Set[String] = Set.New()
-	for item in Items(Json(STARTER + "/game.json").Get("features")) {
-		let key = Text(item)
+	for key in DefaultFeatures() {
 		ResolveFeature(spec,key,active,order)
 		if !Has(enabled,key) { changed = true; Println("+ features[] " + Quote(key)) }
 	}
@@ -86,7 +85,7 @@ fun PreviewMigration(id: String,requested: String) {
 	for asset in assets {
 		let local = managed + asset
 		SafePath(local)
-		if fs.Exists(local) && Digest(local) != Digest(FIXED + "/" + asset) {
+		if fs.Exists(local) && Digest(local) != Digest(SharedAsset(asset)) {
 			conflicts = true
 			Println("! Generated resource differs. Review it before rebuilding " + local)
 		}
@@ -94,15 +93,15 @@ fun PreviewMigration(id: String,requested: String) {
 	let project = path + "/godot/project.godot"
 	let diff = DisplayDiff(Read(project),orientation)
 	if diff != "" { changed = true; Println(project + " [display]\n" + diff) }
-	if !fs.Exists(path + "/fixed/gameplay") {
+	if !fs.Exists(path + "/game/gameplay") {
 		changed = true
-		Println("+ fixed/gameplay/ for rules independent of Godot and services")
+		Println("+ game/gameplay/ for rules independent of Godot and services")
 	}
 	if !changed && !conflicts {
 		Println("No configuration changes required. Check game-owned entry points with just validate " + id + " and just test " + id)
 		return
 	}
-	Println("Review fixed/game_bootstrap/ui/ and input. Use services.ShowPage(\"settings\") at the game's entry point.")
-	Println("Review fixed/game_bootstrap/screen.lin for layout and input before enabling display. Keep the existing game_state and profiles.")
+	Println("Review game/ui/ and input. Use ui.Open(ui.SettingsPage()) at the game's entry point.")
+	Println("Review game/bootstrap/ for layout and input before enabling display. Keep existing game/state/ data and profiles.")
 	Println("After manual edits run just validate " + id + " and just test " + id)
 }

@@ -24,12 +24,13 @@ fun GameplayImport(pkg: String) -> Bool {
 fun GameSources(folder: String) -> List[SourceFile] {
 	let out: List[SourceFile] = []
 	let seen: Map[String,String] = Map.New()
+	seen.Set("ui/_views.lin","generated UI")
 	for name in ["host","config","profiles","policy","inspector","build","session","controls","case","qa","probe_common","probe_scenes"] {
 		seen.Set("_" + name + ".lin","generated host")
 	}
-	for part in ["game_bootstrap","game_state","gameplay"] {
-		let dir = folder + "/fixed/" + part
-		let prefix = if part == "gameplay" { "gameplay/" } else { "" }
+	for part in ["bootstrap","state","gameplay","ui"] {
+		let dir = folder + "/game/" + part
+		let prefix = if part == "gameplay" || part == "ui" { part + "/" } else { "" }
 		for file in Files(dir,[".lin"]) {
 			if !file.EndsWith(".lin") { continue }
 			if part == "gameplay" {
@@ -48,13 +49,27 @@ fun GameSources(folder: String) -> List[SourceFile] {
 	out
 }
 
+// The host and the game share the src package. Compile and map the same files.
+fun GameModuleSources(g: Game) -> List[SourceFile] {
+	let out = if g.suite == "bindings" { List[SourceFile].New() } else { GameSources(g.path) }
+	let backend = if g.target == WEB { "web" } else { "native" }
+	let policy = if Preset(g) { "preset" } else { "bytecode" }
+	for name in ["session","config","controls"] {
+		out.Push(SourceFile{source:GAME_HOST+"/"+name+".lin";relative:"_"+name+".lin"})
+	}
+	out.Push(SourceFile{source:GAME_HOST+"/"+backend+".lin";relative:"_host.lin"})
+	out.Push(SourceFile{source:GAME_HOST+"/"+policy+".lin";relative:"_policy.lin"})
+	out
+}
+
 fun ServiceSources() -> List[SourceFile] {
 	let out: List[SourceFile] = []
 	let seen: Map[String,String] = Map.New()
 	seen.Set("_version.lin","generated services")
+	seen.Set("_views.lin","generated UI")
 	seen.Set("_features.lin","generated services")
-	for layer in ["game_bootstrap","game_resources","game_services","game_state","lin_services","ui"] {
-		for file in Files(FIXED + "/" + layer,[".lin"]) {
+	for layer in ["bootstrap","resources","services","state","ui"] {
+		for file in Files(RUNTIME + "/" + layer,[".lin"]) {
 			if !file.EndsWith(".lin") { continue }
 			let source = Read(file).Replace("\r","")
 			Require(Has(source.Split("\n"),"@file:NoGC"),"Service needs @file:NoGC: " + file)

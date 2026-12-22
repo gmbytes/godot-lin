@@ -13,11 +13,17 @@ godot-lin/
 ├── games/                   自建游戏，首次执行 new 时创建
 ├── framework/               所有游戏共用
 │   ├── bindings/            Godot 调用、绘制与句柄，Lin NoGC
-│   ├── fixed/               启动、存档、资源和服务，Lin NoGC
+│   ├── game/                随包发布的共享游戏运行时
+│   │   ├── bootstrap/       应用生命周期
+│   │   ├── resources/       清单、缓存、加载和 updates/ 更新事务
+│   │   ├── rules/           规则包编译配置
+│   │   ├── services/        会话、队列、输入、网络、音频等
+│   │   ├── state/           存档与设置
+│   │   └── ui/              公共页面、components/、internal/ 和 assets/
+│   ├── host/                原生和 Web 入口、会话、配置与规则切换
 │   ├── platforms/           引擎模块、工具链补丁与导出配置
-│   └── templates/
-│       ├── game_host/       编译时选取的游戏宿主源码
-│       └── starter/         创建新游戏时复制的初始工程
+│   ├── features.json        共享能力与依赖清单
+│   └── lin.toml             游戏宿主编译配置
 ├── tools/                   构建、导出和发布
 ├── tests/                   共用验证程序
 ├── docs/                    工程手册与架构计划
@@ -37,24 +43,33 @@ godot-lin/
 
 ## 文件应该改在哪里
 
-下表的游戏根目录指示例 `examples/tower/` 或自建游戏 `games/<id>/`。表内列的是当前源码位置。共享模块如何启用和升级见[框架手册](framework.md)，文件划分和迁移顺序见[框架能力目录与 Tower 迁移计划](plans/framework_directories.md)。
+`framework/game/` 放所有游戏共享的随包运行时。游戏根目录指 `examples/tower/` 或 `games/<id>/`。游戏的 `game/` 保存随包代码，`hot/` 保存规则替换版本。`packages/fixed/` 是产物分类。
 
 | 工作 | 源码位置 | 修改后怎么检查 |
 |---|---|---|
-| 改玩法和局内状态 | `fixed/gameplay/` 写纯 Lin 业务，`fixed/game_state/` 定义状态和存档，`fixed/game_rules_base/` 放初始可替换规则 | `just test <id>`，有检查点时运行 `just replay <id>` |
-| 增加一版规则、配置或贴图 | 游戏目录下的 `hot/`、`resources/` 和 `game.json` | [版本和发布](porting.md) |
-| 改一个游戏的界面 | 游戏目录下的 `godot/` 存放场景，`fixed/game_bootstrap/screen.lin` 组织回调，`input/` 解释战场操作，`ui/` 连接原生控件，`view/` 同步场景节点 | `just run <id>` |
-| 改所有游戏的 UI、日志、事件、网络、下载或调试 | [ui/](../framework/fixed/ui/) · [game_services/](../framework/fixed/game_services/) 与 [Lin 服务接口](../framework/fixed/lin_services/services.lin) | `just services <id>` |
-| 改启动、版本、资源或存档 | [game_bootstrap/](../framework/fixed/game_bootstrap/) · [game_resources/](../framework/fixed/game_resources/) · [game_state/](../framework/fixed/game_state/) | `just live <id>` 和 `just updates <id>` |
+| 改玩法和局内状态 | `game/gameplay/` 写纯 Lin 业务，`game/state/` 定义状态和存档，`game/rules/` 放初始可替换规则 | `just test <id>`，有检查点时运行 `just replay <id>` |
+| 替换游戏规则 | 游戏的 `game/rules/` 定义基线，`hot/<模块>/vNNNN.lin` 放该模块的完整替代源码，版本在 `game.json` 声明 | `just live tower`，详见[版本和发布](porting.md) |
+| 更新配置、文案或贴图 | 游戏的 `resources/` 或导表工具生成的 `bin/config/data/` | [签发资源与验证恢复](updates.md) |
+| 改一个游戏的界面 | `godot/ui/` 编辑原生场景，`ui.json` 声明控件及信号，`game/ui/` 刷新控件，`game/bootstrap/` 连接业务 | `just gen-view <id>`、`just test <id>` |
+| 改通用 UI、日志、事件、网络和下载 | [共享 UI](../framework/game/ui/) · [游戏服务](../framework/game/services/) | `just services tower`、`just check --blank` |
+| 改启动、版本、资源或存档 | [game/bootstrap/](../framework/game/bootstrap/) · [game/resources/](../framework/game/resources/) · [game/state/](../framework/game/state/) | `just live <id>` 和 `just updates <id>` |
 | 添加 Godot API | [生成配置](../plugins/godot-lin-binding/tools/bindgen/profile.lin)、[按需接口](../plugins/godot-lin-binding/tools/bindgen/host_api.lin)、[原生调用](../framework/bindings/ptrcall_native.lin)、[WASM 绑定生成](../plugins/godot-lin-binding/tools/bindgen/host_web.lin)与[宿主协议](../framework/platforms/web/lin_host.js) | `just generate`、`just check --api`、`just binding-all`、`just binding-scenes` |
 | 处理微信宿主差异 | [平台脚本](https://github.com/gmbytes/godot-lin-for-mini-game)、[导出适配](../tools/workspace/src/wechat.lin) | `just test <id> -p wechat`，再用[开发者工具](wechat.md)验证 |
-| 修改新游戏默认内容 | [starter/](../framework/templates/starter/) | `just check --starter`，只影响之后新建的游戏 |
+| 修改新游戏的最小文件 | [工程生成器](../tools/workspace/src/new_game.lin) | `just check --blank`，只影响之后新建的游戏 |
 
 ## 游戏宿主与框架的边界
 
-[game_host/](../framework/templates/game_host/) 随游戏编译，直接引用该游戏的 `Game` 类型与回调。构建时选择一个原生或 Web 入口，一个字节码或预置规则实现，再加上会话入口。结果放到 `bin/games/<游戏>/<目标>/source/src/`，不会复制到每个游戏的源码目录。
+### UI 哪些部分可以热更
 
-[starter/](../framework/templates/starter/) 只在 `just new` 时复制。游戏逻辑、视图、状态和测试归游戏所有。引擎、Lin 编译器及自带运行库归 `bin/deps/` 管理。平台接口、绑定和服务只持有编号或受控句柄。需要 `GcHandle`、`std.hot` 的部分放在游戏宿主模板。
+以 Tower 为例，[页面控制器](../examples/tower/game/bootstrap/screen.lin)调用 `rules.TouchRadius(61)`。[首版函数](../examples/tower/game/rules/game_ui.lin)返回 61，[版本 1](../examples/tower/hot/game_ui/v0001.lin) 返回 65。调整函数实现可以沿用原有场景和节点。新增按钮、改变节点绑定或修改函数签名都需要重新构建固定包。
+
+框架的 [updates/](../framework/game/resources/updates/) 负责选择和校验发布版本，[游戏宿主](../framework/host/session.lin)协调规则和资源切换。补丁源码归各游戏的 `hot/` 管理。支持字节码的目标从同一基线生成累计 `game.lbc`。Web、微信与当前 Apple 目标只能切换包内已有规则和更新允许的资源。详见[平台与更新边界](updates.md)。
+
+### 宿主和新建工程
+
+[host/](../framework/host/) 随游戏编译，直接引用该游戏的 `Game` 类型与回调。构建时选择一个原生或 Web 入口，一个字节码或预置规则实现，再加上会话、配置与控制入口。[GameModuleSources](../tools/workspace/src/sources.lin) 为编译、诊断和编辑器提供同一份源码映射。结果放到 `bin/games/<游戏>/<目标>/source/src/`，不会复制到每个游戏的源码目录。
+
+`just new` 写入空场景、入口、状态、基线规则和清单。场景直接引用框架 `UIRoot`。共享页面和主题来自 `framework/game/ui/assets/`，生成的 `godot/framework/` 目录由工具维护。独立项目用 `framework.lock.json` 选定同一套框架，游戏目录里不维护框架副本。
 
 ## 构建过程
 

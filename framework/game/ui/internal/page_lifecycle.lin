@@ -1,0 +1,152 @@
+//! Record transitions on the same navigation stack. The managed host dispatches
+//! them after the pump, so a callback can only schedule another transaction.
+@file:NoGC
+@file:Unsafe
+import godot
+
+// Up to four phases per navigation request plus room for teardown and layout.
+const UI_EVENTS: I32 = CAP_REQUESTS*4 + VIEW_COUNT*3 + 8
+
+fun QueuePhase(page: UIPage, phase: I64) {
+    let plan = ViewPolicy(page.id)
+    let op = if phase == UI_BACK { plan.back } else { plan.events }
+    if op == 0 { return }
+    let ctx = Current()
+    if ctx.uiCount >= UI_EVENTS {
+        _ = RecordLog(3,godot.Str("UI"),godot.Str("UI lifecycle queue exhausted"))
+        return
+    }
+    ctx.uiEvents[(ctx.uiFirst+ctx.uiCount)%UI_EVENTS] = UIEvent{op:op;phase:phase;page:page}
+    ctx.uiCount += 1
+}
+
+pub fun CurrentUIEvent() -> UIEvent { Current().uiDispatch }
+pub fun PendingUI() -> I32 { Current().uiCount }
+
+pub fun BeginUIEvent() -> UIEvent {
+    let ctx = Current()
+    if ctx.uiCount == 0 || ctx.uiDispatch.op != 0 { return UIEvent{} }
+    let event = ctx.uiEvents[ctx.uiFirst]
+    ctx.uiFirst = (ctx.uiFirst+1)%UI_EVENTS
+    ctx.uiCount -= 1
+    // Updates belong to one opening. Historical close/destroy notifications
+    // carry the original snapshot, never a reference to the next instance.
+    if event.phase == UI_BACK || event.phase == UI_REFRESH || event.phase == UI_LAYOUT {
+        if event.page.Owner() <= 0 || !GetPage(event.page.id).visible { return UIEvent{} }
+    }
+    ctx.uiDispatch = event
+    event
+}
+
+pub fun EndUIEvent(consumed: Bool) {
+    let event = Current().uiDispatch
+    Current().uiDispatch = UIEvent{}
+    if event.phase == UI_BACK && !consumed && event.page.Owner() > 0 && TopPage() == event.page.id {
+        _ = RequestClose(event.page.id)
+    }
+}
+
+fun Created(id: I32, node: godot.Node) {
+    let view = &Current().views[id]
+    view.state = UIPage{id:id;root:node.id;context:ContextId()}
+    QueuePhase(view.state,UI_CREATE)
+}
+
+fun OpenView(id: I32, owner: I32, arg: I64) {
+    if !PageDefined(id) { return }
+    let view = &Current().views[id]
+    if !view.state.open {
+        view.state.arg = arg
+        view.state.owner = owner
+        view.state.open = true
+        view.dirty = true
+        QueuePhase(view.state,UI_OPEN)
+    }
+}
+
+fun RevealView(id: I32) {
+    if !PageDefined(id) { return }
+    let view = &Current().views[id]
+    if !view.state.open || view.state.visible { return }
+    view.state.visible = true
+    QueuePhase(view.state,UI_SHOW)
+}
+
+fun HideView(id: I32) {
+    if !PageDefined(id) { return }
+    let view = &Current().views[id]
+    if !view.state.visible { return }
+    view.state.visible = false
+    QueuePhase(view.state,UI_HIDE)
+}
+
+fun CloseView(id: I32) {
+    if !PageDefined(id) { return }
+    let view = &Current().views[id]
+    if !view.state.open { return }
+    HideView(id)
+    view.state.open = false
+    QueuePhase(view.state,UI_CLOSE)
+    view.state.owner = 0
+    view.dirty = false
+}
+
+// Topics are generated once per game. A hidden page keeps just one pending
+// refresh, while a closed page has no subscription and rereads on next open.
+pub fun InvalidateUI(mask: I64) {
+    if mask == 0 { return }
+    for i in 1..VIEW_COUNT {
+        let view = &Current().views[i]
+        if view.state.open && (ViewPolicy(i as I32).watch & mask) != 0 { view.dirty = true }
+    }
+}
+
+// The backdrop fills the viewport. Only the explicitly declared, unanchored
+// content Control is centered and fitted, using its authored size every time.
+fun FitView(id: I32, layout: LayoutSnapshot) {
+    let slot = ViewPolicy(id).content
+    if slot < 0 { return }
+    let item = godot.Control{id:ViewNode(id,slot)}
+    let extent = item.GetSize() ?? godot.Vector2{}
+    let w = extent.x as F64
+    let h = extent.y as F64
+    if w <= 0.0 || h <= 0.0 { return }
+    let safe = layout.safe
+    let scale = Smaller(Smaller(safe.w/w,safe.h/h),Larger(1.0,layout.fontScale))
+    let x = safe.x + (safe.w - w*scale)*0.5
+    let y = safe.y + (safe.h - h*scale)*0.5
+    _ = item.SetScale(godot.Vector2.New(scale as F32,scale as F32))
+    _ = item.SetPosition(godot.Vector2.New(x as F32,y as F32))
+}
+
+pub fun ScheduleViews() {
+    let layout = Screen()
+    if !layout.ready { return }
+    let ctx = Current()
+    var checkFrame = !IsTesting()
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    for i in 1..VIEW_COUNT {
+        let view = &Current().views[i]
+        if !view.state.visible || (!view.dirty && view.layout == layout.version) { continue }
+        // Multiple physics ticks can precede one rendered frame. Smoke tests
+        // explicitly advance logical frames without returning to the engine.
+        if checkFrame {
+            let frame = godot.Singleton("Engine").Call("get_process_frames").Integer()
+            if frame == ctx.uiFrame { return }
+            ctx.uiFrame = frame
+            checkFrame = false
+        }
+        if view.layout != layout.version {
+            FitView(i as I32,layout)
+            view.layout = layout.version
+            view.state.layouts += 1
+            QueuePhase(view.state,UI_LAYOUT)
+        }
+        if view.dirty {
+            view.dirty = false
+            view.state.refreshes += 1
+            QueuePhase(view.state,UI_REFRESH)
+        }
+    }
+}

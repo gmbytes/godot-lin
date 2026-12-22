@@ -1,8 +1,0 @@
-{
-  "module": "game_ui",
-  "expression": "42 - streak % 6",
-  "versions": ["45 - streak % 6", "49 - streak % 6"],
-  "view": 1,
-  "index": 2,
-  "expected": 49
-}

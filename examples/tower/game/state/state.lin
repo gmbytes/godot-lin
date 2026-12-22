@@ -1,0 +1,51 @@
+import cfg
+import godot
+import services
+import src.gameplay.session
+import src.gameplay.bag
+import src.view
+import src.ui
+
+struct Game {
+    tables: ^cfg.Tables
+    inventory: bag.Inventory = bag.Inventory{}
+    bagSession: ui.BagSession = ui.BagSession{}
+    play: ^session.Session
+    layout: services.LayoutSnapshot = services.LayoutSnapshot{}
+    world: services.CanvasTransform = services.CanvasTransform{}
+    report: godot.Node
+    marker: ui.PlotMarker = ui.PlotMarker{}
+    selection: services.WorldAnchor = services.WorldAnchor{}
+    mapGeneration: I64 = 1
+    selectionGeneration: I64 = 0
+    hud: godot.Node
+    bound: Bool
+    traces: I64 = 0
+    gesture: services.Gesture = services.EmptyGesture()
+    profile: I64 = 0
+    radius: I64 = 61
+    settingsOpen: Bool = false
+    covered: Bool = false
+    menuOpen: Bool = false
+    hadSound: Bool = true
+    modal: I64 = 0
+    tip: String = ""
+    flash: I64 = 0
+    dirty: Bool = true
+    dragging: I64 = -1
+    demoTick: I64 = 0
+    accent: I64 = 0x59e4e3
+    frameNo: I64 = 0
+    capture: Bool = false
+    audioOk: Bool = false
+    writeOk: Bool = false
+    lastSave: I64 = 0
+    battlePreview: Bool = false
+    previewDetail: Bool = false
+    roster: ^view.Roster
+    frame: List[I32]
+    shownCoins: I64 = -1
+    shownLife: I64 = -1
+    shownWave: I64 = -1
+    shownKills: I64 = -1
+}

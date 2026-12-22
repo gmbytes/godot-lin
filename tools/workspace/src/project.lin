@@ -4,9 +4,9 @@ import std.strings
 
 const WINDOWS = "x86_64-windows"
 const WEB = "wasm32-none"
-const STARTER = "framework/templates/starter"
-const GAME_HOST = "framework/templates/game_host"
-const FIXED = "framework/fixed"
+const FRAMEWORK = "framework"
+const GAME_HOST = "framework/host"
+const RUNTIME = "framework/game"
 const PLATFORMS = "framework/platforms"
 const BINDING = "plugins/godot-lin-binding"
 
@@ -119,7 +119,7 @@ fun LoadGame(id: String, path: String, output: String, keys: String, platform: S
 	SafePath(path)
 	SafePath(output)
 	SafePath(keys)
-	let cfg = if path == STARTER { json.JsonValue.Parse(Read(path + "/game.json").Replace("@ID@",id)) } else { Json(path + "/game.json") }
+	let cfg = Json(path + "/game.json")
 	let orientation = Orientation(cfg)
 	CheckDisplay(path + "/godot",orientation)
 	let title = Field(cfg, "title")
@@ -178,31 +178,7 @@ fun Project(id: String, platform: String) -> Game {
 	LoadGame(id, GamePath(id), "bin/games/" + id + "/channels/" + name, "keys/games/" + id, platform)
 }
 
-// Shared by new and the isolated orientation checks. The latter never publishes a project.
-fun RenderStarter(temp: String,id: String,orientation: String) {
-	let display = DisplaySettings(orientation)
-	Tree(STARTER,temp,[".godot",".lin"])
-	let config = temp + "/game.json"
-	Write(config,Read(config).Replace("@ID@",id).Replace("\"orientation\": \"landscape\"","\"orientation\": " + Quote(orientation)))
-	let project = temp + "/godot/project.godot"
-	Write(project,Read(project).Replace("\r","").Replace("@ID@",id).Replace(DisplaySettings("landscape"),display))
-	Require(Orientation(Json(config)) == orientation, "Starter display mismatch")
-	CheckDisplay(temp+"/godot",orientation)
-}
-
-// Prepare in an isolated directory. Only a workspace game needs a local editor index.
-fun PrepareStarter(temp: String, id: String, orientation: String, configDemo: Bool) {
-	CheckGame(STARTER)
-	_ = ServiceSources()
-	_ = GameSources(STARTER)
-	RenderStarter(temp,id,orientation)
-	if configDemo { PrepareConfigDemo(temp) }
-	let g = LoadGame(id,temp,temp + "/check","keys/tests/" + id,"windows")
-	Require(g.orientation == orientation, "Starter display mismatch")
-	_ = Collect(g,temp)
-}
-
-fun Create(id: String, path: String, orientation: String, configDemo: Bool) {
+fun Create(id: String, path: String, orientation: String) {
 	Require(ValidID(id) && !fs.Exists(path), "Game already exists or invalid name: " + id)
 	let pkg = "org.godotengine.lin." + id
 	for entry in Games() {
@@ -211,24 +187,19 @@ fun Create(id: String, path: String, orientation: String, configDemo: Bool) {
 		Require(Field(Json(file),"android_id") != pkg,"Duplicate Android ID in " + file)
 	}
 	let temp = Temp("bin/games")
-	PrepareStarter(temp,id,orientation,configDemo)
+	PrepareGame(temp,id,orientation)
 	Dir(Parent(path))
 	if path == "games/" + id { PublishGame(id,temp,path) } else { Rename(temp,path,false) }
 	Println(Absolute(path) + " · " + orientation)
-	Println("Edit " + path + "/fixed/gameplay/ or " + path + "/fixed/game_bootstrap/ui/home.lin")
-	if configDemo {
-		Println("Edit lin-xlsx-config/bin/demo-sheets/xlsx/battle.xlsx")
-		Println("just --justfile ../lin-xlsx-config/justfile watch --config bin/demo-sheets/export.json --client "+Quote(Absolute(path)))
-	} else {
-		Println("Optional Excel tables: set the lin-xlsx-config client to " + Absolute(path))
-	}
+	Println("Edit " + path + "/godot/main.tscn or " + path + "/game/bootstrap/main.lin")
+	Println("Optional Excel tables: set the lin-xlsx-config client to " + Absolute(path))
 	Println("just run " + id + "    |    just test " + id + "    |    just debug " + id)
 }
 
 fun ShowPaths(id: String, platform: String) {
 	let paths: List[String] = []
 	if id == "" {
-		for p in ["examples", "games", "plugins/third-party", PLUGIN, FIXED, "framework/bindings", PLATFORMS, GAME_HOST, STARTER, "tools", "tests", "docs", "keys", "bin/deps", "bin/games", DIST] {
+		for p in ["examples", "games", "plugins/third-party", PLUGIN, FRAMEWORK, "framework/bindings", PLATFORMS, GAME_HOST, "tools", "tests", "docs", "keys", "bin/deps", "bin/games", DIST] {
 			paths.Push(p)
 		}
 	} else {
@@ -236,7 +207,7 @@ fun ShowPaths(id: String, platform: String) {
 		if platform == "wechat" {
 			Println("微信开发者工具 → 小游戏 → 导入 " + Absolute(DistPath(id, platform)))
 		}
-		for part in ["game.json", "fixed", "hot", "resources", "godot/project.godot"] {
+		for part in ["game.json", "ui.json", "game", "hot", "resources", "godot/project.godot", "godot/main.tscn"] {
 			paths.Push(g.path + "/" + part)
 		}
 		for p in [g.keys, g.root, g.packages + "/fixed", g.root + "/feed", DIST] {

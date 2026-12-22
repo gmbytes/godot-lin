@@ -7,7 +7,7 @@
 1. 自建目录和文件主名统一使用英文小写下划线 `lower_snake_case`。首字符为字母，其余为字母、数字和分词用的单个下划线。避免空格、连字符、连续下划线、尾部下划线和 Windows 保留名。
 2. 游戏 ID 长度为 1 到 48 个字符，等于 `examples/` 或 `games/` 下的目录名和 `game.json` 中的 `product`。标题放在 `title`，可以独立本地化。Android 包名必须唯一。已经发布的 ID、包名和存档目录涉及兼容性，改名要同时准备迁移。
 3. 逻辑模块使用 `Game.Battle`、`Godot.Lin` 等设计名。磁盘使用 `game_battle`、`godot_lin`。Lin 类型和公开方法为 PascalCase，局部变量沿用 Lin 惯例。Godot 节点名使用 PascalCase，场景文件使用 snake_case。跨平台资源引用严格匹配实际大小写。
-4. 文件扩展名小写，允许复合后缀，如 `game.gdextension`、`project.config.json`。规则版本号十进制，至少补至四位，`v0001.lin` 对应版本 1。基线版本为 0，放在 `fixed/game_rules_base`。补丁产物为 `hot/v0001/game.lbc`。
+4. 文件扩展名小写，允许复合后缀，如 `game.gdextension`、`project.config.json`。规则版本号十进制，至少补至四位，`v0001.lin` 对应版本 1。基线版本为 0，放在 `game/rules`。补丁产物为 `hot/v0001/game.lbc`。
 5. 资源使用相对逻辑 ID，例如 `textures/star`。文件名、目录名跟随同一规范。同组不能以不同扩展名重用同一个 ID。
 6. 引擎、SDK、外部仓库和插件保留上游名称。`plugins/`、`data/`、`keys/`、`bin/` 不参加自有源码检查。版本控制元数据、`.keep`、`.godot/`、编译缓存和标记过的同步目录按各自工具约定处理。
 7. 工具约定的文件名保留原样，包括开源仓库的 `LICENSE`、`README.md`、`justfile` 和 VS Code 工作区后缀 `.code-workspace`。自有模块名仍遵守小写下划线规则。
@@ -21,28 +21,28 @@
 ```text
 plugins/godot-lin-binding/ 独立子模块，Lin 包名为 godot
 framework/bindings/        NoGC 引擎调用、句柄与绘制
-framework/fixed/
-  lin_services/            游戏服务队列，Lin 包名为 services
-  game_bootstrap/          生命周期和暂停恢复
+framework/
+  game/                    跨项目运行时
+    bootstrap/             生命周期和暂停恢复
+    ui/                    页面文件、components/、internal/、assets/
+    rules/                 规则包编译配置
+    state/                 存档读写与备份
+    resources/             签名清单、缓存与更新事务
+    services/              会话、消息队列和通用服务
   features.json            共用页面、事件和依赖清单
-  ui/                      mount、layout、projection、navigation、pages
-  game_rules_base/         默认规则包的编译配置
-  game_state/              存档读写与备份
-  game_resources/          签名清单、资源依赖、缓存与更新事务
-  game_services/           通用管理模块
 framework/platforms/
   native/  web/  android/  apple/  desktop/
-framework/templates/game_host/  按平台编入游戏的宿主模板
-framework/templates/starter/    创建游戏时复制的最小工程
+framework/host/            按平台编入游戏的宿主源码
 examples/tower/            仓库示例
 games/<game_id>/           自建游戏，结构与示例相同
   game.json                标题、包名、版本和配置映射
-  fixed/
-    game_bootstrap/main.lin  screen.lin  smoke.lin
-    game_bootstrap/input/  ui/  view/
+  ui.json                  业务页面声明和信号
+  game/
+    bootstrap/main.lin     游戏入口，按需添加输入和场景同步
     gameplay/              纯 Lin 业务，按领域细分
-    game_state/state.lin
-    game_rules_base/game_battle.lin
+    state/state.lin        会话数据
+    rules/game_logic.lin   规则基线
+    ui/                    游戏页面与显示数据
   hot/game_battle/          首版只有 .keep，首次更新再增加 v0001.lin
   resources/
     config/  textures/  audio/  localization/
@@ -60,7 +60,7 @@ tools/                     按工具划分目录，根目录保留 readme.md
 tests/                     通用测试运行器
 ```
 
-六个 `hot/` 目录一律保留。首版以 `.keep` 保留空目录。`fixed/game_rules_base/` 只放实际使用的初始函数。Tower 的战斗与地图在示例自己的 `fixed/gameplay/` 中。背包域统一用 `bag`，如 `fixed/gameplay/bag/` 与 `fixed/game_bootstrap/ui/bag/`。
+六个 `hot/` 目录一律保留。首版以 `.keep` 保留空目录。`game/rules/` 只放实际使用的初始函数。Tower 的战斗与地图在示例自己的 `game/gameplay/` 中。背包域统一用 `bag`，如 `game/gameplay/bag/` 与 `game/ui/bag.lin`。
 
 ## 日常检查
 

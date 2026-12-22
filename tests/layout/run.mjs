@@ -11,7 +11,10 @@ const lin=path.resolve(process.argv[2])
 const sizes=[[1080,2340],[1080,2392],[1080,2400],[1280,2772],[1440,3120],[1440,3200],
     [1170,2532],[1206,2622],[1320,2868],[1080,1920],[1536,2048],[1800,2520],[1960,1960],
     [900,1440],[540,960],[1440,3440]].flatMap(([w,h])=>w===h?[[w,h]]:[[h,w],[w,h]])
-const samples=sizes.length*24
+// Sample() in probe.lin combines density, fixed orientation, safe insets and capsule.
+const casesPerSize=3*2*2*2
+assert.equal(sizes.length,31)
+const samples=sizes.length*casesPerSize
 assert.equal(samples,744)
 const tmp=temporary('bin/reports','layout_')
 try {
@@ -20,16 +23,16 @@ try {
     const source=(file,name)=>put(name,read(file))
     put('services/lin.toml','[package]\nlin="='+spec.lin.version+'"\nname="services"\nversion="0.1.0"\nentry="."\nbare=true\n')
     put('lin.toml','[package]\nlin="='+spec.lin.version+'"\nname="layout_checks"\nversion="0.1.0"\nentry="src"\n[dependencies]\nservices={path="./services"}\n')
-    for (const file of ['layout','transform','safe_area','orientation','tracks','viewport','nine_slice']) source('framework/fixed/ui/layout/'+file+'.lin','services/'+file+'.lin')
-    source('framework/fixed/ui/projection/anchor.lin','services/anchor.lin')
+    for (const file of ['layout','transform','safe_area','orientation','tracks','viewport','nine_slice']) source('framework/game/ui/internal/'+file+'.lin','services/'+file+'.lin')
+    source('framework/game/ui/internal/anchor.lin','services/anchor.lin')
     let points=0, expected=0, mountedAssisted=0
     if (id) {
         const game=paths(id)
         if(process.argv[3]) source(process.argv[3],'src/_fixture.lin')
         const recipe=json(inside(game,game+'/tests/layout.json'))
         for (const file of recipe.sources) {
-            assert(/^(?:game_bootstrap|gameplay)\/(?:[a-z0-9_]+\/)*[a-z0-9_]+\.lin$/.test(file))
-            source(inside(game,game+'/fixed/'+file),'src/'+file.replace(/^game_bootstrap\//,''))
+            assert(/^(?:bootstrap|gameplay)\/(?:[a-z0-9_]+\/)*[a-z0-9_]+\.lin$/.test(file))
+            source(inside(game,game+'/game/'+file),'src/'+file.replace(/^bootstrap\//,''))
         }
         source(inside(game,game+'/tests/layout/check.lin'),'src/game_check.lin')
         points=recipe.points; expected=recipe.assisted
@@ -63,7 +66,7 @@ try {
     if(process.argv[3]) report.fixture_sha256=digest(out+'/src/_fixture.lin')
     const failures=new Map()
     for(let k=0;k<samples;k++) {
-        const [w,h]=sizes[Math.floor(k/24)]
+        const [w,h]=sizes[Math.floor(k/casesPerSize)]
         const portrait=!!(k%2),scale=portrait?Math.min(w/1080,h/1920):Math.min(w/1920,h/1080)
         const result=native.slice(k*queries,(k+1)*queries)
         const wasm=result.map((_,q)=>Number(instance.exports.sample(k,q)))
@@ -107,5 +110,5 @@ try {
     for(const hold_ms of [0,1.5,5001,'800']) assert.throws(()=>pressDuration({hold_ms}))
     assert.throws(()=>pressDuration({hold_ms:800,drop:'plot0'}))
     save('bin/reports/'+(id?id+'_':'')+'layout.json',report)
-    console.log('PASS native and WASM screen matrix',report)
+    console.log(`PASS pure Lin layout, ${sizes.length} screen sizes x ${casesPerSize} cases = ${samples} inputs per target (Windows x64, WASM)`,report)
 } finally { tmp.close() }

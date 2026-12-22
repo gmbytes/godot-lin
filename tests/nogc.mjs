@@ -17,6 +17,8 @@ for (const source of ['native.lin','nodes.lin','instances.lin','signals.lin','li
         assert.deepEqual(fs.readFileSync(path.join(target,'godot/src',source)),content,source)
 }
 const sources=[...files(dir)].filter(([name])=>name.endsWith('.lin') && !name.includes('/.lin/'))
+for(const generated of ['services/_views.lin','src/ui/_views.lin'])
+    assert(sources.some(([name])=>name===generated),generated)
 for (const [name,file] of sources) assert.match(read(file),/^@file:NoGC$/m,name)
 // The hosted Web build replaces native MethodBind slots with removable
 // typed functions. Verify every entry, including those the fixture never calls.

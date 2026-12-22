@@ -68,7 +68,7 @@ fun NativeTool(name: String) -> String {
 		let tmp = Temp(DEPS + "/toolchains")
 		Run("tar.exe", ["-xf", archive, "-C", tmp], "", "")
 		Checksum(tmp + "/" + program, sum)
-		InstallToolDirectory(tmp, folder)
+		Rename(tmp, folder, false)
 	}
 	Checksum(exe, sum)
 	exe

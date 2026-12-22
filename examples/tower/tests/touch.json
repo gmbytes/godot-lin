@@ -8,7 +8,12 @@
     {"target":"more"}, {"wait":"UI_TARGET quick_rule1 "}, {"target":"quick_rule1"}, "upgrade",
     {"target":"go"}, 2000,
     {"target":"more"}, {"wait":"UI_TARGET quick_rule2 "}, {"target":"quick_rule2"}, "battle",
-    {"target":"more"}, {"wait":"UI_TARGET quick_rule0 "}, {"target":"quick_rule0"}, {"target":"pause"}, "rollback"
+    {"target":"more"}, {"wait":"UI_TARGET quick_rule0 "}, {"target":"quick_rule0"}, {"target":"pause"}, "rollback",
+    {"target":"bag"}, {"wait":"UI_TARGET bag_iron "}, "bag",
+    {"target":"bag_iron"}, {"wait":"UI_TARGET item_use "}, "item_detail",
+    {"target":"item_use"}, {"wait":"TOWER_BAG used=1002 stock=1"}, "item_used",
+    {"target":"item_back"}, {"wait":"UI_TARGET bag_back "},
+    {"target":"bag_back"}, {"wait":"TOWER_BAG closed"}
   ],
   "expect": [
     "TOWER_SETTINGS open", "TOWER_SETTINGS changed", "TOWER_SETTINGS closed",
@@ -19,10 +24,11 @@
     "TOWER_INPUT op=44",
     "TOWER_PROFILE id=2 damage=25 reward=12",
     "TOWER_PROFILE id=0 damage=12 reward=6",
-    "paused=1"
+    "paused=1", "TOWER_BAG used=1002 stock=1", "TOWER_BAG closed"
   ],
+  "wechat_frames": ["long_press", "bag", "item_detail", "item_used"],
   "wechat_resize": {"width": 800, "height": 360, "dpr": 2},
-  "wechat_hold_before": {"settings_toggle":0, "upgrade":-1, "go":1, "pause":0},
+  "wechat_hold_before": {"settings_toggle":0, "upgrade":-1, "go":1, "pause":0, "bag_iron":1, "item_use":0, "bag_back":-1},
   "wechat_pause": {
     "after": "battle",
     "pattern": "DEVICE_LIFECYCLE hidden=(true|false) resumes=(\\d+) tick=(\\d+) coins=(\\d+)"

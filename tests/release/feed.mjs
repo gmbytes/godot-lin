@@ -62,7 +62,10 @@ export function checkManifest(folder,identity,pem,limit=Infinity) {
         } else {
             const [group,...rest]=name.split('/')
             assert(name.length<=256 && rest.length && rest.every(s=>/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(s)),'Invalid asset name: '+name)
-            const ext={config:['json'],localization:['json'],textures:['jpg','png','webp'],audio:['wav']}
+            // Keep the independent verifier in sync with ValidAsset in the
+            // runtime and the Lin release tool. Only generated tables use lcfg.
+            const table=name.startsWith('config/generated/') && name!=='config/generated/catalog'
+            const ext={config:table?['lcfg']:['json'],localization:['json'],textures:['jpg','png','webp'],audio:['wav']}
             assert(Object.hasOwn(ext,group) && ext[group].some(s=>row.file===name+'.'+s),'Invalid asset path: '+name)
         }
         const rel=(code?'':'resources/')+row.file

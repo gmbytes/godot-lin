@@ -72,13 +72,13 @@ just dev tower --check
 - Excel 表由 [lin-xlsx-config](https://github.com/gmbytes/lin-xlsx-config) 导出。首次导出会生成 Lin 类型，预览自动重建并重新开始游戏。以后只改数据会保留当前对局和规则档位。新增表或修改字段类型后输入 `r` 回车重建。VS Code 工作区扩展监听生成的 Lin 源码，只有类型代码变化才刷新表索引。手动刷新可用 `just index <id>`。
 - 固定源码、共享页面、场景和绑定变化需要重建，在终端输入 `r` 回车。输入 `q` 回车结束。开发会话独立于正式存档和 `bin/dist/`。
 - 在有共享弹窗的项目中按 F4 开启本地网络检查。关闭页面即可取消。`--check` 也会运行同样一组请求，核对成功、超时、503 后重试、取消，再验证规则和资源激活。
-- `just validate <id>` 检查静态资源路径、场景引用、依赖图与语言键。`just validate --starter` 只检查起步模板。
+- `just validate <id>` 检查静态资源路径、场景引用、依赖图与语言键。`just check --blank` 在临时目录创建并验证空工程。
 
 ## 升级后复查
 
 `just test-editor <id>` 会启动真实 LSP 和 Godot 进程，验证版本、诊断、未保存编辑、撤销、补全、跳转、断点、单步、继续、暂停与退出。若提示编译器版本不符，先执行 `just lin version` 与 `just editor`，再检查 VS Code 是否打开了工作区文件。
 
-不传 ID 时，交互式终端会提示选择游戏。每个项目用 `tests/editor.json` 描述自己的源码、符号、监视值与可选的命令回放。`definition` 指定用于验证跳转和补全的服务符号，默认 `services.Host`，起步模板使用 `services.Screen`。`just bench-editor <id>` 分别对补全、诊断和配置保存做一次预热及 50 次测量。声明 `preview_rule` 的游戏额外测量规则保存。用例修改隔离副本，实际预览终点为运行进程确认激活。`bin/reports/<id>_*.json` 保留原始毫秒值、失败数和各分位数。若出现未确认的更新则停止该项，避免把后续样本混入统计。
+不传 ID 时，交互式终端会提示选择游戏。每个项目用 `tests/editor.json` 描述自己的源码、符号、监视值与可选的命令回放。`definition` 指定用于验证跳转和补全的服务符号，默认 `services.Host`。`just bench-editor <id>` 分别对补全、诊断和配置保存做一次预热及 50 次测量。声明 `preview_rule` 的游戏额外测量规则保存。用例修改隔离副本，实际预览终点为运行进程确认激活。`bin/reports/<id>_*.json` 保留原始毫秒值、失败数和各分位数。若出现未确认的更新则停止该项，避免把后续样本混入统计。
 
 ### 本机实测
 

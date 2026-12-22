@@ -1,6 +1,6 @@
 # Tower 地图与地图编辑器约定
 
-Tower 的地图有两个来源。关卡设计者可以在 Godot 编辑[战场场景](../examples/tower/godot/view/battlefield.tscn)，也可以由 Lin 在运行时保存整张地图。每局只用一份经过校验的 [`field.Lane`](../examples/tower/fixed/gameplay/field/meadow.lin)。战斗、触点、回放和显示都使用战场局部坐标。
+Tower 的地图有两个来源。关卡设计者可以在 Godot 编辑[战场场景](../examples/tower/godot/view/battlefield.tscn)，也可以由 Lin 在运行时保存整张地图。每局只用一份经过校验的 [`field.Lane`](../examples/tower/game/gameplay/field/meadow.lin)。战斗、触点、回放和显示都使用战场局部坐标。
 
 ## 运行与切换
 
@@ -15,7 +15,7 @@ Tower 的地图有两个来源。关卡设计者可以在 Godot 编辑[战场场
 
 `--` 后面的参数交给游戏。独立工程省略游戏名，使用 `just run -- --scene-map`。日志中的 `TOWER_MAP source=scene` 和 `TOWER_MAP source=storage` 可区分启动来源。
 
-这些函数属于 Tower。游戏的 [game_bootstrap](../examples/tower/fixed/game_bootstrap/) 与 [game_state](../examples/tower/fixed/game_state/) 编译到同一模块。在地图编辑器的“保存并试玩”事件中，可以这样接入。
+这些函数属于 Tower。游戏的 [bootstrap](../examples/tower/game/bootstrap/) 与 [state](../examples/tower/game/state/) 编译到同一模块。在地图编辑器的“保存并试玩”事件中，可以这样接入。
 
 ```lin
 import src.gameplay.field
@@ -28,7 +28,7 @@ fun PlayEditedMap(g: ^Game,edited: ^field.Lane) -> Bool {
 
 编辑阶段使用单独的 `box field.Lane{}`。提交后，模拟会持续读取这份数据。需要继续编辑时，先另建副本，避免在战斗中直接修改 `g.play.b.lane`。切换地图会清理旧单位、取消拖动并重算画布变换，保留已加载的 HUD、战场节点和美术资源。
 
-[场景适配层](../examples/tower/fixed/game_bootstrap/view/map.lin)把战场坐标转换到 `Road` 的局部坐标，再由 `road.SetPoints(...)` 一次替换全部点。保留 [game.json](../examples/tower/game.json) 的 `Line2D` 声明，生成器才会提供这个切片接口。读取时通过 `GetPointCount()` 和 `GetPointPosition(i)` 取回场景中的点。用 `just bench-api --tower` 可单独复测换图和八波战斗。
+[场景适配层](../examples/tower/game/bootstrap/view/map.lin)把战场坐标转换到 `Road` 的局部坐标，再由 `road.SetPoints(...)` 一次替换全部点。保留 [game.json](../examples/tower/game.json) 的 `Line2D` 声明，生成器才会提供这个切片接口。读取时通过 `GetPointCount()` 和 `GetPointPosition(i)` 取回场景中的点。用 `just bench-api --tower` 可单独复测换图和八波战斗。
 
 ## 编辑器输出 Godot 场景
 
@@ -44,11 +44,11 @@ fun PlayEditedMap(g: ^Game,edited: ^field.Lane) -> Bool {
 | `Backdrop` | 初始变换为单位变换的 `Node2D`，包含地表、草木等装饰。换图时将原参考框映射到新边界，装饰置于道路下方 |
 | `Enemies`、`Projectiles`、`Effects` | 保持单位变换的容器。运行时复用敌人、子弹和特效场景 |
 
-[场景适配层](../examples/tower/fixed/game_bootstrap/view/map.lin) 将道路和地块转换到 `Battlefield` 的局部坐标，写回时做逆转换。道路与地块父节点的变换必须可逆。场景坐标取最近整数，建议编辑器直接输出整数。绘制、动画、贴图和按钮命中由 Godot 处理。行走、建造规则和弹道由纯 Lin 计算。
+[场景适配层](../examples/tower/game/bootstrap/view/map.lin) 将道路和地块转换到 `Battlefield` 的局部坐标，写回时做逆转换。道路与地块父节点的变换必须可逆。场景坐标取最近整数，建议编辑器直接输出整数。绘制、动画、贴图和按钮命中由 Godot 处理。行走、建造规则和弹道由纯 Lin 计算。
 
 ## 编辑器输出 Lin 地图数据
 
-[地图存储](../examples/tower/fixed/game_state/map.lin) 使用 `services.SaveState` 的 `battlefield` 槽，版本为 1。完整载荷为包含下列三个数组的字典。地图顺序以数组为准，不接受局部覆盖。
+[地图存储](../examples/tower/game/state/map.lin) 使用 `services.SaveState` 的 `battlefield` 槽，版本为 1。完整载荷为包含下列三个数组的字典。地图顺序以数组为准，不接受局部覆盖。
 
 | 字段 | 对应 Lin 数据 | 编码 |
 |---|---|---|

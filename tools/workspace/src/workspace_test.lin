@@ -40,18 +40,18 @@ fun TestToolDirectoryInstall(t: ^testing.Test) {
 	}
 	t.Assert(handle != -1, "open tool directory")
 	if handle == -1 { return }
-	let blocked = !TryRename(src,dst,false)
+	let blocked = !MoveOnDisk(src,dst,false)
 	let done = Channel[Bool].New(1)
 	_ = spawn {
 		time.SleepMillis(180)
 		ReleaseBuildLock(handle)
 		_ = done <- true
 	}
-	let code = MoveToolDirectory(src,dst)
+	let code = WorkspaceMoveError(src,dst,false)
 	let closed = (<-done) ?? false
 	t.Assert(blocked && closed, "directory was temporarily locked")
 	t.Equal(code,0 as U32)
-	t.Assert(MoveToolDirectory(other,dst) != 0, "do not overwrite an existing tool")
+	t.Assert(!TryRename(other,dst,false), "do not overwrite an existing tool")
 	t.Equal(Read(dst + "/tool"),"payload")
 	t.Equal(Read(other + "/tool"),"other")
 }
@@ -238,14 +238,14 @@ fun TestOptions(t: ^testing.Test) {
 	t.Equal(run.gameArgs[1],"--watch")
 	let opts = Parse("test", ["demo", "--skip-build", "--repeat", "2"])
 	t.Equal(opts.platform, "windows")
-	t.Equal(Parse("check", ["--starter","-p","web"]).platform, "web")
-	t.Assert(!Parse("new",["plain"]).configDemo,"plain starter does not need an exporter")
-	let withTables = Parse("new",["demo","--config-demo","--orientation","portrait","--output","../demo"])
-	t.Assert(withTables.configDemo && withTables.orientation == "portrait" && withTables.output == "../demo","standalone Excel demo")
-	let compact = Parse("check", ["--starter","--orientation","portrait","-p","web-2d"])
+	t.Equal(Parse("check", ["--blank","-p","web"]).platform, "web")
+	t.Equal(Parse("new",["plain"]).orientation,"landscape")
+	let standalone = Parse("new",["sample_game","--orientation","portrait","--output","../sample_game"])
+	t.Assert(standalone.orientation == "portrait" && standalone.output == "../sample_game","standalone blank game")
+	let compact = Parse("check", ["--blank","--orientation","portrait","-p","web-2d"])
 	t.Equal(compact.platform, "web-2d")
 	t.Equal(compact.orientation, "portrait")
-	t.Equal(Parse("check", ["--starter","--orientation","portrait","-p","wechat"]).orientation, "portrait")
+	t.Equal(Parse("check", ["--blank","--orientation","portrait","-p","wechat"]).orientation, "portrait")
 	t.Equal(opts.repeat, 2)
 	t.Assert(opts.skip, "Skip build")
 	t.Equal(Parse("packages", ["demo"]).platform, "all")

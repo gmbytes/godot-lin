@@ -1,0 +1,122 @@
+//! Only the editable game boundary is created here. Runtime code and Godot assets
+//! remain in the framework and are assembled by the same pipeline for every game.
+import std.strings
+
+fun DefaultFeatures() -> List[String] {
+    ["ui_mount","settings","confirm","loading","retry"]
+}
+
+fun EmptyManifest(id: String, orientation: String) -> String {
+    let names: List[String] = []
+    for name in DefaultFeatures() { names.Push(Quote(name)) }
+    "{\n  \"title\": " + Quote(id) + ",\n  \"product\": " + Quote(id) +
+        ",\n  \"android_id\": " + Quote("org.godotengine.lin." + id) +
+        ",\n  \"internet\": false,\n  \"require_tables\": false," +
+        "\n  \"features\": [" + String.Join(names,", ") + "]," +
+        "\n  \"display\": {\"orientation\": " + Quote(orientation) + "}," +
+        "\n  \"debug_view\": [\"profile\"]," +
+        "\n  \"profiles\": [{\"version\": 0, \"data\": \"plain\"}]\n}\n"
+}
+
+fun ProjectSettings(id: String, orientation: String) -> String {
+    let header = "config_version=5\n" +
+        "\n" +
+        "[application]\n" +
+        "config/name=\"@ID@\"\n" +
+        "run/main_scene=\"res://main.tscn\"\n" +
+        "boot_splash/show_image=false\n" +
+        "boot_splash/bg_color=Color(0.035,0.082,0.128,1)\n" +
+        "\n" +
+        "[display]\n"
+    let renderer = "\n" +
+        "[rendering]\n" +
+        "renderer/rendering_method=\"gl_compatibility\"\n" +
+        "renderer/rendering_method.mobile=\"gl_compatibility\"\n" +
+        "textures/vram_compression/import_etc2_astc=true\n" +
+        "environment/defaults/default_clear_color=Color(0.035,0.082,0.128,1)\n"
+    header.Replace("@ID@",id) + DisplaySettings(orientation) + "\n" + renderer
+}
+
+fun EmptyScene() -> String {
+    "[gd_scene format=3]\n" +
+        "\n" +
+        "[ext_resource type=\"PackedScene\" path=\"res://framework/ui/mount/ui_root.tscn\" id=\"root\"]\n" +
+        "\n" +
+        "[node name=\"Game\" type=\"Node2D\"]\n" +
+        "\n" +
+        "[node name=\"SceneRoot\" type=\"Node2D\" parent=\".\"]\n" +
+        "\n" +
+        "[node name=\"UIRoot\" parent=\".\" instance=ExtResource(\"root\")]\n" +
+        "\n" +
+        "[node name=\"Runtime\" type=\"LinHost\" parent=\".\"]\n"
+}
+
+fun GameEntry() -> String {
+    "import cfg\n" +
+        "import godot\n" +
+        "import rules\n" +
+        "import services\n" +
+        "\n" +
+        "fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game {\n" +
+        "    box Game{ tables:tables }\n" +
+        "}\n" +
+        "\n" +
+        "fun OnReady(g: ^Game) -> Bool { true }\n" +
+        "fun OnTick(g: ^Game) {}\n" +
+        "fun OnInput(g: ^Game, event: services.Input) {}\n" +
+        "fun OnCommand(g: ^Game, op: I64, first: I64, second: I64) -> I64 {\n" +
+        "    if DebugBuild() { EditorCommand(op) }\n" +
+        "    if op == 0 { return 0 }\n" +
+        "    -1\n" +
+        "}\n" +
+        "fun OnPause(g: ^Game, hidden: Bool) {}\n" +
+        "fun OnStop(g: ^Game) {}\n" +
+        "fun OnDraw(g: ^Game) {}\n" +
+        "fun Restart(g: ^Game) {}\n" +
+        "\n" +
+        "fun ValidateProfile(data: godot.V) -> Bool { data.Type() == 27 }\n" +
+        "fun OnProfile(g: ^Game, id: I64, data: godot.V) {}\n" +
+        "fun OnConfigChanged(g: ^Game, previous: String, current: String) {}\n" +
+        "fun ReadView(g: ^Game, kind: I64) -> List[I32] {\n" +
+        "    if kind == 1 { return [rules.Revision() as I32] }\n" +
+        "    [services.Profile() as I32]\n" +
+        "}\n" +
+        "fun RunSmoke(g: ^Game) { CheckFramework(g) }\n"
+}
+
+fun InitGame(folder: String,id: String,orientation: String) {
+    Require(ValidID(id),"Invalid game ID: "+id)
+    Write(folder+"/game.json",EmptyManifest(id,orientation))
+    Write(folder+"/ui.json","{\n  \"pages\": {}\n}\n")
+    Write(folder+"/godot/project.godot",ProjectSettings(id,orientation))
+    Write(folder+"/godot/main.tscn",EmptyScene())
+    Write(folder+"/game/bootstrap/main.lin",GameEntry())
+    Write(folder+"/game/bootstrap/config_bridge.lin","import cfg\n\n@NoGC\nfun ValidateTables(tables: ^cfg.Tables) -> Bool { true }\n")
+    Write(folder+"/game/state/state.lin","import cfg\n\nstruct Game {\n    tables: ^cfg.Tables\n}\n")
+    Write(folder+"/game/rules/game_logic.lin","pub fun Revision() -> I64 { 0 }\n")
+    for part in ["game/gameplay","game/ui","godot/ui"] { Write(folder+"/"+part+"/.keep","") }
+    for group in Groups() { Write(folder+"/resources/"+group+"/.keep","") }
+    for module in ModuleNames() { Write(folder+"/hot/"+module+"/.keep","") }
+    Write(folder+"/resources/config/plain.json","{\"version\":0}\n")
+    Write(folder+"/tests/first_update.json","{\"module\":\"game_logic\",\"expression\":\"{ 0 }\",\"versions\":[\"{ 1 }\",\"{ 2 }\"],\"view\":1,\"index\":0,\"expected\":2}\n")
+    Write(folder+"/tests/wasm.json","[{\"command\":[-1],\"kind\":1,\"view\":[0]}]\n")
+    Write(folder+"/tests/touch.json","{\"clearColor\":[9,21,33],\"steps\":[{\"wait\":\"LIN_GAME_READY\"}],\"expect\":[\"LIN_GAME_READY\"]}\n")
+    CheckDisplay(folder+"/godot",orientation)
+}
+
+fun PrepareGame(temp: String, id: String, orientation: String) {
+    _ = ServiceSources()
+    InitGame(temp,id,orientation)
+    CheckGameLayout(temp)
+    let g = LoadGame(id,temp,temp + "/check","keys/tests/" + id,"windows")
+    Require(g.orientation == orientation, "New game display mismatch")
+    _ = Collect(g,temp)
+}
+
+fun CheckNewLayout(core: Bool) {
+    let tmp = Temp("bin/games")
+    defer { RemoveTree(tmp) }
+    let path = tmp + "/blank"
+    InitGame(path,"blank","landscape")
+    if core { CheckGameLayout(path) } else { CheckGame(path) }
+}

@@ -1,0 +1,124 @@
+//! One FIFO and one committed stack for shared dialogs, generated pages and
+//! borrowed panels. Enqueuing a modal blocks world input before the next pump.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub fun TopPage() -> I32 {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    ViewId(TopUI())
+}
+
+pub fun HasModal() -> Bool {
+    Current().navigation.pending > 0 || Current().navigation.modal
+}
+
+fun ModalPanel(key: godot.V) -> Bool {
+    if !key.Valid() { return false }
+    let id = ViewId(key)
+    if id != 0 { return ViewPolicy(id).modal }
+    Store("shared_pages").Call("has",key).Boolean() ||
+        (HasUIMount() && PanelNode(key).AsNode().GetParent().id == UILayer(UI_MODAL).id)
+}
+
+fun QueueNavigation(action: I32, name: String, arg: I64, blocking: Bool) -> Bool {
+    let ctx = Current()
+    if !Request(action,name,"","",0) { return false }
+    let slot = (ctx.first+ctx.count-1)%CAP_REQUESTS
+    ctx.outbox[slot].arg = arg
+    ctx.outbox[slot].blocking = blocking
+    if blocking {
+        ctx.navigation.pending += 1
+        CancelPointer()
+    }
+    true
+}
+
+pub fun RequestOpen(req: UIRequest) -> Bool {
+    if !PageDefined(req.id) || ExclusiveActive() { return false }
+    let plan = ViewPolicy(req.id)
+    if plan.layer == UI_MAIN || req.hasArg != plan.parameter || (!req.hasArg && req.arg != 0) { return false }
+    QueueNavigation(3,ViewName(req.id),req.arg,plan.modal)
+}
+
+pub fun RequestClose(id: I32) -> Bool {
+    if !PageDefined(id) || ViewPolicy(id).layer == UI_MAIN { return false }
+    QueueNavigation(4,ViewName(id),0,false)
+}
+
+pub fun RequestBack() -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if ExclusiveActive() { return false }
+    if !TopUI().Valid() {
+        // Only a pending open can produce a page before this back request.
+        let ctx = Current()
+        var opening = false
+        for i in 0..ctx.count {
+            if ctx.outbox[(ctx.first+i as I32)%CAP_REQUESTS].action == 3 { opening = true; break }
+        }
+        if !opening { return false }
+    }
+    QueueNavigation(22,"",0,false)
+}
+
+// Low-level registration is also used by the editor and per-instance mount
+// tests. It never bypasses the argument contract for parameterized pages.
+pub fun RequestPanel(name: String, open: Bool) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let key = godot.Str(name)
+    let id = ViewId(key)
+    if id != 0 {
+        if open { return RequestOpen(UIRequest{id:id}) }
+        return RequestClose(id)
+    }
+    if !PanelNode(key).IsValid() || (open && ExclusiveActive()) { return false }
+    QueueNavigation(if open { 3 } else { 4 },name,0,open && ModalPanel(key))
+}
+
+fun Navigate(msg: Message, key: godot.V) -> Bool {
+    let ctx = Current()
+    if msg.blocking && ctx.navigation.pending > 0 { ctx.navigation.pending -= 1 }
+    if msg.action == 22 {
+        if ExclusiveActive() { return false }
+        let top = TopUI()
+        if !top.Valid() { return false }
+        let id = ViewId(top)
+        if ViewPolicy(id).back != 0 { QueuePhase(GetPage(id),UI_BACK); return true }
+        return ChangeUI(top,false)
+    }
+    if msg.action == 4 { return ChangeUI(key,false) }
+    let id = ViewId(key)
+    if ExclusiveActive() { return false }
+    if id == 0 { return ChangeUI(key,true) }
+    if GetPage(id).root != 0 && !PanelNode(key).IsValid() { ForgetPanel(key) }
+    if GetPage(id).open { return true }
+    let fresh = GetPage(id).root == 0
+    if fresh && !CreateView(id) {
+        QueuePhase(UIPage{id:id;arg:msg.arg},UI_FAILED)
+        return false
+    }
+    if CommitPanel(key,true,msg.arg) { return true }
+    if fresh { DestroyView(id,true) }
+    QueuePhase(UIPage{id:id;arg:msg.arg},UI_FAILED)
+    false
+}
+
+fun FocusPanel(key: godot.V) {
+    if !Screen().ready || ExclusiveActive() { return }
+    if key.Valid() && Store("shared_pages").Call("has",key).Boolean() { FocusDialog(key); return }
+    var id: I32 = 0
+    if key.Valid() { id = ViewId(key) } else {
+        for i in 1..VIEW_COUNT {
+            if ViewPolicy(i as I32).layer == UI_MAIN { id = i as I32; break }
+        }
+    }
+    if id == 0 || !GetPage(id).visible || RestoreControl(ViewNode(id,ViewPolicy(id).focus)) { return }
+    // A layout change can hide the old target. Follow declaration order.
+    for slot in 0..VIEW_WIDTH {
+        let node = ViewNode(id,slot as I32)
+        if node != 0 && (godot.Node{id:node}).AsBaseButton().id != 0 && RestoreControl(node) { return }
+    }
+}

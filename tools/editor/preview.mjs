@@ -8,6 +8,13 @@ import {root,inside,files,slash,json,write,sha,digest} from '../shared/host.mjs'
 
 export const generated = name => /(^|\/)(\.lin|\.godot|\.git)(\/|$)|^godot\/(framework|packages|addons\/godot_lin)(\/|$)|^godot\/export_(credentials|presets)\.cfg$|\.(uid|import|tmp|swp)$/.test(name)
 
+// Keep the preview hash and file watchers on the same runtime inputs.
+// The host is compiled into the game. Platform export files do not enter live preview.
+export const previewRoots=['framework','plugins/godot-lin-binding/src']
+export function ignorePreviewInput(dir,name) {
+    return generated(name) || dir==='framework' && /^platforms(?:\/|$)/.test(name)
+}
+
 export function inputs(game) {
     inside(root,game)
     const fixed=createHash('sha256'), hot=createHash('sha256'), data=createHash('sha256')
@@ -18,7 +25,12 @@ export function inputs(game) {
     hot.update(JSON.stringify(profiles))
     const config=new Map()
     source.push(['game.json',game+'/game.json'])
-    for (const dir of ['fixed','godot','hot','resources']) {
+    const views=inside(game,game+'/ui.json')
+    if(fs.existsSync(views)) {
+        fixed.update('ui.json\0'+digest(views))
+        source.push(['ui.json',views])
+    }
+    for (const dir of ['game','godot','hot','resources']) {
         const hash=dir==='hot'?hot:dir==='resources'?data:fixed
         for (const [name,file] of files(inside(game,game+'/'+dir),n=>generated(dir+'/'+n))) {
             const sum=digest(file)
@@ -48,8 +60,8 @@ export function inputs(game) {
             source.push([folder+entry,file])
         }
     }
-    for (const dir of ['framework/bindings','framework/fixed','framework/templates/game_host','plugins/godot-lin-binding/src']) {
-        for (const [name,file] of files(inside(root,dir),generated)) fixed.update(dir+'/'+name+'\0'+digest(file))
+    for (const dir of previewRoots) {
+        for (const [name,file] of files(inside(root,dir),name=>ignorePreviewInput(dir,name))) fixed.update(dir+'/'+name+'\0'+digest(file))
     }
     const result={source,config,profiles,tableRelease,fixed:fixed.digest('hex'),hot:hot.digest('hex'),data:data.digest('hex')}
     result.tag=sha(result.fixed+result.hot+result.data)
@@ -61,7 +73,7 @@ export function snapshot(dir,state) {
     assert.equal(path.basename(dir),'snapshot')
     fs.rmSync(dir,{force:true,recursive:true,maxRetries:3})
     // An empty module can consist entirely of an ignored placeholder.
-    for (const name of ['hot','resources','fixed','godot']) fs.mkdirSync(dir+'/'+name,{recursive:true})
+    for (const name of ['hot','resources','game','godot']) fs.mkdirSync(dir+'/'+name,{recursive:true})
     for (const [name,file] of state.source) write(inside(dir,dir+'/'+name),fs.readFileSync(file))
 }
 

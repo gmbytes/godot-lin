@@ -1,0 +1,40 @@
+import cfg
+import src.gameplay.battle
+import src.gameplay.bag
+
+// Query by type ID, so designers can reorder the Tower sheet freely.
+@NoGC
+fun BaseDamage(tables: ^cfg.Tables,kind: I64) -> ?I64 {
+    let row = try tables.towers.Get(kind)
+    if row.damage <= 0 || row.damage > 10000 { return .None }
+    .Some(row.damage)
+}
+
+@NoGC
+fun ValidateTables(tables: ^cfg.Tables) -> Bool {
+    for kind in 0..3 {
+        if (BaseDamage(tables,kind) ?? 0) == 0 { return false }
+    }
+    // Missing optional entries are shown as unavailable. Reject corrupt
+    // definitions before the old immutable snapshot can be replaced.
+    for index in 0..tables.items.Count() {
+        if let .Some(row) = tables.items.At(index) {
+            if (row.id == bag.IRON || row.id == bag.SILVER) && (row.name.Len() == 0 || bag.Reward(row.price) == 0) { return false }
+        }
+    }
+    true
+}
+
+fun TableTuning(tables: ^cfg.Tables) -> battle.Tuning {
+    var damage: Array[I64,3] = Array.Zero()
+    for kind in 0..3 {
+        damage[kind] = BaseDamage(tables,kind) ?? 0
+    }
+    battle.ReadTuning(damage)
+}
+
+fun OnConfigChanged(game: ^Game, oldRelease: String, newRelease: String) {
+    game.play.b.tuning = TableTuning(game.tables)
+    game.dirty = true
+    Trace("TOWER_CONFIG damage="+I64ToString(game.play.b.tuning.damage[1])+" old="+oldRelease+" new="+newRelease)
+}

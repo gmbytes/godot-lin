@@ -1,0 +1,88 @@
+//! Read the text scene's owner-local nodes. Instance children have their own
+//! %Name namespace. The workspace supplies and validates all referenced files.
+import std.strings
+
+pub struct Node {
+    pub path: String
+    pub name: String
+    pub kind: String
+    pub scene: String
+    pub unique: Bool = false
+    pub pressed: Bool = false
+}
+
+pub struct Scene {
+    pub nodes: List[Node] = []
+    pub connected: List[String] = []
+}
+
+pub fun Attribute(line: String, key: String) -> String {
+    let tag = " " + key + "=\""
+    let index = line.IndexOf(tag)
+    if index < 0 { return "" }
+    let value = line.Slice(index + tag.Len(), line.Len())
+    let end = value.IndexOf("\"")
+    if end < 0 { return "" }
+    value.Slice(0,end)
+}
+
+pub fun Parse(data: String) -> Scene {
+    let scene = Scene{}
+    let refs: Map[String,String] = Map.New()
+    var current: I64 = -1
+    for input in data.Replace("\r","").Split("\n") {
+        let line = input.Trim()
+        if line.StartsWith("[") { current = -1 }
+        if line.StartsWith("[ext_resource ") && Attribute(line,"type") == "PackedScene" {
+            refs.Set(Attribute(line,"id"),Attribute(line,"path"))
+        }
+        if line.StartsWith("[node ") {
+            let parent = Attribute(line,"parent")
+            let name = Attribute(line,"name")
+            let path = if parent == "" { "." } else if parent == "." { name } else { parent+"/"+name }
+            let id = line.Replace(" instance=ExtResource( "," instance=").Replace(" instance=ExtResource("," instance=")
+            current = scene.nodes.Len()
+            scene.nodes.Push(Node{path:path;name:name;kind:Attribute(line,"type");scene:refs.GetOr(Attribute(id,"instance"),"")})
+        }
+        if current >= 0 && line.Replace(" ","") == "unique_name_in_owner=true" {
+            var n = scene.nodes[current]
+            n.unique = true
+            scene.nodes[current] = n
+        }
+        if line.StartsWith("[connection ") {
+            scene.connected.Push(Attribute(line,"from")+"."+Attribute(line,"signal"))
+        }
+    }
+    scene
+}
+
+pub fun Identifier(text: String) -> Bool {
+    if text.Len() == 0 || text.Len() > 60 || !text.ByteAt(0).IsAsciiAlpha() { return false }
+    for i in 1..text.Len() {
+        let ch = text.ByteAt(i)
+        if !ch.IsAsciiAlnum() && ch != b'_' { return false }
+    }
+    true
+}
+
+// Godot names are independent of Lin's keywords. Only generated declarations
+// need this extra check, including field names after the initial lowercasing.
+pub fun LinIdentifier(name: String) -> Bool {
+    if !Identifier(name) { return false }
+    for word in ["asm","box","break","const","continue","def","defer","else","enum","false","fixed","for","fun","if","import","in","internal","let","match","panic","pub","recover","return","select","self","spawn","struct","trait","true","try","unsafe","var"] {
+        if name == word { return false }
+    }
+    true
+}
+
+pub fun Pascal(key: String) -> String {
+    var out = ""
+    for part in key.Split("_") {
+        if part != "" { out += part.Slice(0,1).ToUpper()+part.Slice(1,part.Len()) }
+    }
+    out
+}
+
+pub fun FieldName(name: String) -> String {
+    name.Slice(0,1).ToLower()+name.Slice(1,name.Len())
+}

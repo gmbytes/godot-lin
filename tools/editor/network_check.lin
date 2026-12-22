@@ -39,7 +39,7 @@ fun ProbeDone(ok: Bool) {
     }
     probeStep = 0
     probeJob = 0
-    if probeAuto { _ = services.BackUI() }
+    if probeAuto { _ = services.RequestBack() }
 }
 
 fun StartProbeGet() {
@@ -60,13 +60,13 @@ fun StartProbeGet() {
 
 fun EditorInput(input: services.Input) -> Bool {
     if input.kind != 2 || !input.pressed || input.key != 4194335 { return false }
-    if services.TopUI().Is("network_probe") { _ = services.BackUI(); return true }
-    if services.PageActive() { return true }
+    if services.TopUI().Is("network_probe") { _ = services.RequestBack(); return true }
+    if services.HasModal() { return true }
     if !services.HasPage("network_probe") {
         _ = godot.EnginePrint(godot.Str("LIN_NET SKIP no shared dialog"))
         return true
     }
-    if !services.ShowPage("network_probe") { ProbeDone(false); return true }
+    if !services.RequestPanel("network_probe",true) { ProbeDone(false); return true }
     probeStep = 1
     return true
 }

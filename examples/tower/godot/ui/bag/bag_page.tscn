@@ -1,0 +1,143 @@
+[gd_scene format=3]
+
+[ext_resource type="Theme" path="res://ui/themes/meadow.tres" id="theme"]
+[ext_resource type="Texture2D" path="res://ui/bag/iron.svg" id="iron"]
+[ext_resource type="Texture2D" path="res://ui/bag/silver.svg" id="silver"]
+
+[node name="BagPage" type="ColorRect"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+color = Color(0.035, 0.118, 0.098, 0.72)
+theme = ExtResource("theme")
+
+[node name="Content" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 0
+offset_right = 800.0
+offset_bottom = 616.0
+mouse_filter = 2
+
+[node name="Card" type="Panel" parent="Content"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Divider" type="ColorRect" parent="Content"]
+layout_mode = 0
+offset_left = 40.0
+offset_top = 107.0
+offset_right = 760.0
+offset_bottom = 109.0
+mouse_filter = 2
+color = Color(0.302, 0.54, 0.414, 1)
+
+[node name="Heading" type="Label" parent="Content"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 44.0
+offset_top = 22.0
+offset_right = 440.0
+offset_bottom = 92.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.846, 0.975, 0.721, 1)
+theme_override_font_sizes/font_size = 42
+text = "战斗背包"
+horizontal_alignment = 0
+vertical_alignment = 1
+clip_text = true
+
+[node name="Gold" type="Label" parent="Content"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 446.0
+offset_top = 24.0
+offset_right = 754.0
+offset_bottom = 94.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.848, 0.435, 1)
+theme_override_font_sizes/font_size = 34
+text = "金币  180"
+horizontal_alignment = 2
+vertical_alignment = 1
+clip_text = true
+
+[node name="Items" type="ScrollContainer" parent="Content"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 40.0
+offset_top = 128.0
+offset_right = 760.0
+offset_bottom = 410.0
+horizontal_scroll_mode = 0
+vertical_scroll_mode = 1
+follow_focus = true
+
+[node name="Rows" type="Control" parent="Content/Items"]
+custom_minimum_size = Vector2(700, 326)
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="Iron" type="Button" parent="Content/Items/Rows"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 700.0
+offset_bottom = 132.0
+mouse_default_cursor_shape = 2
+theme_override_font_sizes/font_size = 34
+theme_override_constants/h_separation = 24
+text = "铁剑     × 2"
+icon = ExtResource("iron")
+icon_alignment = 0
+clip_text = true
+
+[node name="Silver" type="Button" parent="Content/Items/Rows"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 0.0
+offset_top = 148.0
+offset_right = 700.0
+offset_bottom = 280.0
+mouse_default_cursor_shape = 2
+theme_override_font_sizes/font_size = 34
+theme_override_constants/h_separation = 24
+text = "银剑     × 1"
+icon = ExtResource("silver")
+icon_alignment = 0
+clip_text = true
+
+[node name="Note" type="Label" parent="Content"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 42.0
+offset_top = 420.0
+offset_right = 758.0
+offset_bottom = 469.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.702, 0.844, 0.769, 1)
+theme_override_font_sizes/font_size = 26
+text = "本局道具，点击查看详情"
+horizontal_alignment = 1
+vertical_alignment = 1
+clip_text = true
+
+[node name="Back" type="Button" parent="Content"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_left = 40.0
+offset_top = 492.0
+offset_right = 760.0
+offset_bottom = 578.0
+mouse_default_cursor_shape = 2
+theme_override_font_sizes/font_size = 32
+text = "返回战场"
+clip_text = true

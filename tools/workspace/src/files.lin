@@ -212,9 +212,7 @@ fun SafePath(p: String) {
 }
 
 fun TryRename(src: String, dst: String, replace: Bool) -> Bool {
-	SafePath(src)
-	SafePath(dst)
-	MoveOnDisk(src,dst,replace)
+	WorkspaceMoveError(src,dst,replace) == 0
 }
 
 // Callers must validate both paths before publishing a project or swapping generated directories.
@@ -234,27 +232,26 @@ fun MoveError(src: String, dst: String, replace: Bool) -> U32 {
 	}
 }
 
-// Extracted tools can still be open when tar exits. Retry only access,
-// sharing and lock errors, under the install lock, without replacing a target.
-fun MoveToolDirectory(src: String, dst: String) -> U32 {
-	var code: U32 = 0
-	for attempt in 0..101 {
-		if attempt > 0 { time.SleepMillis(100) }
+// Antivirus and indexers can hold a newly written directory briefly. Only a
+// non-replacing directory move may wait. Check both paths again after waiting.
+fun WorkspaceMoveError(src: String, dst: String, replace: Bool) -> U32 {
+	SafePath(src)
+	SafePath(dst)
+	var code = MoveError(src,dst,replace)
+	if code == 0 || replace || !fs.IsDirectory(Disk(src)) { return code }
+	for _ in 0..100 {
+		if (code != 5 && code != 32 && code != 33) || fs.Exists(Disk(dst)) { break }
+		time.SleepMillis(100)
 		SafePath(src)
 		SafePath(dst)
 		code = MoveError(src,dst,false)
-		if (code != 5 && code != 32 && code != 33) || fs.Exists(Disk(dst)) { break }
 	}
 	code
 }
 
-fun InstallToolDirectory(src: String, dst: String) {
-	let code = MoveToolDirectory(src,dst)
-	Require(code == 0, "Cannot install " + src + " to " + dst + " (Windows " + code.ToString() + ")")
-}
-
 fun Rename(src: String, dst: String, replace: Bool) {
-	Require(TryRename(src, dst, replace), "Cannot move " + src + " to " + dst)
+	let code = WorkspaceMoveError(src,dst,replace)
+	Require(code == 0, "Cannot move " + src + " to " + dst + " (Windows " + code.ToString() + ")")
 }
 
 fun Dir(p: String) {

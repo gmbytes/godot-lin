@@ -25,7 +25,7 @@ _editor: _tools (_native-tool 'tools/editor' 'lin_editor')
 replay *$LIN_ARGS: _tools
     {{tool}} replay
 
-# 在本机和 WASM 验证横竖屏布局、触点与建造位
+# 比对 Windows x64 和 WASM 的纯 Lin 布局计算，Godot 控件用 just test 验证
 test-layout *$LIN_ARGS: _tools
     {{tool}} test-layout
 
@@ -59,6 +59,10 @@ plugin: install
 setup *$LIN_ARGS: _tools _editor
     {{tool}} setup
     {{if LIN_ARGS =~ '(^| )--core($| )' { '' } else { 'node tools/editor/package.mjs' } }}
+
+# 从游戏的 ui.json 和 Godot 场景生成强类型页面、节点与信号绑定
+gen-view *$LIN_ARGS: _tools
+    {{tool}} gen-view
 
 # 刷新开发索引，保留已安装的 VS Code 插件
 index *$LIN_ARGS: _tools
@@ -109,15 +113,14 @@ list: _tools
 paths *$LIN_ARGS: _tools
     {{tool}} paths
 
-# 新建游戏，--orientation auto 自动横竖屏，--output <目录> 独立工程，--config-demo 接入多页 Excel 样例
+# 直接从框架创建无玩法空工程，--orientation auto 自动横竖屏，--output <目录> 独立工程
 [arg('LIN_NEW_ORIENTATION', long='orientation')]
 [arg('LIN_NEW_OUTPUT', long='output')]
 [arg('LIN_NEW_HELP', long='help', short='h', value='1')]
-[arg('LIN_NEW_CONFIG_DEMO', long='config-demo', value='1')]
-new $LIN_NEW_ORIENTATION='landscape' $LIN_NEW_OUTPUT=':workspace:' $LIN_NEW_HELP='' $LIN_NEW_CONFIG_DEMO='' *$LIN_ARGS: _tools
+new $LIN_NEW_ORIENTATION='landscape' $LIN_NEW_OUTPUT=':workspace:' $LIN_NEW_HELP='' *$LIN_ARGS: _tools
     {{tool}} new
 
-# 用当前框架隔离验证移出的游戏目录。--apply 仅在签名匹配且测试通过后同步生成目录
+# 用当前框架验证相对路径下的游戏或独立工程。--apply 仅用于直接指定的游戏目录
 [arg('LIN_UPDATE_APPLY', long='apply', value='1')]
 [arg('LIN_UPDATE_KEYS', long='key-dir')]
 update-framework $LIN_GAME_DIR $LIN_UPDATE_APPLY='' $LIN_UPDATE_KEYS='': _tools
@@ -196,7 +199,7 @@ updates *$LIN_ARGS: _tools
 services *$LIN_ARGS: _tools
     {{tool}} services
 
-# 检查工程，可加 --api 和 --starter
+# 检查工程，可加 --api 和 --blank
 check *$LIN_ARGS: _tools
     {{tool}} check
 
@@ -212,8 +215,9 @@ packages *$LIN_ARGS: _tools
 bundle *$LIN_ARGS: _tools
     {{tool}} bundle
 
-# 校验本地 Tower 八波结果
-verify-tower: install
+# 校验 Tower 八波结果。默认扫描所有现有日志，可用 -p windows,web,web-2d,wechat 指定一组平台
+[arg('LIN_VERIFY_PLATFORMS', long='platform', short='p')]
+verify-tower $LIN_VERIFY_PLATFORMS='all': install
     {{compiler}} run examples/tower/tools/verify.lin
 
 # 重新生成示例字体

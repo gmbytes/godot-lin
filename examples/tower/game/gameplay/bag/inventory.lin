@@ -1,0 +1,38 @@
+//! One battle grants two iron swords and one silver sword. All decisions are
+//! deterministic. The caller commits the returned inventory and balance together.
+@file:NoGC
+
+pub const IRON = 1002
+pub const SILVER = 1003
+
+pub struct Inventory {
+    pub iron: I64 = 2
+    pub silver: I64 = 1
+}
+
+pub struct Receipt {
+    pub inventory: Inventory
+    pub coins: I64
+}
+
+def Inventory {
+    pub fun Count(self, id: I64) -> I64 {
+        if id == IRON { return self.iron }
+        if id == SILVER { return self.silver }
+        0
+    }
+
+    pub fun Use(self, id: I64, price: I64, balance: I64) -> ?Receipt {
+        let reward = Reward(price)
+        if self.Count(id) <= 0 || reward <= 0 || balance < 0 || balance > 2147483647 - reward { return .None }
+        var next = self
+        if id == IRON { next.iron -= 1 } else { next.silver -= 1 }
+        .Some(Receipt{inventory:next;coins:balance+reward})
+    }
+}
+
+// Demo exchange rate. UI policies never authorize a transaction.
+pub fun Reward(price: I64) -> I64 {
+    if price < 10 || price > 1000000 { return 0 }
+    price / 10
+}

@@ -1,0 +1,102 @@
+//! Page snapshots never retain a managed reference, Variant or native object pointer.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub const UI_CREATE = 1
+pub const UI_OPEN = 2
+pub const UI_SHOW = 3
+pub const UI_HIDE = 4
+pub const UI_CLOSE = 5
+pub const UI_DESTROY = 6
+pub const UI_LAYOUT = 7
+pub const UI_REFRESH = 8
+pub const UI_BACK = 9
+pub const UI_FAILED = 10
+
+pub struct UIRequest {
+    pub id: I32 = 0
+    pub arg: I64 = 0
+    pub hasArg: Bool = false
+}
+
+struct UIPlan {
+    layer: I64 = 0
+    shared: Bool = false
+    borrowed: Bool = false
+    cache: Bool = false
+    modal: Bool = false
+    parameter: Bool = false
+    content: I32 = -1
+    focus: I32 = -1
+    events: I64 = 0
+    back: I64 = 0
+    watch: I64 = 0
+}
+
+pub struct UIPage {
+    pub id: I32 = 0
+    pub root: I64 = 0
+    pub arg: I64 = 0
+    pub open: Bool = false
+    pub visible: Bool = false
+    pub refreshes: I64 = 0
+    pub layouts: I64 = 0
+    owner: I32 = 0
+    context: I32 = 0
+}
+
+def UIPage {
+    // Holding a snapshot across a close/reopen does not grant access to the new owner.
+    pub fun Owner(self) -> I32 {
+        if self.owner > 0 && self.context == ContextId() && PageDefined(self.id) &&
+            self.owner == Current().views[self.id].state.owner && (godot.Node{id:self.root}).IsValid() { return self.owner }
+        0
+    }
+}
+
+struct UIView {
+    state: UIPage = UIPage{}
+    nodes: Array[I64,VIEW_WIDTH] = Array.Zero()
+    signals: Array[I32,VIEW_WIDTH] = Array.Zero()
+    dirty: Bool = false
+    layout: I64 = 0
+}
+
+pub struct UIEvent {
+    pub op: I64 = 0
+    pub phase: I64 = 0
+    pub page: UIPage = UIPage{}
+}
+
+pub fun PageDefined(id: I32) -> Bool { id > 0 && id < VIEW_COUNT }
+
+pub fun GetPage(id: I32) -> UIPage {
+    if !PageDefined(id) { return UIPage{} }
+    Current().views[id].state
+}
+
+pub fun ViewNode(id: I32, slot: I32) -> I64 {
+    if !PageDefined(id) || slot < 0 || slot >= VIEW_WIDTH { return 0 }
+    Current().views[id].nodes[slot]
+}
+
+pub struct ScrollContainer {
+    pub id: I64 = 0
+}
+
+def ScrollContainer {
+    pub fun Offset(self) -> I64 {
+        let mark = godot.Mark()
+        defer { godot.ReleaseTo(mark) }
+        if !(godot.Node{id:self.id}).IsValid() { return 0 }
+        godot.Obj(self.id).Call("get_v_scroll").Integer()
+    }
+    pub fun ScrollTo(self, y: I64) -> Bool {
+        let mark = godot.Mark()
+        defer { godot.ReleaseTo(mark) }
+        if y < 0 || !(godot.Node{id:self.id}).IsValid() { return false }
+        _ = godot.Obj(self.id).Call("set_v_scroll",godot.Int(y))
+        true
+    }
+}

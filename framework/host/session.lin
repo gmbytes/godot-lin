@@ -1,0 +1,254 @@
+//! Managed game boundary. The framework has no access to Game or any GC pointer.
+@file:Unsafe
+import godot
+import services
+import std.ffi
+
+struct GameVM {
+    node: godot.Node
+    token: I32
+    game: ?^Game = .None
+    presented: Bool = false
+}
+
+fun VmBytes(value: godot.V, limit: I64) -> List[U8] {
+    let bytes: List[U8] = []
+    var empty: U8 = 0
+    let n = value.Copy(&empty,0)
+    if n <= 0 || n > limit { return bytes }
+    for _ in 0..n { bytes.Push(0) }
+    fixed (bytes) { if value.Copy(bytes.AsPtr(),n) != n { bytes.Clear() } }
+    bytes
+}
+
+fun VmString(value: godot.V) -> String {
+    var buf: Array[U8,4096] = Array.Zero()
+    let n = value.Copy(buf.AsPtr(),buf.Len())
+    if n <= 0 || n > buf.Len() { return "" }
+    ffi.StringFromBytes(buf.AsPtr(),n)
+}
+
+fun CommandVM(vm: ^GameVM, op: I64, first: I64, second: I64) -> I64 {
+    if op <= 0 || EditorStopped() { return -1 }
+    if let .Some(game) = vm.game {
+        let mark = godot.Mark()
+        let previous = services.SwapServices(vm.token)
+        defer { godot.ReleaseTo(mark); _ = services.SwapServices(previous) }
+        // A synthetic cancelled release only resets the native GUI capture.
+        if services.CancellingPointer() { return 0 }
+        if services.PageCommand(op) { return 0 }
+        return OnCommand(game,op,first,second)
+    }
+    -1
+}
+
+// Each pump commits navigation before callbacks run. Work submitted by a
+// callback remains in the next pump, never re-entering the current transition.
+fun FlushViews(game: ^Game) {
+    services.ScheduleViews()
+    let pending = services.PendingUI()
+    for _ in 0..pending {
+        let mark = godot.Mark()
+        let event = services.BeginUIEvent()
+        if event.op > 0 {
+            let result = OnCommand(game,event.op,event.phase,event.page.arg)
+            services.EndUIEvent(result > 0)
+        }
+        godot.ReleaseTo(mark)
+    }
+}
+
+fun ApplyProfile(game: ^Game,id: I64) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let change = services.Prepare(id)
+    if change.version != id || change.version < 0 || !ValidateProfile(change.data) { return false }
+    if !SwitchRules(game,id,change.patch,change.functions,change.code) { return false }
+    services.Confirm(change)
+    OnProfile(game,id,change.data)
+    _ = OnCommand(game,0,0,0)
+    services.VersionChanged(true,false)
+    Trace("[INFO] Version "+I64ToString(id))
+    true
+}
+
+fun ActivateUpdate(game: ^Game) -> Bool {
+    if !services.UpdateReady() { return false }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let id = services.UpdateVersion()
+    let prior = services.Prepare(services.Profile())
+    if prior.version < 0 { services.RejectUpdate(services.BAD_ACTIVATION); return false }
+    if !services.StageCatalog() { return false }
+    let next = services.Prepare(id)
+    if next.version != id || !ValidateProfile(next.data) {
+        services.RejectUpdate(services.BAD_ACTIVATION)
+        return false
+    }
+    let previousTables = game.tables
+    let nextTables = match ReadTables(.Some(previousTables)) {
+        .Some(tables) => tables
+        .None => { services.RejectUpdate(services.BAD_ACTIVATION); return false }
+    }
+    // A data-only update with the same patch must not reload managed functions.
+    let same = next.version == prior.version && next.patch == prior.patch && (next.patch == 0 || services.Same(services.Digest(prior.code),services.Digest(next.code)))
+    if !services.ArmUpdate() { services.RejectUpdate(services.UPDATE_IO); return false }
+    if !same && !SwitchRules(game,id,next.patch,next.functions,next.code) {
+        if CurrentPatch() != prior.patch { _ = SwitchRules(game,prior.version,prior.patch,prior.functions,prior.code) }
+        services.RejectUpdate(services.BAD_ACTIVATION)
+        return false
+    }
+    game.tables = nextTables
+    services.Confirm(next)
+    OnProfile(game,id,next.data)
+    let applied = OnCommand(game,0,0,0) >= 0
+    if !applied || !services.CommitUpdate() {
+        services.RejectUpdate(if applied { services.UPDATE_IO } else { services.BAD_ACTIVATION })
+        let restored = same || SwitchRules(game,prior.version,prior.patch,prior.functions,prior.code)
+        if !restored { Trace("ERROR: Failed to restore previous rules"); services.Quit(1); return false }
+        game.tables = previousTables
+        OnProfile(game,prior.version,prior.data)
+        _ = OnCommand(game,0,0,0)
+        return false
+    }
+    services.VersionChanged(!same || next.version != prior.version,false)
+    NotifyTables(game,previousTables.release)
+    Trace("LIN_UPDATE version="+I64ToString(id)+" generation="+I64ToString(services.Generation()))
+    true
+}
+
+fun SetupUpdates() {
+    let args = godot.Singleton("OS").Call("get_cmdline_user_args")
+    for i in 0..args.Size() {
+        let value = args.At(i)
+        if value.Call("begins_with",godot.Str("--watch=")).Boolean() {
+            if services.Watch(value.Call("substr",godot.Int(8))) { return }
+        }
+    }
+    let origin = UpdateOrigin()
+    if origin != "" && !services.ScheduleUpdate(godot.Str(origin)) {
+        _ = services.Log("Update","Could not schedule update check")
+    }
+}
+
+fun ServiceTick(game: ^Game) {
+    let pending = services.Updating()
+    services.Pump()
+    if services.UpdateReady() { _ = ActivateUpdate(game) }
+    if pending && !services.Updating() {
+        let status = services.UpdateStatus()
+        if status < 0 && status != services.NO_RECEIPT && status != services.STALE_UPDATE && status != services.OUTSIDE_ROLLOUT {
+            Trace("LIN_UPDATE_REJECTED code="+I64ToString(status as I64))
+        }
+    }
+    let n = services.Pending()
+    for _ in 0..n {
+        let mark = godot.Mark()
+        let response = services.Receive()
+        if response.action > 0 && !EditorNotice(response) {
+            services.SetReply(response.payload.Read())
+            _ = OnCommand(game,response.action as I64,response.status as I64,response.source as I64)
+            services.ClearReply()
+        }
+        _ = response.payload.Release()
+        godot.ReleaseTo(mark)
+    }
+}
+
+fun UpdateViewport(force: Bool) {
+    if !services.RefreshScreen(Portrait(),force) || !services.AutoRotate() { return }
+    let screen = services.Screen()
+    if !screen.ready { return }
+    Trace("LIN_VIEWPORT turn="+I64ToString(screen.turn)+" portrait="+(if screen.portrait { "true" } else { "false" }))
+}
+
+fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
+    if what != 13 && what != 11 && what != 30 && what != 16 && what != -1 && what != -3 && what != 2015 && what != 2014 && what != 2016 && what != 2017 { return }
+    let mark = godot.Mark()
+    let previous = services.SwapServices(vm.token)
+    defer { godot.ReleaseTo(mark); _ = services.SwapServices(previous) }
+    if what == 13 {
+        if godot.Singleton("Engine").Call("is_editor_hint").Boolean() { return }
+        if !services.Boot(test || SuiteBuild()) { Trace("ERROR: Lin context unavailable"); return }
+        if DebugBuild() { services.EnableTimings(true) }
+        let mounted = services.Mount(GameId(),TargetId(),RuleMode(),Fingerprint())
+        if mounted != 0 { Trace("ERROR: Signed package rejected at check " + I64ToString(mounted)); services.Quit(1); return }
+        if services.HasUIMount() && !services.BindUIRoots() {
+            Trace("ERROR: UI mount contract failed at " + VmString(services.MountFailure()))
+            services.Quit(1)
+            return
+        }
+        if Adaptive() { UpdateViewport(true) }
+        if !services.InitializePages() { Trace("ERROR: Shared page initialization failed"); services.Quit(1); return }
+        let game = match ReadTables(.None) {
+            .Some(tables) => NewGame(vm.node,tables)
+            .None => { Trace("ERROR: Generated configuration rejected"); services.Quit(1); return }
+        }
+        vm.game = .Some(game)
+        let rc = OnCommand(game,0,0,0)
+        if rc < 0 || !ApplyProfile(game,0) || !OnReady(game) {
+            Trace("ERROR: Lin game failed to start " + I64ToString(rc))
+            services.ShutdownViews()
+            FlushViews(game)
+            OnStop(game)
+            godot.ResetConnections(vm.node)
+            vm.game = .None
+            services.Quit(1)
+            return
+        }
+        FlushViews(game)
+        if !services.IsTesting() { SetupUpdates() }
+        Trace("LIN_GAME_READY game="+GameId()+" target="+TargetId()+" mode="+RuleMode())
+        _ = vm.node.AsNode2D().QueueRedraw()
+    } else if let .Some(game) = vm.game {
+        if (what == -3 || what == -1) && services.CancellingPointer() { return }
+        if what == 16 && EditorBreak(game) { return }
+        if what == -1 && EditorStopped() { _ = EditorInput(services.UnhandledInput(event)); return }
+        // 第一轮物理回调可能早于 Container 的首次排序，在首帧之后再注入测试事件。
+        if what == 16 && services.IsTesting() && !vm.presented { return }
+        if what == 16 && services.Advance() {
+            if Adaptive() {
+                let start = services.TimingStart()
+                UpdateViewport(false)
+                services.TimingEnd(services.TIME_LAYOUT,start)
+            }
+            let cancel = services.TakeCancellation()
+            if cancel.cancelled { OnInput(game,cancel) }
+            if SuiteBuild() { RunSuite(game); return }
+            ServiceTick(game)
+            if services.IsTesting() {
+                if services.Ticks() == 1 { RunSmoke(game) } else { services.FinishTest() }
+            } else {
+                let start = services.TimingStart()
+                OnTick(game)
+                FlushViews(game)
+                services.TimingEnd(services.TIME_GAME,start)
+            }
+        } else if what == 30 {
+            vm.presented = true
+            OnDraw(game)
+            if services.FirstDraw() { Trace("LIN_GAME_DRAWN game="+GameId()+" target="+TargetId()+" time_ms="+I64ToString(services.Milliseconds())) }
+        } else if what == -3 {
+            let cancel = services.TakeCancellation()
+            if cancel.cancelled { OnInput(game,cancel) }
+            services.ObserveInput(event)
+        } else if what == -1 {
+            let input = services.UnhandledInput(event)
+            if input.kind > 0 && !EditorInput(input) && !services.PageInput(input) && (!Adaptive() || services.Screen().ready) { OnInput(game,input) }
+        } else if what == 11 {
+            EditorRelease()
+            services.ShutdownViews()
+            FlushViews(game)
+            OnStop(game)
+            godot.ResetConnections(vm.node)
+            services.Drain()
+            vm.game = .None
+        } else if what >= 2014 && what <= 2017 {
+            let hidden = what == 2015 || what == 2017
+            if services.Suspend(hidden) {
+                if !hidden && Adaptive() { UpdateViewport(true) }
+                OnPause(game,hidden)
+            }
+        }
+    }
+}

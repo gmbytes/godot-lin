@@ -137,7 +137,11 @@ fun CheckApiClasses() {
     let work = Temp(API_ROOT)
     StageBinding(work,false,[],true)
     StageServices(work,ServiceSources())
-    StageFeatures(work,Features(STARTER),false)
+    let blank = Temp(CACHE)
+    defer { RemoveTree(blank) }
+    InitGame(blank,"blank","landscape")
+    StageFeatures(work,Features(blank),false)
+    StageViews(blank,Features(blank),work)
     Run(Compiler(),["check",work + "/godot","--deny-warnings"],"",API_ROOT + "/classes.log")
     Run(Compiler(),["check",work + "/services","--deny-warnings"],"",API_ROOT + "/services.log")
     let wasm = work + "/wasm"
@@ -164,12 +168,7 @@ fun CheckScenes() {
 	// Binding regression uses only a temporary engine fixture, no project scaffolding.
 	let folder = tmp + "/fixture"
 	let editor = folder + "/godot"
-	for sub in ["fixed/game_rules_base","resources","hot"] {
-		Tree(STARTER + "/" + sub, folder + "/" + sub, [".godot",".lin"])
-	}
-	for file in ["game.json","godot/project.godot"] {
-		Write(folder + "/" + file, Read(STARTER + "/" + file).Replace("@ID@", id))
-	}
+	InitGame(folder,id,"landscape")
 	// 容量用例要占满宿主的 256 个连接槽，独立场景无需模板的公共弹窗信号。
 	let config = Json(folder + "/game.json")
 	Items(config.Get("features")).Clear()
@@ -262,10 +261,9 @@ fun RuntimeChecks(g: Game,cmd: String,stress: Bool) {
 }
 
 // Exercise user-provided minimum capacities through the real manifest parser.
-// Keep both the generated files and the service build outside the starter tree.
-fun CheckStarterMinimum(tmp: String,id: String,keys: String) {
+fun CheckBlankMinimum(tmp: String,id: String,keys: String) {
 	let folder = tmp + "/minimum"
-	RenderStarter(folder,id,"landscape")
+	InitGame(folder,id,"landscape")
 	let manifest = folder + "/game.json"
 	let cfg = Json(manifest)
 	let low = json.JsonValue.Parse("{\"entities\":8,\"mounts\":8,\"listeners\":8,\"timers\":8,\"requests\":8,\"notices\":16,\"assets\":8,\"leases\":8,\"cache_mib\":1}")
@@ -273,23 +271,21 @@ fun CheckStarterMinimum(tmp: String,id: String,keys: String) {
 	Write(manifest,cfg.Stringify())
 	let plan = Features(folder)
 	Require(plan.capacity.Contains("CAP_ENTITIES: I32 = 8\n") && plan.capacity.Contains("CAP_CACHE_MIB: I32 = 1\n"),
-		"Starter minimum capacity fixture missing")
+		"Blank minimum capacity fixture missing")
 	let small = LoadGame(id,folder,tmp + "/minimum_products/" + id,keys,"windows")
 	RuntimeChecks(small,"services",false)
-	Println("PASS starter minimum capacities and 1 MiB cache")
+	Println("PASS blank game minimum capacities and 1 MiB cache")
 }
 
-fun CheckStarter(platform: String,orientation: String) {
+fun CheckBlank(platform: String,orientation: String) {
 	let tmp = Temp("bin/games")
-	let id = "starter"
-	let rendered = orientation != ""
-	let folder = if rendered { tmp + "/template" } else { STARTER }
-	if rendered {
-		RenderStarter(folder,id,orientation)
-		CheckGame(folder)
-	}
+	let id = "blank"
+	let folder = tmp + "/blank"
+	let mode = if orientation == "" { "landscape" } else { orientation }
+	PrepareGame(folder,id,mode)
+	CheckGame(folder)
 	var g = LoadGame(id,folder,tmp + "/products/" + id, "keys/tests/" + id,platform)
-	Require(g.profiles.Len() == 1 && g.orientation == (if rendered { orientation } else { "landscape" }), "Unexpected starter orientation or baseline")
+	Require(g.profiles.Len() == 1 && g.orientation == mode, "Unexpected blank game orientation or baseline")
 	if g.target == WEB {
 		ExportGame(g, true)
 		if g.platform == "wechat" {
@@ -302,14 +298,14 @@ fun CheckStarter(platform: String,orientation: String) {
 		g.editor = Materialize(g,false)
 		ImportProject(g.editor,g.root + "/import.log")
 		Smoke(g,1)
-		Require(Files(g.packages + "/hot",[]).Len() == 0,"Starter contains an unexpected patch")
-		if platform == "windows" && !rendered {
+		Require(Files(g.packages + "/hot",[]).Len() == 0,"Blank contains an unexpected patch")
+		if platform == "windows" && orientation == "" {
 			for suite in ["services","live","updates"] { RuntimeChecks(g,suite,false) }
-			CheckStarterMinimum(tmp,id,g.keys)
+			CheckBlankMinimum(tmp,id,g.keys)
 		}
 	}
 	RemoveTree(tmp)
-	Println("PASS starter v0 " + g.orientation + (if rendered { " (new template rendering)" } else { " (template only)" }))
+	Println("PASS blank game v0 " + g.orientation)
 }
 
 fun IsExact(p: String) -> Bool {
@@ -332,7 +328,8 @@ fun CheckGameLayout(folder: String) {
 	CheckDisplay(folder + "/godot",Orientation(Json(folder + "/game.json")))
 	_ = GameSources(folder)
 	let features = Features(folder)
-	for item in ["game.json", "fixed/game_bootstrap/main.lin", "fixed/game_state/state.lin", "fixed/game_rules_base", "godot/main.tscn", "godot/project.godot", "fixed/game_bootstrap/smoke.lin", "fixed/game_bootstrap/screen.lin"] {
+	_ = CompileViews(folder,features)
+	for item in ["game.json", "game/bootstrap/main.lin", "game/state/state.lin", "game/rules", "godot/main.tscn", "godot/project.godot"] {
 		Require(IsExact(folder + "/" + item), "Missing " + folder + "/" + item)
 	}
 	for module in ModuleNames() {
@@ -344,7 +341,7 @@ fun CheckGameLayout(folder: String) {
 	for name in ManagedGameDirs() {
 		let dir = folder + "/godot/" + name
 		SafePath(dir)
-		Require(!fs.Exists(dir) || folder != STARTER && fs.Exists(dir + "/.lin_generated"), "Unmanaged editor files: " + dir)
+		Require(!fs.Exists(dir) || fs.Exists(dir + "/.lin_generated"), "Unmanaged editor files: " + dir)
 	}
 	let editor = folder + "/godot"
 	for file in Files(editor, EditorSkip(editor)) {
@@ -359,7 +356,7 @@ fun CheckGameLayout(folder: String) {
 			if ref.StartsWith("framework/") {
 				Require(Has(features.assets,ref.Slice(10,ref.Len())),"Undeclared shared scene: " + ref)
 			}
-			let dest = if ref.StartsWith("framework/") { FIXED + "/" + ref.Slice(10, ref.Len()) } else { editor + "/" + ref }
+			let dest = if ref.StartsWith("framework/") { SharedAsset(ref.Slice(10,ref.Len())) } else { editor + "/" + ref }
 			Require(IsExact(dest), "Case or path mismatch: " + file + " -> " + item)
 		}
 	}
@@ -440,6 +437,7 @@ fun CheckWorkspace() {
 		if fs.Exists(recipe) { CheckBuildFile(recipe) }
 	}
 	CheckFeatureContracts()
+	if fs.Exists("plan.md") { Links("plan.md") }
 	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/nodes.lin", "src/instances.lin", "src/lifecycle.lin", "src/web.lin", "src/codes.lin", "src/routes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml", "tools/bindgen/host_api.lin", "tools/bindgen/host_web.lin"] {
 		Require(IsExact(BINDING + "/" + part), "Missing Godot.Lin binding: " + part)
 	}
@@ -453,7 +451,7 @@ fun CheckWorkspace() {
 			Links(file)
 		}
 	}
-	for name in ["tools", "tests", "docs", FIXED, PLATFORMS, STARTER, GAME_HOST, "tools/workspace/lin.toml", "tools/workspace/src/main.lin", "tools/workspace/src/bundle.lin", "tools/shared", "tools/just", "tools/workspace/src/release.lin", "tests/platforms", "tests/runtime"] {
+	for name in ["tools", "tests", "docs", FRAMEWORK, PLATFORMS, GAME_HOST, "tools/workspace/lin.toml", "tools/workspace/src/main.lin", "tools/workspace/src/bundle.lin", "tools/shared", "tools/just", "tools/workspace/src/release.lin", "tests/platforms", "tests/runtime"] {
 		Require(IsExact(name), name)
 	}
 	for file in Entries("tools") {
@@ -475,9 +473,9 @@ fun CheckWorkspace() {
 			skip.Push(part)
 		}
 	}
-	CheckGame(STARTER)
-	for name in ["native", "web", "session", "config", "bytecode", "preset"] {
-		Require(IsExact(GAME_HOST + "/" + name + ".lin"), "Missing game host template: " + name)
+	CheckNewLayout(false)
+	for name in ["native.lin", "web.lin", "session.lin", "config.lin", "controls.lin", "bytecode.lin", "preset.lin", "empty_cfg/lin.toml", "empty_cfg/src/tables.lin"] {
+		Require(IsExact(GAME_HOST + "/" + name), "Missing game host source: " + name)
 	}
 	let seen: Set[String] = Set.New()
 	for dir in SourceFolders() {
@@ -487,7 +485,8 @@ fun CheckWorkspace() {
 			seen.Add(file.ToLower())
             let ext = path.Path.New(file.ToLower()).Ext()
             Require(!Has([".gd",".gdc",".gde"], ext) && !file.EndsWith(".gd.uid"), "GDScript is outside the Lin runtime contract: " + file)
-            if file.EndsWith(".lin") && (file.StartsWith("framework/bindings/") || file.StartsWith("framework/fixed/") || file.StartsWith("framework/platforms/")) {
+            // Only the host shares the game's managed Game and cfg.Tables state.
+            if file.EndsWith(".lin") && file.StartsWith(FRAMEWORK + "/") && !file.StartsWith(GAME_HOST + "/") {
                 Require(Has(Read(file).Replace("\r","").Split("\n"),"@file:NoGC"),"Framework file requires @file:NoGC: "+file)
             }
 			for part in file.Split("/") {
@@ -505,5 +504,5 @@ fun CheckWorkspace() {
 			}
 		}
 	}
-	Println("PASS layout, naming and links: " + ids.Len().ToString() + " game(s) and starter")
+	Println("PASS layout, naming and links: " + ids.Len().ToString() + " game(s) and blank game")
 }

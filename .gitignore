@@ -2,7 +2,6 @@
 /bin/
 /examples/*/bin/
 /games/*/bin/
-/framework/templates/starter/bin/
 /keys/
 # Keep old local output ignored on existing checkouts.
 /artifacts/
@@ -17,9 +16,6 @@
 /games/*/godot/framework/
 /games/*/godot/packages/
 /games/*/godot/addons/godot_lin/
-/framework/templates/*/godot/framework/
-/framework/templates/*/godot/packages/
-/framework/templates/*/godot/addons/godot_lin/
 **/.godot/
 **/.lin/
 **/.lin_generated
@@ -62,4 +58,6 @@ Thumbs.db
 *.jks
 *.p12
 *.mobileprovision
-games/
+
+# Workspace-only games are private. A standalone repository tracks its game.
+/games/

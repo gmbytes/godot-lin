@@ -22,7 +22,7 @@ fun BenchInstall(id: String) -> String {
 		let tmp = Temp(BENCH_DEPS)
 		Run("tar.exe", ["-xf",zip,"-C",tmp],"","")
 		Require(fs.Exists(tmp + "/" + Field(spec,"executable")), "Unexpected benchmark archive " + zip)
-		InstallToolDirectory(tmp,path)
+		Rename(tmp,path,false)
 	}
 	Checksum(program,Field(spec,"sha256"))
 	if id == "godot" { Checksum(program.Replace("_console.exe",".exe"),Field(spec,"engine_sha256")) }

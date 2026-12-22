@@ -8,7 +8,7 @@ import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 import {setTimeout as delay} from 'node:timers/promises'
 import {root,slash,engine,inside,temporary,read,write,digest,files} from '../shared/host.mjs'
-import {paths,inputs,snapshot,choose,promote,generated} from './preview.mjs'
+import {paths,inputs,snapshot,choose,promote,previewRoots,ignorePreviewInput} from './preview.mjs'
 
 const [id,...flags]=(process.env.LIN_ARGS||'').trim().split(/\s+/)
 const bench=flags[0]==='--bench'
@@ -78,6 +78,12 @@ class Session {
         await this.startProbe()
         const args=['--path',this.out+'/project','--','--watch='+this.accepted]
         if (check) args.unshift('--headless')
+        if (check && !bench && fs.existsSync(game+'/tests/editor.json')) {
+            for (const arg of JSON.parse(read(game+'/tests/editor.json')).preview_args??[]) {
+                assert(/^--preview-[a-z-]+$/.test(arg),'invalid preview flag')
+                args.push(arg)
+            }
+        }
         this.app=spawn(engine,args,{cwd:root,env:this.env,windowsHide:true,stdio:['ignore','pipe','pipe']})
         this.closed=once(this.app,'close')
         for (const stream of [this.app.stdout,this.app.stderr]) {
@@ -302,14 +308,14 @@ async function watch() {
         if (!closed && ticket!==revision) { clearTimeout(timer); timer=setTimeout(drain,settleMs) }
     }
     try {
-        for (const dir of [game,'framework/fixed','framework/bindings','framework/templates/game_host','plugins/godot-lin-binding/src']) {
+        for (const dir of [game,...previewRoots]) {
             const watcher=fs.watch(inside(root,dir),{recursive:true},(_,file)=>{
                 const path=slash(file||'')
                 if (dir===game && path.startsWith('bin/')) {
                     if(path==='bin/config/data/catalog.json' || path==='bin/config') schedule()
                     return
                 }
-                if (path && (generated(path) || dir===game && !/^(game\.json$|fixed\b|godot\b|hot\b|resources\b)/.test(path))) return
+                if (path && (ignorePreviewInput(dir,path) || dir===game && !/^((?:game|ui)\.json$|game\b|godot\b|hot\b|resources\b)/.test(path))) return
                 schedule()
             })
             watcher.on('error',err=>{console.error(err.message);stop()})

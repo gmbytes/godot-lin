@@ -50,7 +50,7 @@ function sandbox(t) {
 }
 
 function updateExternal(game,options=[],failure) {
-    const child=spawnSync('just',['update-framework',path.resolve(game),...options],
+    const child=spawnSync('just',['update-framework',game,...options],
         {cwd:root,windowsHide:true,encoding:'utf8',timeout:120000})
     if(child.error) throw child.error
     const log=child.stdout+child.stderr
@@ -76,15 +76,35 @@ test('external updates refuse unowned directories, links and unsafe key paths',
     assert.deepEqual(fingerprints(game),before)
 })
 
+test('standalone root rehearsal requires one unambiguous game and never rewrites a version lock',
+    {skip:process.env.LIN_TEST_SOURCE==='standalone'},t=>{
+    const tmp=sandbox(t), project=tmp+'/独立游戏/client tree', rel=path.relative(root,project)
+    save(project+'/framework.lock.json',{version:'1.2.3'})
+    for (const id of ['demo_a','demo_b']) save(project+'/games/'+id+'/game.json',{product:id})
+    const before=fingerprints(project)
+    updateExternal(rel,[],/Multiple games/)
+    updateExternal(rel,['--apply'],/Locked project/)
+    assert.deepEqual(fingerprints(project),before)
+    save(project+'/games/demo_a/game.json',{product:'wrong_id'})
+    updateExternal(rel,[],/Game ID does not match/)
+})
+
 test('a moved game can rehearse, update and keep its identity without leaking private files',
     {skip:process.env.LIN_TEST_SOURCE==='standalone'||!exists(engine)},t=>{
     const tmp=sandbox(t),game=tmp+'/目录/client & game',id='detached_game'
     const editor=game+'/godot',addon=editor+'/addons/godot_lin',pkg=editor+'/packages'
-    const sdk=tmp+'/目录/sdk'
-    const created=spawnSync('just',['new',id,'--output',sdk],{cwd:root,windowsHide:true,encoding:'utf8',timeout:90000})
+    const sdk=tmp+'/目录/client project', relocated=tmp+'/新位置/renamed game'
+    const created=spawnSync('just',['new',id,'--output',path.relative(root,sdk)],{cwd:root,windowsHide:true,encoding:'utf8',timeout:90000})
     if(created.error) throw created.error
     assert.equal(created.status,0,created.stdout+created.stderr)
-    fs.renameSync(inside(tmp,sdk+'/games/'+id),inside(tmp,game))
+    const locked=fingerprints(sdk)
+    fs.mkdirSync(path.dirname(inside(tmp,relocated)),{recursive:true})
+    fs.renameSync(inside(tmp,sdk),inside(tmp,relocated))
+    const checked=updateExternal(path.relative(root,relocated))
+    assert.match(checked,/FRAMEWORK_RESULT PASS/)
+    assert.match(checked,/Check only/)
+    assert.deepEqual(fingerprints(relocated),locked)
+    fs.renameSync(inside(tmp,relocated+'/games/'+id),inside(tmp,game))
     write(game+'/docs/note.md','authored')
     write(editor+'/.godot/local','cache')
     // The Godot editor saves the default horizontal orientation implicitly.
@@ -94,8 +114,8 @@ test('a moved game can rehearse, update and keep its identity without leaking pr
     const verifyOriginal=()=>{
         for(const [file,sum] of Object.entries(original)) assert.equal(digest(game+'/'+file),sum,file)
     }
-    const rehearsal=updateExternal(game)
-    assert.match(rehearsal,/STARTER_RESULT PASS/)
+    const rehearsal=updateExternal(path.relative(root,game))
+    assert.match(rehearsal,/FRAMEWORK_RESULT PASS/)
     assert.match(rehearsal,/Check only/)
     assert.deepEqual(fingerprints(game),original)
     const report='bin/reports/framework/'+id+'/verification.json'
@@ -128,7 +148,7 @@ test('a moved game can rehearse, update and keep its identity without leaking pr
     const signed=fingerprints(game)
     updateExternal(game,apply,/Signing key mismatch/)
     assert.deepEqual(fingerprints(game),signed)
-    const invalid=game+'/fixed/game_bootstrap/main.lin'
+    const invalid=game+'/game/bootstrap/main.lin'
     write(invalid,read(invalid)+'\ninvalid lin source\n')
     const edited=fingerprints(game)
     const failed=updateExternal(game,[],/Failed:/)
@@ -149,10 +169,25 @@ function mounted(game) {
     return hud
 }
 
-function independentStarter(game) {
-    const hud=mounted(game)
-    assert.deepEqual([...hud.matchAll(/\[node name="([^"]+)" type="\w*Button"/g)].map(row=>row[1]),['Settings'])
-    for(const dir of [game+'/fixed',game+'/godot',game+'/resources']) {
+function checkHostPackage(entries) {
+    const sources=['native.lin','web.lin','session.lin','config.lin','controls.lin','bytecode.lin',
+        'preset.lin','empty_cfg/lin.toml','empty_cfg/src/tables.lin']
+    for(const name of sources) assert(entries.has('framework/host/'+name),name)
+    const directories=new Set([...entries.keys()].filter(key=>/^framework\/[^/]+\//.test(key)).map(key=>key.split('/')[1]))
+    assert.deepEqual([...directories].sort(),['bindings','game','host','platforms'])
+}
+
+function independentGame(game) {
+    assert.equal(json(game+'/game.json').require_tables,false)
+    assert(!exists(game+'/bin/config'))
+    assert.match(read(game+'/game/bootstrap/config_bridge.lin'),/ValidateTables\(tables: \^cfg\.Tables\) -> Bool \{ true \}/)
+    const scene=read(game+'/godot/main.tscn')
+    assert.match(scene,/res:\/\/framework\/ui\/mount\/ui_root\.tscn/)
+    assert.deepEqual([...scene.matchAll(/\[node name="([^"]+)"/g)].map(m=>m[1]),['Game','SceneRoot','UIRoot','Runtime'])
+    assert.deepEqual(json(game+'/ui.json'),{pages:{}})
+    for (const file of ['godot/ui/hud.tscn','godot/view/target.tscn','game/gameplay/aim','game/ui/home.lin','resources/textures/star.png','resources/audio/point.wav'])
+        assert(!exists(game+'/'+file),file)
+    for(const dir of [game+'/game',game+'/godot',game+'/resources']) {
         for(const [name,file] of files(dir,p=>p.split('/').includes('.lin'))) {
             if(!/\.(lin|tscn|tres|godot|json)$/.test(name)) continue
             assert.doesNotMatch(read(file),/tower|battlefield|HudAction|Quick(Pick|Bloom|Solar)|%([A-Z]\w*Plot|Go|Wind|Frost|Flame|Pause|History|Initial|Bloom|Solar)|苔光防线|造塔|开波|选位|战报/i,file)
@@ -182,16 +217,27 @@ test('just new --output creates an isolated, locked game without overwriting a d
     const args=['--orientation','portrait','--output','../my_game']
     create(args)
     const project=game+'/games/my_game', config=json(project+'/game.json')
-    independentStarter(project)
+    independentGame(project)
     assert.equal(config.product,'my_game')
     assert.equal(config.display.orientation,'portrait')
-    assert(!config.require_tables && !exists(project+'/bin/config'))
-    assert.match(read(project+'/fixed/game_state/state.lin'),/tables:\s*\^cfg\.Tables/)
-    assert.match(read(project+'/fixed/game_bootstrap/main.lin'),/NewGame\(root: godot\.Node, tables: \^cfg\.Tables\)/)
-    assert(exists(project+'/fixed/game_bootstrap/config_bridge.lin'))
+    assert.match(read(project+'/game/state/state.lin'),/tables:\s*\^cfg\.Tables/)
+    assert.match(read(project+'/game/bootstrap/main.lin'),/NewGame\(root: godot\.Node, tables: \^cfg\.Tables\)/)
     assert.match(read(project+'/godot/project.godot'),/viewport_width=1080\r?\nwindow\/size\/viewport_height=1920/)
     assert.match(read(project+'/godot/project.godot'),/window\/handheld\/orientation=1/)
     assert.match(read(game+'/justfile'),/exec test my_game/)
+    assert.match(read(game+'/justfile'),/exec gen-view my_game/)
+    // The framework checkout keeps local games private. Its standalone SDK
+    // must track the game but keep keys and all regenerated output private.
+    const git=(args)=>spawnSync('git',args,{cwd:game,windowsHide:true,encoding:'utf8'})
+    const init=git(['init','--quiet','--initial-branch=main'])
+    assert.equal(init.status,0,init.stderr)
+    const tracked=['games/my_game/game.json','games/my_game/ui.json','games/my_game/game/bootstrap/main.lin',
+        'games/my_game/godot/main.tscn','games/my_game/hot/game_logic/.keep','vendor/framework-1.2.3.zip']
+    const ignored=['games/my_game/godot/framework/ui/mount/ui_root.tscn','games/my_game/godot/packages/manifest.json',
+        'games/my_game/bin/config/data/catalog.json','bin/cache/a','keys/games/my_game/secret','framework/lin.toml']
+    const result=git(['check-ignore','--no-index','--',...tracked,...ignored])
+    assert.equal(result.status,0,result.stderr)
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/),ignored)
     for(const file of ['bootstrap/workspace/src/main.lin','.gitignore','games/my_game/hot/game_logic/.keep'])
         assert(exists(game+'/'+file),file)
     const lock=json(game+'/framework.lock.json'), sdk=game+'/vendor/framework-'+lock.version
@@ -201,8 +247,7 @@ test('just new --output creates an isolated, locked game without overwriting a d
     assert.equal(digest(sdk+'.zip'),lock.sha256)
     assert.deepEqual(json(sdk+'.json'),lock)
     const kit=readZip(sdk+'.zip')
-    for(const name of ['config.lin','empty_cfg/lin.toml','empty_cfg/src/tables.lin'])
-        assert(kit.has('framework/templates/game_host/'+name),name)
+    checkHostPackage(kit)
     assert(kit.has('sdk.just') && kit.has('plugins/godot-lin-binding/src/scene.lin'))
     assert(kit.has('plugins/godot-lin-binding/tools/bindgen/host_api.lin'))
     assert(![...kit.keys()].some(key=>key.startsWith('tests/bench_api/')))
@@ -229,14 +274,14 @@ test('just new --output creates an isolated, locked game without overwriting a d
     finally { fs.unlinkSync(alias) }
     assert(!exists(game+'/hidden'))
     const landscape=temp+'/目录/second game - desktop'
-    create(['--output',path.resolve(landscape)])
-    independentStarter(landscape+'/games/my_game')
+    create(['--output','../目录/nested/../second game - desktop'])
+    independentGame(landscape+'/games/my_game')
     assert.equal(json(landscape+'/games/my_game/game.json').display.orientation,'landscape')
     assert.deepEqual(json(landscape+'/framework.lock.json'),lock)
     const rotating=temp+'/rotating'
     create(['--orientation','auto','--output',path.resolve(rotating)])
     const auto=rotating+'/games/my_game'
-    independentStarter(auto)
+    independentGame(auto)
     assert.equal(json(auto+'/game.json').display.orientation,'auto')
     const settings=read(auto+'/godot/project.godot')
     assert.match(settings,/viewport_width=1920\r?\nwindow\/size\/viewport_height=1080/)
@@ -248,11 +293,19 @@ test('just new --output creates an isolated, locked game without overwriting a d
     if (dumps.every(file=>exists(file))) {
         for (const file of dumps) write(checkout+'/'+file,fs.readFileSync(file))
         create(['--orientation','auto'])
-        independentStarter(local)
+        independentGame(local)
         for (const name of ['game.json','godot/project.godot'])
             assert.equal(read(local+'/'+name),read(auto+'/'+name))
         assert.match(read(checkout+'/bin/editor/projects.json'),/games\/my_game\//)
-        assert.match(read(checkout+'/bin/editor/projects.json'),/game_host\/empty_cfg\/src\/tables\.lin/)
+        const pairs=json(checkout+'/bin/editor/projects.json').projects.flat()
+        const sources=new Map(pairs)
+        assert(sources.has('framework/host/empty_cfg/src/tables.lin'))
+        const compiled=new Map(json(checkout+'/bin/games/my_game/editor/windows_x86_64/source_map.json'))
+        for(const [input,output] of Object.entries({session:'session',controls:'controls',config:'config',native:'host',bytecode:'policy'})) {
+            const target='src/_'+output+'.lin', src='framework/host/'+input+'.lin'
+            assert.equal(compiled.get(target),src)
+            assert(sources.get(src)?.endsWith('/source/'+target),src)
+        }
         // A clean checkout has the demo's sources, but no exported tables.
         if (exists(checkout+'/examples/tower/game.json')) {
             execute(['index'])
@@ -272,6 +325,39 @@ test('just new --output creates an isolated, locked game without overwriting a d
     delete cfg.features
     save(local+'/game.json',cfg)
     execute(['validate','my_game'],/Automatic rotation requires ui_mount/)
+})
+
+test('Tower verification distinguishes missing, malformed and explicitly unselected logs',
+    {skip:process.env.LIN_TEST_SOURCE==='standalone'||!exists('examples/tower')},t=>{
+    const dir=sandbox(t)
+    for(const file of ['justfile','tools/just/lin.just','plugins/third-party/dependencies.json',
+        'examples/tower/tools/verify.lin','examples/tower/tests/wasm.json'])
+        write(dir+'/'+file,read(file))
+    const lin='/bin/deps/toolchains/lin-'+spec.lin.version+'-windows-x86_64'
+    fs.cpSync(root+lin,dir+lin,{recursive:true})
+    const logs=dir+'/bin/games/tower/'
+    const waves=json('examples/tower/tests/wasm.json').filter(row=>row.command[0]===51)
+        .map(({view})=>'TOWER_WAVE '+[2,1,3,4,5,6].map(i=>view[i]).join(' ')).join('\n')
+    const good=waves+'\nTOWER_RESULT PASS failures=0\n'
+    write(logs+'windows_x86_64/native_test.log',good)
+    write(logs+'web_wasm32/web_test.log',good)
+    write(logs+'linux_x86_64/packaged.log','incomplete run\n')
+    function verify(platform,expected,success=false) {
+        const args=platform?['-p',platform]:[]
+        const child=spawnSync('just',['verify-tower',...args],{cwd:dir,windowsHide:true,encoding:'utf8',timeout:30000})
+        if(child.error) throw child.error
+        const log=child.stdout+child.stderr
+        assert.equal(child.status===0,success,log)
+        assert.match(log,expected)
+    }
+    verify('windows,web',/PASS 2 runs with 8 waves each/,true)
+    verify('',/Incomplete log/)
+    verify('windows,linux',/Incomplete log/)
+    verify('windows,wechat',/Missing log/)
+    verify('windows,windows',/repeated platform/)
+    verify('../other',/Unknown/)
+    write(logs+'linux_x86_64/packaged.log',good)
+    verify('',/PASS 3 runs with 8 waves each/,true)
 })
 
 test('rotation QA requires completed layouts and discards duplicate size callbacks',()=>{
@@ -319,12 +405,12 @@ test('source package excludes credentials, generated files and SDKs',{skip:proce
     for (const file of ['lin.toml','src/scene.lin','src/abi.lin','src/interface.lin','src/native.lin','src/instances.lin','src/lifecycle.lin','src/nodes.lin','src/web.lin','src/values.lin','src/tables.lin','src/codes.lin','src/routes.lin','src/hosted.lin','src/objects.lin','src/resources.lin','src/signals.lin','src/schema.json','tests/nogc.mjs','tests/compat.mjs','web/bridge.js','tests/project/cube.tres','tools/bindgen/main.lin','tools/bindgen/host_api.lin','tools/bindgen/host_web.lin','tests/probe/src/common.lin','tests/web.mjs'])
         assert(entries.has(binding+file),file)
     for (const name of entries.keys()) assert(!name.startsWith(binding+'bin/') && !name.startsWith(binding+'.git/'),name)
-    for (const name of ['justfile','tools/sdk/bootstrap.toml','framework/bindings/ptrcall_native.lin','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/workspace/src/bundle.lin','framework/fixed/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)
+    for (const name of ['justfile','tools/sdk/bootstrap.toml','framework/bindings/ptrcall_native.lin','tools/workspace/lin.toml','tools/workspace/src/main.lin','tools/shared/host.mjs','tools/workspace/src/bundle.lin','framework/lin.toml','plugins/third-party/dependencies.json']) assert(entries.has(name),name)
     assert.match(entries.get('tools/workspace/lin.toml').read().toString(),/godot_bindgen\s*=/)
     assert.doesNotMatch(entries.get('tools/sdk/bootstrap.toml').read().toString(),/godot_bindgen/)
     for (const name of entries.keys()) assert(!/^(keys|bin|games)\/|\/\.git\/|\.pem$|\.keystore$/i.test(name),name)
     for (const name of entries.keys()) assert(!/\.(?:gd|gdc|gde)(?:\.uid)?$/i.test(name),name)
-    for (const name of ['native','web','session','controls','bytecode','preset']) assert(entries.has('framework/templates/game_host/'+name+'.lin'))
+    checkHostPackage(entries)
     assert([...entries.keys()].every(name=>!name.startsWith('runtime/')))
     for (const name of ['main.lin','project.lin','host.lin','elf_entry.s']) assert(entries.has('tools/linker/'+name),name)
     assert(entries.has('tools/workspace/src/host_link.lin'))
@@ -363,7 +449,7 @@ test('Godot bindings are separate from game services and checked with NoGC',()=>
         assert.match(src,/^@file:NoGC$/m,file)
         assert.doesNotMatch(src,/\bGcHandle\b|\bimport (?:services|rules|std\.hot)\b/,file)
     }
-    assert(!exists('framework/fixed/godot_lin/generated/scene.lin'))
+    assert(!exists('framework/godot_lin/generated/scene.lin'))
 })
 
 test('temporary paths must stay inside the workspace cache',()=>{
@@ -384,14 +470,14 @@ test('ZIP round trip with UTF-8 names and empty markers, invalid names and CRC',
         assert.throws(()=>writeZip(file,[...entries,[name,Buffer.alloc(1)]]))
 })
 
-test('starter and Tower route UI through editable Godot scenes',()=>{
-    for (const game of ['framework/templates/starter','examples/tower']) {
+test('Tower routes UI through editable Godot scenes',()=>{
+    for (const game of ['examples/tower']) {
         if (!exists(game)) continue
         const project=read(game+'/godot/project.godot')
         assert.match(project,/^window\/stretch\/mode="canvas_items"$/m)
         assert.match(project,/^window\/stretch\/aspect="expand"$/m)
         assert.match(mounted(game),/name="Settings" type="Button"/)
-        for (const [name,file] of files(game+'/fixed',p=>p.split('/').includes('.lin'))) {
+        for (const [name,file] of files(game+'/game',p=>p.split('/').includes('.lin'))) {
             if (!name.endsWith('.lin')) continue
             const code=read(file)
             assert.doesNotMatch(code,/\bgodot\.(?:Painter|Layer)\b|\b(?:draw_rect|draw_texture|draw_string|draw_circle)\b/,file)
@@ -400,8 +486,8 @@ test('starter and Tower route UI through editable Godot scenes',()=>{
     }
 })
 
-test('shared hierarchy and starter have no example button or command dependencies',()=>{
-    const rootScene=read('framework/fixed/ui/mount/ui_root.tscn')
+test('shared hierarchy and blank game have no example button or command dependencies',()=>{
+    const rootScene=read('framework/game/ui/assets/mount/ui_root.tscn')
     const nodes=[...rootScene.matchAll(/\[node name="([^"]+)" type="(\w+)"(?: parent="([^"]+)")?\]/g)]
     assert.equal(nodes.length,19)
     assert.equal(nodes[0][1],'UIRoot')
@@ -418,12 +504,11 @@ test('shared hierarchy and starter have no example button or command dependencie
     }
     assert.deepEqual(children('UIMain'),['Full','Projected','SafeArea'])
     assert.deepEqual(children('UIMain/SafeArea'),['TopLeft','Top','TopRight','Left','Center','Right','BottomLeft','Bottom','BottomRight'])
-    if(exists('framework/templates/starter')) independentStarter('framework/templates/starter')
-    for(const dir of ['framework/fixed','framework/templates/game_host']) {
-        for (const [name,file] of files(dir,p=>p.split('/').includes('.lin'))) {
-            if(!/\.(lin|tscn|tres|json)$/.test(name)) continue
-            assert.doesNotMatch(read(file),/examples[\\/]tower|TOWER_|HudAction|ASSIST\s*=\s*2050|%QuickPick|%Go"|%Wind"|开波|造塔|苔光防线/i,file)
-        }
+    assert(exists('framework/host/session.lin'))
+    independentGame(process.env.LIN_BLANK_PROJECT)
+    for (const [name,file] of files('framework',p=>p.split('/').includes('.lin')||p==='platforms')) {
+        if(!/\.(lin|tscn|tres|json)$/.test(name)) continue
+        assert.doesNotMatch(read(file),/examples[\\/]tower|TOWER_|HudAction|ASSIST\s*=\s*2050|%QuickPick|%Go"|%Wind"|开波|造塔|苔光防线/i,file)
     }
 })
 
@@ -431,7 +516,7 @@ test('Tower Lin and Godot scene labels have glyphs without a system font',{skip:
     function towerText() {
         let text = '−×＋。！？【】「」·，…　'
         for (let i=32;i<127;i++) text+=String.fromCharCode(i)
-        for (const dir of ['fixed','hot','godot/ui']) {
+        for (const dir of ['game','hot','godot/ui']) {
             for (const [name,file] of files('examples/tower/'+dir,p=>p.split('/').includes('.lin'))) {
                 if (!name.endsWith('.lin') && !name.endsWith('.tscn')) continue
                 for (const match of read(file).matchAll(/"((?:[^"\\\n]|\\.)*)"/gu)) text+=match[1]

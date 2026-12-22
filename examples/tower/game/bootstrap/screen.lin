@@ -1,0 +1,404 @@
+import godot
+import src.ui
+import src.view
+import src.input
+import services
+import std.strings
+import rules
+import src.gameplay.battle
+import src.gameplay.bag
+import src.gameplay.field
+
+fun N(i: I64) -> String { I64ToString(i) }
+
+fun CancelCard(g: ^Game) {
+    g.dragging = -1
+    g.gesture = g.gesture.Cancel()
+}
+
+fun AdvanceCard(g: ^Game,event: services.Input) {
+    if g.dragging < 0 { return }
+    g.gesture = g.gesture.Step(event,g.layout.version,services.Milliseconds())
+    if g.gesture.change == services.GESTURE_HOLD { Tip(g,"拖到空地上松手建造，也可以点选地块") }
+    if !g.gesture.active { g.dragging = -1 }
+}
+
+fun ApplyLayout(g: ^Game) {
+    let screen = services.Screen()
+    if g.layout.version == screen.version { return }
+    let reference = view.World(g.play.b.lane)
+    if screen.ready && !services.StackPortraitRows() {
+        _ = services.SpanMiddleRow(input.ExpandBattle(screen,reference,g.play.b.lane.plots))
+    }
+    var a = services.Screen()
+    if a.grid.centerOnly { a.ready = false }
+    if a.grid.stacked != g.layout.grid.stacked { ui.Invalidate(ui.WATCH_STATS) }
+    g.layout = a
+    g.dirty = true
+    CancelCard(g)
+    g.menuOpen = false
+    _ = g.roster.fieldNode.AsCanvasItem().SetVisible(a.ready)
+    _ = g.report.AsCanvasItem().SetVisible(a.ready && ui.IsVisible(ui.REPORT))
+    ui.Arrange(g.hud,g.report,a)
+    if !a.ready { return }
+    g.world = services.FitWorld(a.field,reference)
+    _ = services.PlaceWorld(g.roster.fieldNode,g.world)
+    view.CoverBackground(g.roster.fieldNode,a,g.world)
+    // 容器在帧末重新排版，下一帧才读取实际控件中心供设备测试使用。
+    g.traces = 1
+}
+
+fun ValidateProfile(data: godot.V) -> Bool {
+    let color = data.Get("accent")
+    color.Type() == 4 && color.Call("is_valid_html_color").Boolean()
+}
+fun OnProfile(g: ^Game,id: I64,data: godot.V) {
+    g.profile = id
+    g.play.b.tuning = TableTuning(g.tables)
+    g.accent = data.Get("accent").Call("trim_prefix",godot.Str("#")).Call("hex_to_int").Integer()
+    g.radius = rules.TouchRadius(61)
+    g.dirty = true
+    Trace("TOWER_PROFILE id="+I64ToString(id)+" damage="+I64ToString(g.play.b.tuning.damage[1])+" reward="+I64ToString(battle.Payout(0))+" tick="+I64ToString(g.play.b.tick))
+}
+// Exercise the real window, container sorting, input transforms and font
+// scaling without editing project.godot or keeping another gameplay scene.
+fun PreviewWindow() {
+    let args = godot.Singleton("OS").Call("get_cmdline_user_args")
+    for i in 0..args.Size() {
+        let arg = args.At(i)
+        let prefix = godot.Str("--preview-size=")
+        if !arg.Call("begins_with",prefix).Boolean() { continue }
+        let parts = arg.Call("trim_prefix",prefix).Call("split",godot.Str("x"))
+        if parts.Size() != 2 || !parts.At(0).Call("is_valid_int").Boolean() || !parts.At(1).Call("is_valid_int").Boolean() { continue }
+        let w = parts.At(0).Call("to_int").Integer()
+        let h = parts.At(1).Call("to_int").Integer()
+        if w < 64 || h < 64 || w > 4096 || h > 4096 { continue }
+        let window = godot.Obj(services.Host().id).Call("get_window")
+        _ = window.Call("set_size",godot.BoxVector2i(godot.Vector2i{x:w as I32;y:h as I32}))
+        _ = services.RefreshScreen(false,true)
+    }
+    if services.HasArg("--large-text") { _ = services.SetTextScale(150) }
+}
+
+fun OnReady(g: ^Game) -> Bool {
+    if !services.Language("zh_cn") || !ui.ConfigureSettings() { return false }
+    g.marker = ui.NewMarker()
+    if !g.marker.handle.Valid() { return false }
+    g.capture = services.HasArg("--preview")
+    if g.capture { PreviewWindow() }
+    ApplyLayout(g)
+    Restore(g)
+    g.previewDetail = services.HasArg("--preview-detail")
+    g.battlePreview = services.HasArg("--battle")
+    if g.capture && services.HasArg("--selection") { _ = Command(g,32) }
+    if g.battlePreview { _ = Command(g,42); _ = Command(g,464); _ = Choose(g,1) }
+    RefreshUI(g)
+    g.bound && field.Valid(g.play.b.lane)
+}
+fun OnTick(g: ^Game) {
+    ApplyLayout(g)
+    if g.previewDetail && ui.SceneInputAllowed() {
+        g.previewDetail = false
+        _ = ui.Open(ui.BagPage()) && ui.Open(ui.ItemDetailPage(bag.IRON))
+    }
+    if ui.IsVisible(ui.SETTINGS) && !g.settingsOpen {
+        g.menuOpen = false
+        g.dirty = true
+        g.settingsOpen = true
+        g.hadSound = services.EffectsEnabled()
+        CancelCard(g)
+        TraceSettings(g)
+        Trace("TOWER_SETTINGS open")
+    } else if g.settingsOpen && !ui.IsVisible(ui.SETTINGS) {
+        g.settingsOpen = false
+        CancelCard(g)
+        Trace("TOWER_SETTINGS closed")
+    } else if g.settingsOpen && g.hadSound != services.EffectsEnabled() {
+        g.hadSound = services.EffectsEnabled()
+        Trace("TOWER_SETTINGS changed")
+    }
+    if g.traces == 2 && g.layout.ready {
+        TraceTargets(g)
+        if g.settingsOpen { TraceSettings(g) }
+        g.traces = 0
+    }
+    g.frameNo += 1
+    if g.capture && g.frameNo == 8 {
+        if services.HasArg("--menu") { _ = HudAction(g,ui.ShowMore) }
+        if services.HasArg("--settings") { _ = ui.Open(ui.SettingsPage()) }
+        if services.HasArg("--instructions") { Popup(g,1) }
+        if services.HasArg("--report") { Popup(g,2) }
+        if services.HasArg("--plots") { Popup(g,4) }
+    }
+    if g.capture && g.frameNo >= 15 {
+        let image = godot.Obj(services.Host().id).Call("get_viewport").Call("get_texture").Call("get_image")
+        let file = if g.battlePreview { "tower_battle.png" } else { "tower.png" }
+        let out = godot.ProjectSettingsApi.GlobalizePath("res://../../../bin/" + file)
+        let saved = godot.ImageApi.SavePng(image,VmString(out))
+        services.Quit(saved ?? 1)
+        return
+    }
+    if g.capture || g.modal != 0 || !g.layout.ready || ui.HasModal() { RefreshUI(g); return }
+    if g.dragging >= 0 {
+        let input = services.LastInput()
+        AdvanceCard(g,if input.kind == 3 { input } else { services.Input{} })
+    }
+    if g.flash > 0 { g.flash -= 1; if g.flash == 0 { g.dirty = true } }
+    if !g.play.paused && !battle.Finished(g.play.b) {
+        if g.play.autoPlay {
+            let before = g.demoTick
+            g.demoTick += g.play.speed
+            if before < 324 && g.demoTick >= 324 { _ = Choose(g,1) }
+            if before < 535 && g.demoTick >= 535 { _ = Choose(g,0) }
+        }
+        if g.play.autoPlay || g.play.b.state == battle.RUNNING { _ = Command(g,11) }
+    }
+    RefreshUI(g)
+}
+
+fun OnDraw(g: ^Game) {
+    // 重排和重绘都由 Godot 延迟执行，下一次物理回调才能读取稳定的容器布局。
+    if g.traces == 1 { g.traces = 2 }
+}
+
+fun CurrentSelection(g:^Game) -> services.WorldAnchor {
+    services.WorldAnchor{scene:g.mapGeneration;subject:g.play.slot;generation:g.selectionGeneration}
+}
+
+fun ProjectSelection(g:^Game,anchor:services.WorldAnchor) -> services.UIProjection {
+    if g.play.slot < 0 || g.play.slot >= field.PLOTS { return services.UIProjection{} }
+    let p = g.play.b.lane.plots[g.play.slot]
+    anchor.Project(g.layout,g.world,CurrentSelection(g),p.x as F64,p.y as F64)
+}
+
+fun RefreshUI(g: ^Game) {
+    let covered = ui.HasModal() || services.ExclusiveActive()
+    if g.covered != covered {
+        g.covered = covered
+        if covered { g.flash = 0 }
+        g.dirty = true
+    }
+    if !g.dirty { return }
+    let device = if !covered && DeviceTest() {
+        "QA    触控 "+N(services.Touches())+"    音频 "+(if g.audioOk { "✓" } else { "–" })+"    写入 "+(if g.writeOk { "✓" } else { "–" })+"    读档 "+N(g.lastSave)+"    恢复 "+N(services.Resumes())
+    } else { "" }
+    let model = UIStatus(g,device)
+    ui.Refresh(g.hud,model,g.marker,ProjectSelection(g,g.selection))
+    g.dirty = false
+}
+
+fun UIStatus(g: ^Game,device: String) -> ui.Status {
+    ui.Status{
+        b:g.play.b; layout:g.layout; card:g.play.card; slot:g.play.slot; profile:g.profile; speed:g.play.speed
+        paused:g.play.paused; autoPlay:g.play.autoPlay; wins:g.play.wins; bestKills:g.play.bestKills; modal:g.modal
+        message:if !g.covered && g.flash > 0 { g.tip } else { "" }; device:device; menu:g.menuOpen
+    }
+}
+
+fun Tip(g: ^Game,text: String) {
+    g.tip = text
+    g.flash = 120
+    g.dirty = true
+}
+
+fun Command(g: ^Game,op: I64) -> I64 {
+    let b = g.play.b
+    let before = b.wave*100000000+b.life*1000000+b.coins*1000+b.kills
+    let cooldown = (b.skill+59)/60
+    let state = b.state
+    let rc = OnCommand(g,op,0,0)
+    if rc >= 0 && op >= 30 && op < 30+field.PLOTS {
+        g.selectionGeneration += 1
+        g.selection = CurrentSelection(g)
+    }
+    if op != 11 {
+        Trace("TOWER_INPUT op="+N(op)+" result="+N(rc)+" tick="+N(b.tick)+" coins="+N(b.coins)+" kills="+N(b.kills)+" paused="+N(if g.play.paused { 1 } else { 0 }))
+        if rc == -6 { Tip(g,"请先选择一位守卫") }
+        if rc == -7 { Tip(g,"金币不足或已满级") }
+        if rc == -8 { Tip(g,"星落还在冷却") }
+        g.dirty = true
+    }
+    if state != b.state || (b.skill+59)/60 != cooldown || before != b.wave*100000000+b.life*1000000+b.coins*1000+b.kills { g.dirty = true }
+    if battle.Finished(b) && OnCommand(g,61,0,0) == 1 { _ = SaveResults(g); Popup(g,3) }
+    rc
+}
+
+fun Choose(g: ^Game,id: I64) -> Bool {
+    let ok = ApplyProfile(g,id)
+    if ok { Tip(g,"已切换   "+ui.RuleName(id)+"规则") } else { Tip(g,"无法切换规则，请检查更新包") }
+    ok
+}
+
+fun Restart(g: ^Game) { ResetBattle(g,g.play.b.lane) }
+
+// 仅在换图成功后开始新局，复用 HUD、战场和场景池。换图必须重新计算相机与触点变换。
+fun SwitchMap(g: ^Game,lane: ^field.Lane) -> Bool {
+    if !field.Valid(lane) { return false }
+    if !view.ApplyMap(g.roster,lane) {
+        _ = view.ApplyMap(g.roster,g.play.b.lane)
+        return false
+    }
+    g.mapGeneration += 1
+    ResetBattle(g,lane)
+    g.layout = services.LayoutSnapshot{}
+    ApplyLayout(g)
+    true
+}
+
+fun OpenSavedMap(g: ^Game) -> Bool {
+    if let .Some(lane) = SavedMap() { return SwitchMap(g,lane) }
+    false
+}
+
+fun ResetBattle(g: ^Game,lane: ^field.Lane) {
+    services.CancelPointer()
+    g.selection = services.WorldAnchor{}
+    g.selectionGeneration += 1
+    g.inventory = bag.Inventory{}
+    ui.Invalidate(ui.WATCH_INVENTORY)
+    g.play.b = battle.NewBattle(lane,TableTuning(g.tables))
+    g.play.paused = false
+    g.play.autoPlay = false
+    g.play.recorded = false
+    g.demoTick = 0
+    g.play.speed = 1
+    g.play.card = -1
+    g.play.slot = -1
+    Popup(g,0)
+    g.flash = 0
+    g.dirty = true
+    _ = Command(g,0)
+    _ = services.TrimPool(0)
+}
+
+fun Go(g: ^Game) {
+    if battle.Finished(g.play.b) { Restart(g) } else if g.play.paused { _ = Command(g,46) } else { _ = Command(g,44) }
+}
+
+fun Popup(g: ^Game,id: I64) {
+    if g.modal == 0 && id > 0 && !ui.Open(ui.ReportPage()) { return }
+    if g.modal > 0 && id == 0 { if !ui.Close(ui.REPORT) { return } }
+    CancelCard(g)
+    g.modal = id
+    ui.Invalidate(ui.WATCH_REPORT)
+    g.menuOpen = false
+    g.dirty = true
+    RefreshUI(g)
+    if id == 4 { g.traces = 1; _ = services.Host().AsNode2D().QueueRedraw() }
+}
+
+fun PressKey(g: ^Game,k: I64) {
+    if k >= 49 && k <= 51 { _ = Command(g,20+k-49) }
+    if k == 32 { Go(g) }
+    if k == 85 { _ = Command(g,40) }
+    if k == 83 { _ = Command(g,41) }
+    if k == 80 { _ = Command(g,46) }
+    if k == 88 { _ = Command(g,45) }
+    if k == 4194305 { _ = Command(g,43) }
+    if k == 4194333 { _ = Command(g,42) }
+    if k == 4194336 { _ = Choose(g,1) }
+    if k == 4194337 { _ = Choose(g,0) }
+    if k == 79 { _ = ui.Open(ui.SettingsPage()) }
+    if k == 72 { Popup(g,2) }
+    if k == 4194332 { Popup(g,1) }
+}
+
+fun SelectPlot(g: ^Game,x: F64,y: F64,drag: Bool) {
+    let index = input.PlotHit(g.layout,g.world,g.play.b.lane.plots,x,y,g.radius)
+    if index == -2 { Popup(g,4); return }
+    if index >= 0 { _ = Command(g,30+index) } else if !drag && g.layout.field.HasPoint(x,y) { _ = Command(g,43) }
+}
+
+fun Dismiss(g: ^Game) {
+    if g.modal == 3 { Restart(g) } else { Popup(g,0) }
+}
+
+fun HudAction(g: ^Game,op: I64) -> I64 {
+    ApplyLayout(g)
+    if !g.layout.ready || (ui.HasModal() && ui.Top() != ui.REPORT) || services.ExclusiveActive() || services.IsPaused() { return -1 }
+    if g.modal > 0 {
+        let plot = ui.PlotIndex(op)
+        if op == ui.DismissReport { Dismiss(g) } else if g.modal == 4 && plot >= 0 && plot < field.PLOTS {
+            Popup(g,0)
+            _ = Command(g,30+plot)
+        }
+        return 0
+    }
+    if DeviceTest() && !g.writeOk { DeviceCue(g) }
+    if op >= ui.DROP && op < ui.DROP+3 {
+        // Godot 保留按钮的拖动捕获。松开时只检查战场地块，不检查任何 UI 矩形。
+        if g.dragging != op-ui.DROP { return 0 }
+        AdvanceCard(g,services.LastInput())
+        let drop = g.gesture
+        CancelCard(g)
+        if drop.change == services.GESTURE_DROP && services.PressLayout() == g.layout.version {
+            SelectPlot(g,drop.x,drop.y,true)
+        }
+        return 0
+    }
+    CancelCard(g)
+    g.menuOpen = op == ui.ShowMore && !g.menuOpen
+    if g.menuOpen { g.traces = 1; _ = services.Host().AsNode2D().QueueRedraw() }
+    g.dirty = true
+    if op == ui.QuickSelect { Popup(g,4) }
+    if op == ui.OpenBag { _ = ui.Open(ui.BagPage()) }
+    if op == ui.OpenSettings { _ = ui.Open(ui.SettingsPage()) }
+    if op == ui.ShowHelp || op == ui.QuickHelpPage { Popup(g,1) }
+    if op == ui.OpenHistory || op == ui.ShowHistory || op == ui.QuickShowHistory { Popup(g,2) }
+    if op == ui.StartWave { Go(g) }
+    if op == ui.ToggleAuto || op == ui.QuickToggleAuto { _ = Command(g,42) }
+    if op == ui.ChangeSpeed || op == ui.QuickChangeSpeed { _ = Command(g,45) }
+    if op == ui.PauseGame { _ = Command(g,46) }
+    if op == ui.InitialRules || op == ui.QuickInitialRules { _ = Choose(g,0) }
+    if op == ui.BloomRules || op == ui.QuickBloomRules { _ = Choose(g,1) }
+    if op == ui.SolarRules || op == ui.QuickSolarRules { _ = Choose(g,2) }
+    if op >= ui.CARD && op < ui.CARD+3 {
+        let i = op-ui.CARD
+        if g.play.slot >= 0 {
+            _ = Command(g,if i == 2 { 43 } else { 40+i })
+        } else {
+            let e = services.LastInput()
+            if e.kind == 1 && e.pressed && e.key == 1 {
+                g.gesture = services.StartGesture(e,g.layout.version,services.Milliseconds(),g.layout.touch*0.12,500)
+                if g.gesture.active { g.dragging = i }
+            }
+            _ = Command(g,20+i)
+        }
+    }
+    RefreshUI(g)
+    0
+}
+
+fun OnInput(g: ^Game,event: services.Input) {
+    ApplyLayout(g)
+    if event.cancelled { CancelCard(g); return }
+    if !g.layout.ready || ui.HasModal() || services.ExclusiveActive() || !event.pressed { return }
+    if g.modal > 0 {
+        if event.kind == 2 && event.key == 4194305 { Dismiss(g) }
+        return
+    }
+    if g.menuOpen {
+        g.menuOpen = false
+        g.dirty = true
+        RefreshUI(g)
+        if event.kind == 2 && event.key == 4194305 { return }
+    }
+    if event.kind == 2 { PressKey(g,event.key); return }
+    if event.kind != 1 { return }
+    if event.key == 2 { _ = Command(g,43); return }
+    if event.key != 1 { return }
+    CancelCard(g)
+    if DeviceTest() && !g.writeOk { DeviceCue(g) }
+    SelectPlot(g,event.px,event.py,false)
+}
+
+fun OnStop(g: ^Game) {
+    ui.CloseMarker(g.marker)
+    view.Retire(g.roster)
+}
+fun OnPause(g: ^Game, hidden: Bool) {
+    CancelCard(g)
+    g.menuOpen = false
+    Trace("DEVICE_LIFECYCLE hidden="+hidden.ToString()+" resumes="+N(services.Resumes())+" tick="+N(g.play.b.tick)+" coins="+N(g.play.b.coins))
+    g.dirty = true
+}

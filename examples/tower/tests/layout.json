@@ -1,6 +1,6 @@
 {
   "sources": [
-    "game_bootstrap/input/plot_hit.lin",
+    "bootstrap/input/plot_hit.lin",
     "gameplay/field/meadow.lin"
   ],
   "points": 8,

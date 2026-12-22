@@ -1,0 +1,49 @@
+//! A page keeps selection only. Quantities, balance and definitions always
+//! come from the active game and the validated table snapshot.
+import cfg
+import godot
+import rules
+import src.gameplay.bag
+
+pub struct BagSession {
+    pub selected: I64 = 0
+}
+
+fun ItemText(tables: ^cfg.Tables, stock: bag.Inventory, id: I64, selected: I64) -> String {
+    if let .Some(row) = tables.items.Get(id) {
+        let prefix = if id == selected { "✓  " } else { "" }
+        return prefix+row.name+"      × "+N(stock.Count(id))
+    }
+    "物品配置缺失"
+}
+
+pub fun RefreshBag(tables: ^cfg.Tables, stock: bag.Inventory, coins: I64, session: BagSession) {
+    let nodes = BagView()
+    _ = nodes.gold.SetText("金币  "+N(coins))
+    _ = nodes.iron.SetText(ItemText(tables,stock,bag.IRON,session.selected))
+    _ = nodes.silver.SetText(ItemText(tables,stock,bag.SILVER,session.selected))
+    _ = nodes.iron.SetDisabled(!tables.items.Has(bag.IRON))
+    _ = nodes.silver.SetDisabled(!tables.items.Has(bag.SILVER))
+}
+
+pub fun RefreshDetail(tables: ^cfg.Tables, stock: bag.Inventory, coins: I64, id: I64) {
+    let nodes = ItemDetailView()
+    let count = stock.Count(id)
+    var reward: I64 = 0
+    var title = "物品配置缺失"
+    if let .Some(row) = tables.items.Get(id) {
+        title = row.name
+        reward = bag.Reward(row.price)
+    }
+    _ = nodes.iron.SetVisible(id == bag.IRON)
+    _ = nodes.silver.SetVisible(id == bag.SILVER)
+    _ = nodes.gold.SetText("金币  "+N(coins))
+    _ = nodes.itemTitle.SetText(title)
+    _ = nodes.quantity.SetText("持有  "+N(count))
+    _ = nodes.reward.SetText(if reward == 0 { "此物品不可用" } else if count == 0 { "本局已用完" } else { "使用后获得 "+N(reward)+" 金币" })
+    _ = nodes.useButton.SetDisabled(count <= 0 || reward <= 0)
+    _ = nodes.useButton.SetVisible(rules.BagUseVisible(count))
+    if count <= 0 || reward <= 0 {
+        if !(nodes.back.HasFocus() ?? false) { _ = nodes.back.GrabFocus() }
+    }
+}

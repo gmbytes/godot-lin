@@ -33,7 +33,7 @@ just packages tower -p windows --require-feed
 
 1. 在目标游戏的 `game.json` 配置 `"update_origin": "https://cdn.example.org/updates"`，Android 同时设置 `"internet": true`。示例地址要替换成自己的目录。浏览器需要允许游戏来源读取资源，微信需配置请求域名。修改固定配置后重新导出。
 2. 将本机 `bin/dist/updates/` 的内容映射到上面的地址。先同步不可变的摘要目录，回读确认后最后替换 `current.json`。指令用短缓存或重新验证，摘要文件允许长期缓存。只公开更新所需文件。
-3. [宿主](../framework/templates/game_host/session.lin)按游戏、目标、渠道、构建摘要追加路径。启动先使用随包基线，尝试恢复已验证的本地决策，再检查远端。未配置地址时不会自动连接 CDN。手动调用 `services.PullUpdate` 时传入 `current.json` 所在的完整目录。
+3. [宿主](../framework/host/session.lin)按游戏、目标、渠道、构建摘要追加路径。启动先使用随包基线，尝试恢复已验证的本地决策，再检查远端。未配置地址时不会自动连接 CDN。手动调用 `services.PullUpdate` 时传入 `current.json` 所在的完整目录。
 4. 回滚时在同一基线上重新签发 `--version 0` 或上一个兼容版本，重新暂存并发布。不要直接复制旧的 `current.json`，它会被防重放检查拒绝。
 
 ## 渠道与灰度
@@ -51,9 +51,9 @@ just packages tower -p windows --require-feed
 
 ## 客户端恢复
 
-[版本决策](../framework/fixed/game_resources/updates/selection.lin)和[下载状态机](../framework/fixed/game_resources/updates/updates.lin)分开验证。远端过期、灰度未命中、签名或内容不符时保留当前版本。客户端复用通过校验的文件，下载中断后可再次请求。激活前写入未确认标记，健康运行 120 个逻辑帧后确认。进程异常退出时隔离未确认的决策，优先恢复上一个可用版本，否则使用随包基线。
+[版本决策](../framework/game/resources/updates/selection.lin)和[下载状态机](../framework/game/resources/updates/updates.lin)分开验证。远端过期、灰度未命中、签名或内容不符时保留当前版本。客户端复用通过校验的文件，下载中断后可再次请求。激活前写入未确认标记，健康运行 120 个逻辑帧后确认。进程异常退出时隔离未确认的决策，优先恢复上一个可用版本，否则使用随包基线。
 
-常用状态包括 `EXPIRED`（-2）、`OUTSIDE_ROLLOUT`（-4）、`STALE_UPDATE`（-5）、`BAD_SIGNATURE`（-7）、`BAD_PAYLOAD`（-8）、`NO_RECEIPT`（-11）和 `QUARANTINED`（-15）。业务存档使用独立的双副本。迁移时先检查旧版字段，再写入新结构，可参考 [Tower 的版本 1 到版本 2 迁移](../examples/tower/fixed/game_state/progress.lin)。
+常用状态包括 `EXPIRED`（-2）、`OUTSIDE_ROLLOUT`（-4）、`STALE_UPDATE`（-5）、`BAD_SIGNATURE`（-7）、`BAD_PAYLOAD`（-8）、`NO_RECEIPT`（-11）和 `QUARANTINED`（-15）。业务存档使用独立的双副本。迁移时先检查旧版字段，再写入新结构，可参考 [Tower 的版本 1 到版本 2 迁移](../examples/tower/game/state/progress.lin)。
 
 ### 浏览器的健康标记
 

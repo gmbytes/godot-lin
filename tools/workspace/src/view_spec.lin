@@ -1,0 +1,231 @@
+//! Read page declarations once for generation, validation and editor builds.
+import std.fs
+import std.json
+import std.strings
+import viewgen
+
+fun ViewKeys(obj: ^json.JsonValue, location: String) {
+    Require(obj.Stringify().StartsWith("{"),location+": expected object")
+    let keys: Set[String] = Set.New()
+    for entry in Members(obj) {
+        Require(!keys.Has(entry.key),location+": duplicate key "+entry.key)
+        keys.Add(entry.key)
+    }
+}
+
+fun ViewFlag(page: ^json.JsonValue, key: String, fallback: Bool) -> Bool {
+    let value = page.Get(key).Stringify()
+    if value == "null" { return fallback }
+    Require(value == "true" || value == "false", "Expected bool for UI " + key)
+    value == "true"
+}
+
+fun SceneFile(folder: String, scene: String) -> String {
+    Require(scene.StartsWith("res://") && scene.EndsWith(".tscn"),"Invalid UI scene: " + scene)
+    let name = scene.Slice(6,scene.Len())
+    let path = if name.StartsWith("framework/") { SharedAsset(name.Slice(10,name.Len())) } else { folder + "/godot/" + name }
+    SafePath(path)
+    Require(IsExact(path),"Missing UI scene: " + path)
+    path
+}
+
+// Inheritance shares the root owner. A nested instance is only traversed
+// when the declaration names it explicitly, e.g. Card/%Primary.
+fun ReadViewScene(folder: String, scene: String, depth: I64) -> viewgen.Scene {
+    Require(depth < 32,"Cyclic or too deeply nested UI scene: " + scene)
+    let parsed = viewgen.Parse(Read(SceneFile(folder,scene)))
+    Require(parsed.nodes.Len() > 0 && parsed.nodes[0].path == ".", "UI scene has no root: " + scene)
+    let root = parsed.nodes[0]
+    if root.scene == "" { return parsed }
+    let base = ReadViewScene(folder,root.scene,depth+1)
+    for i in 1..parsed.nodes.Len() {
+        let child = parsed.nodes[i]
+        if child.kind != "" || child.scene != "" { base.nodes.Push(child) }
+    }
+    for path in parsed.connected { base.connected.Push(path) }
+    base
+}
+
+fun ViewNodeInfo(folder: String, scene: String, tree: viewgen.Scene, requested: String) -> viewgen.Node {
+    let parts = requested.Split("/%")
+    var owner = tree
+    if parts.Len() > 1 {
+        Require(parts.Len() == 2 && parts[0] != "",scene + ": invalid owner path " + requested)
+        var nested = ""
+        for child in tree.nodes { if child.path == parts[0] { nested = child.scene } }
+        Require(nested != "", scene + ": missing scene instance " + parts[0])
+        owner = ReadViewScene(folder,nested,0)
+    } else { Require(requested.StartsWith("%"),scene + ": expected %Name or Instance/%Name: " + requested) }
+    let name = if parts.Len() == 2 { parts[1] } else { requested.Slice(1,requested.Len()) }
+    Require(viewgen.Identifier(name),scene + ": invalid unique name " + requested)
+    var matchIndex: I64 = -1
+    for i in 0..owner.nodes.Len() {
+        let node = owner.nodes[i]
+        if !node.unique || node.name != name { continue }
+        Require(matchIndex == -1,scene + ": duplicate unique node " + requested)
+        matchIndex = i
+    }
+    Require(matchIndex >= 0,scene + ": missing unique node " + requested)
+    var result = owner.nodes[matchIndex]
+    if result.scene != "" { result.kind = ReadViewScene(folder,result.scene,0).nodes[0].kind }
+    result.pressed = Has(owner.connected,result.path+".pressed") || Has(owner.connected,"%"+name+".pressed")
+    if parts.Len() == 2 {
+        result.path = parts[0]+"/"+result.path
+        result.pressed = result.pressed || Has(tree.connected,result.path+".pressed") || Has(tree.connected,requested+".pressed")
+    }
+    result
+}
+
+fun ViewFields(folder: String, spec: viewgen.Page, page: ^json.JsonValue, tree: viewgen.Scene) -> List[viewgen.Field] {
+    let out: List[viewgen.Field] = []
+    let fields: Set[String] = Set.New()
+    let paths: Set[String] = Set.New()
+    let signals = page.Get("signals")
+    let nodes = page.Get("nodes")
+    for entry in Members(nodes) {
+        let name = entry.key
+        Require(viewgen.Identifier(name), "Invalid UI field " + name)
+        let field = viewgen.FieldName(name)
+        Require(viewgen.LinIdentifier(field) && !fields.Has(field),spec.scene + ": invalid or duplicate field " + field)
+        fields.Add(field)
+        let value = nodes.Get(name)
+        if Text(value) == "" {
+            ViewKeys(value,spec.scene+" "+name)
+            Require(Members(value).Len()==2 && Field(value,"type")!="" && Field(value,"path")!="",spec.scene+": expected type and path for "+name)
+        }
+        let kind = if Text(value) != "" { Text(value) } else { Field(value,"type") }
+        let path = if Text(value) != "" { "%"+name } else { Field(value,"path") }
+        Require(!paths.Has(path),spec.scene + ": duplicate node " + path)
+        paths.Add(path)
+        let node = ViewNodeInfo(folder,spec.scene,tree,path)
+        Require(Has(["Control","Label","Button","ScrollContainer","TextureRect"],kind) && node.kind == kind,
+            spec.scene+" "+path+": expected "+kind+", got "+node.kind)
+        let action = Field(signals,path+".pressed")
+        if action != "" {
+            Require(kind == "Button" && viewgen.LinIdentifier(action),
+                spec.scene+" "+path+": pressed requires a Button and a valid handler")
+            Require(!node.pressed,spec.scene+" "+path+": pressed is already connected")
+        }
+        out.Push(viewgen.Field{name:field;kind:kind;path:path;signal:action})
+    }
+    for entry in Members(signals) {
+        var found = false
+        for node in out { if entry.key == node.path + ".pressed" && node.signal != "" { found = true } }
+        Require(found,spec.scene + ": unknown node or unsupported signal " + entry.key)
+    }
+    if spec.content != "" {
+        var found = false
+        for node in out { if node.path == spec.content && node.kind == "Control" { found = true } }
+        Require(found && spec.layer != "Main",spec.scene + ": invalid content Control " + spec.content)
+    }
+    if spec.focus != "" {
+        var found = false
+        for node in out { if node.path == spec.focus && node.kind == "Button" { found = true } }
+        Require(found,spec.scene + ": invalid focus " + spec.focus)
+    }
+    out
+}
+
+fun ViewSpecs(folder: String, features: FeaturePlan) -> List[viewgen.Page] {
+    let out: List[viewgen.Page] = []
+    let names: Set[String] = Set.New()
+    let shared = Json(FRAMEWORK+"/features.json")
+    for key in features.order {
+        let path = Field(shared.Get(key),"scene")
+        if path == "" { continue }
+        names.Add(viewgen.Pascal(key))
+        out.Push(viewgen.Page{name:key;scene:"res://framework/"+path;layer:"Shared";modal:true;cache:true})
+    }
+    let file = folder+"/ui.json"
+    if !fs.Exists(file) { return out }
+    SafePath(file)
+    let raw = Read(file)
+    let data = json.JsonValue.Parse(raw)
+    Require(ConfigTokens(raw)==ConfigTokens(data.Stringify()),"Invalid JSON structure in "+file)
+    Require(Members(data).Len() == 1 && data.Get("pages").Stringify().StartsWith("{"),"Expected pages in "+file)
+    let pages = data.Get("pages")
+    ViewKeys(pages,file)
+    let mounts: Set[String] = Set.New()
+    for entry in Members(pages) {
+        let name = entry.key
+        Require(ValidID(name) && !names.Has(viewgen.Pascal(name)),"Duplicate or invalid UI page: "+name)
+        names.Add(viewgen.Pascal(name))
+        let page = pages.Get(name)
+        ViewKeys(page,file+" "+name)
+        for option in Members(page) {
+            let key = option.key
+            let location = file + " "+name+"."+key
+            let value = page.Get(key)
+            if Has(["args","signals","nodes"],key) { ViewKeys(value,location) } else if Has(["cache","modal","singleton"],key) { Require(value.Stringify()!="null",location+": expected bool") } else if key=="watch" { Require(value.Stringify().StartsWith("["),location+": expected array") } else {
+                Require(Has(["scene","layer","focus","mount","content","events","onBack"],key),file+": unknown UI option "+key)
+                Require(Text(value)!="",location+": expected non-empty string")
+            }
+        }
+        let layer = Field(page,"layer")
+        let scene = Field(page,"scene")
+        Require(Has(features.order,"ui_mount") && Has(["Main","Page","Modal","Popup"],layer),
+            name + ": UI pages require ui_mount and a supported layer")
+        Require(ViewFlag(page,"singleton",true),name+": only singleton pages are supported")
+        var spec = viewgen.Page{name:name;layer:layer;scene:scene;content:Field(page,"content");focus:Field(page,"focus");mount:Field(page,"mount")
+            modal:ViewFlag(page,"modal",layer=="Modal");cache:ViewFlag(page,"cache",layer=="Main")
+            event:Field(page,"events");back:Field(page,"onBack")}
+        Require((layer != "Modal" || spec.modal) && (!spec.modal || layer == "Page" || layer == "Modal"),name+": inconsistent modal policy")
+        Require(spec.event == "" || viewgen.LinIdentifier(spec.event),name+": invalid lifecycle handler")
+        Require(spec.back == "" || viewgen.LinIdentifier(spec.back),name+": invalid back handler")
+        if layer == "Main" {
+            Require(spec.mount=="" && spec.cache && spec.back=="" && spec.focus=="" && !mounts.Has("UIMain"),name+": invalid or duplicate HUD")
+            spec.mount = "UIMain"
+        }
+        if spec.mount != "" {
+            Require(!mounts.Has(spec.mount) && !spec.mount.Contains("..") && !spec.mount.StartsWith("/") && !spec.mount.Contains(":") &&
+                (layer=="Main" || spec.mount.StartsWith(if spec.modal { "UIModal/" } else if layer=="Popup" { "UIPopup/" } else { "UIPanel/" })), name+": invalid or duplicate mount")
+            mounts.Add(spec.mount)
+            spec.cache = true
+        }
+        let tree = ReadViewScene(folder,scene,0)
+        let root = tree.nodes[0].kind
+        Require(if layer=="Main" { root=="CanvasLayer" } else { Has(["Control","ColorRect","Panel","PanelContainer","MarginContainer","CenterContainer","VBoxContainer"],root) },
+            scene + ": invalid UI root " + root)
+        let args = page.Get("args")
+        for param in Members(args) {
+            Require(layer!="Main" && spec.arg=="" && viewgen.LinIdentifier(param.key) && Field(args,param.key)=="I64",
+                name+": expected one I64 page argument")
+            spec.arg = param.key
+        }
+        for topic in Items(page.Get("watch")) {
+            Require(ValidID(Text(topic)) && !Has(spec.watch,Text(topic)),name+": invalid UI subscription")
+            spec.watch.Push(Text(topic))
+        }
+        spec.fields = ViewFields(folder,spec,page,tree)
+        out.Push(spec)
+    }
+    out
+}
+
+fun CompileViews(folder: String, features: FeaturePlan) -> viewgen.GeneratedViews {
+    let result = viewgen.Generate(ViewSpecs(folder,features))
+    Require(result.error == "",folder + "/ui.json " + result.error)
+    result
+}
+
+fun StageViews(folder: String, features: FeaturePlan, work: String) {
+    let generated = CompileViews(folder,features)
+    Write(work+"/services/_views.lin",generated.service)
+    Write(work+"/src/ui/_views.lin",generated.client)
+}
+
+fun GenerateViews(id: String) {
+    Require(ValidID(id),"just gen-view <game>")
+    let folder = GamePath(id)
+    let work = "bin/games/"+id+"/generated/ui"
+    SafePath(work)
+    let marker = work+"/.lin_generated"
+    if fs.Exists(work) {
+        Require(ReadOptional(marker).Trim()==GENERATED_MARKER,"Refusing to replace unmanaged views: "+work)
+        RemoveTree(work)
+    }
+    let features = Features(folder)
+    Write(marker,GENERATED_MARKER+"\n")
+    StageViews(folder,features,work)
+    Println("Generated UI bindings "+Absolute(work))
+}

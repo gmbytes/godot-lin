@@ -28,10 +28,17 @@ fun ResolveFeature(spec: ^json.JsonValue,key: String,stack: Set[String],order: L
 	order.Push(key)
 }
 
+// Godot references stay stable when the framework source layout changes.
+fun SharedAsset(relative: String) -> String {
+    Require(relative.StartsWith("ui/"),"Unknown shared resource: " + relative)
+    let file = RUNTIME + "/ui/assets/" + relative.Slice(3,relative.Len())
+    SafePath(file)
+    file
+}
+
 fun IncludeAsset(relative: String,files: List[String],seen: Set[String]) {
 	Require(relative.StartsWith("ui/") && (relative.EndsWith(".tscn") || relative.EndsWith(".tres")), "Unsupported shared resource: " + relative)
-	let path = FIXED + "/" + relative
-	SafePath(path)
+	let path = SharedAsset(relative)
 	Require(!seen.Has(relative),"Cyclic shared resource: " + relative)
 	if Has(files,relative) { return }
 	Require(IsExact(path),"Missing or mismatched resource: " + path)
@@ -46,7 +53,7 @@ fun IncludeAsset(relative: String,files: List[String],seen: Set[String]) {
 }
 
 fun Features(folder: String) -> FeaturePlan {
-	let spec = Json(FIXED + "/features.json")
+	let spec = Json(FRAMEWORK + "/features.json")
 	let raw = Read(folder + "/game.json")
 	let cfg = json.JsonValue.Parse(raw)
 	let list = cfg.Get("features")
@@ -95,7 +102,7 @@ fun Features(folder: String) -> FeaturePlan {
 }
 
 fun StageFeatures(work: String,plan: FeaturePlan,preview: Bool) {
-	let spec = Json(FIXED + "/features.json")
+	let spec = Json(FRAMEWORK + "/features.json")
 	let source = StringBuilder.New()
 	source.Append("@file:NoGC\npub fun HasUIMount() -> Bool { " + Has(plan.order,"ui_mount").ToString() + " }\n")
 	source.Append(plan.capacity)
@@ -110,13 +117,13 @@ fun StageFeatures(work: String,plan: FeaturePlan,preview: Bool) {
 	if preview && Has(plan.assets,"ui/pages/dialog.tscn") {
 		source.Append("    if !RegisterPage(\"network_probe\",\"res://framework/ui/pages/dialog.tscn\") { return false }\n")
 	}
-	source.Append("    true\n}\n")
+	source.Append("    InitializeViews()\n}\n")
 	Write(work + "/services/_features.lin",source.Build())
 }
 
 // Coverage declarations are checked on the framework, without touching game files.
 fun CheckFeatureContracts() {
-	let spec = Json(FIXED + "/features.json")
+	let spec = Json(FRAMEWORK + "/features.json")
 	let suite = Read("tests/runtime/services.lin")
 	let invoked: Set[String] = Set.New()
 	for line in suite.Split("\n") {
@@ -139,7 +146,7 @@ fun CheckFeatureContracts() {
 
 // Build evidence lives outside of the fixed package and its signature.
 fun FeatureReport(root: String, plan: FeaturePlan, services: List[SourceFile]) {
-    let spec = Json(FIXED+"/features.json")
+    let spec = Json(FRAMEWORK+"/features.json")
     let entries: List[String] = []
     let hashes: List[String] = []
     let order: List[String] = []
@@ -151,7 +158,7 @@ fun FeatureReport(root: String, plan: FeaturePlan, services: List[SourceFile]) {
         hashes.Push(Quote(entry.source)+":"+Quote(Digest(entry.source)))
     }
     for path in plan.assets {
-        let file = FIXED+"/"+path
+        let file = SharedAsset(path)
         hashes.Push(Quote(file)+":"+Quote(Digest(file)))
     }
     Write(root+"/features.json","{\"order\":["+String.Join(order,",")+"],\"features\":{"+String.Join(entries,",\n")+"},\"sha256\":{"+String.Join(hashes,",\n")+"}}\n")

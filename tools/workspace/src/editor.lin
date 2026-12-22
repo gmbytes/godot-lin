@@ -14,7 +14,7 @@ fun EditorProject(game: Game) -> String {
     let versions = Stage(g,g.root)
     let work = g.root + "/source"
     let pairs: List[String] = []
-    for file in GameSources(g.path) {
+    for file in GameModuleSources(g) {
         pairs.Push(SourcePair(file.source,work + "/src/" + file.relative))
     }
     for file in ConfigSources(g.path) {
@@ -26,17 +26,13 @@ fun EditorProject(game: Game) -> String {
     for file in RequireIo(fs.ListWithExt("framework/bindings",".lin")) {
         pairs.Push(SourcePair("framework/bindings/" + file,work + "/godot/src/" + file))
     }
-    for name in ["session","config","native","bytecode"] {
-        let dest = if name == "native" { "host" } else if name == "bytecode" { "policy" } else { name }
-        pairs.Push(SourcePair(GAME_HOST + "/" + name + ".lin",work + "/src/_" + dest + ".lin"))
-    }
     let patches = g.root + "/versions"
     Clean(patches)
     for version in versions {
         var dest = work + "/rules"
         if version.version > 0 {
             dest = patches + "/" + VersionDir(version.version)
-            Copy(FIXED + "/game_rules_base/lin.toml",dest + "/lin.toml")
+            Copy(RUNTIME + "/rules/lin.toml",dest + "/lin.toml")
             InstallRules(version,dest)
         }
         let names = version.sources.Keys()
@@ -49,9 +45,10 @@ fun EditorProject(game: Game) -> String {
     let target = base + "/" + OutputName("windows")
     let old = stage + "/previous"
     if fs.Exists(target) { Rename(target,old,false) }
-    if !TryRename(g.root,target,false) {
+    let error = WorkspaceMoveError(g.root,target,false)
+    if error != 0 {
         if fs.Exists(old) { Rename(old,target,false) }
-        Require(false,"Cannot replace editor index " + target)
+        Require(false,"Cannot replace editor index " + target + " (Windows " + error.ToString() + ")")
     }
     RemoveTree(stage)
     Println("Lin editor " + g.id + " " + pairs.Len().ToString() + " mapped sources")

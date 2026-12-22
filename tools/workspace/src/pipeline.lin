@@ -17,16 +17,16 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 		features.capacity = plan.source
 		Println("Isolated service stress build\n" + plan.source)
 	}
-	let game = if g.suite == "bindings" { List[SourceFile].New() } else { GameSources(g.path) }
+	let game = GameModuleSources(g)
 	let work = root + "/source"
 	let modules = root + "/modules"
 	Clean(work)
 	Clean(modules)
-	for part in ["fixed/game_rules_base", "hot"] {
+	for part in ["game/rules", "hot"] {
 		Tree(g.path + "/" + part, modules + "/" + part, [])
 	}
 	let versions = Collect(g, modules)
-	Copy(FIXED + "/lin.toml", work + "/lin.toml")
+	Copy(FRAMEWORK + "/lin.toml", work + "/lin.toml")
 	let config = ConfigSources(g.path)
 	for file in config { Copy(file.source,work+"/"+file.relative) }
 	for entry in game { Copy(entry.source, work + "/src/" + entry.relative) }
@@ -34,15 +34,8 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	StageBinding(work,g.target == WEB,RequestedClasses(g),false)
 	StageServices(work,services)
 	StageFeatures(work,features,g.purpose == "dev")
+	StageViews(g.path,features,work)
 	FeatureReport(root,features,services)
-	let backend = if g.target == WEB { "web" } else { "native" }
-	let hostTemplate = GAME_HOST + "/"
-	Copy(hostTemplate + backend + ".lin", work + "/src/_host.lin")
-	Copy(hostTemplate + "session.lin",work + "/src/_session.lin")
-	Copy(hostTemplate + "config.lin",work + "/src/_config.lin")
-	Copy(hostTemplate + "controls.lin",work + "/src/_controls.lin")
-	let policy = if Preset(g) { "preset" } else { "bytecode" }
-	Copy(hostTemplate + policy + ".lin", work + "/src/_policy.lin")
 	let mode = if Preset(g) { "preset" } else { "lbc" }
 	var info = "import services\nfun GameId() -> String { " + Quote(g.id) + " }\nfun TargetId() -> String { " + Quote(g.target) + " }\nfun RuleMode() -> String { " + Quote(mode) + " }\n"
 	info += "fun Adaptive() -> Bool { " + (g.orientation != "" && g.suite != "bindings").ToString() + " }\n"
@@ -72,13 +65,13 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	}
 	Write(work + "/src/_build.lin",info + "fun DeviceTest() -> Bool { " + (g.purpose == "device").ToString() + " }\n")
 	if g.target != WEB {
-		Copy(FIXED + "/game_rules_base/lin.toml", work + "/rules/lin.toml")
+		Copy(RUNTIME + "/rules/lin.toml", work + "/rules/lin.toml")
 
 		if !Preset(g) {
 			InstallRules(versions[0], work + "/rules")
 		}
 	}
-	MapBuild(g,root,game,services,config,versions,backend,policy)
+	MapBuild(g,root,game,services,config,versions)
 	versions
 }
 
@@ -105,12 +98,13 @@ fun FixedDigest(g: Game, work: String) -> String {
 		state.Append(LinkerDigest() + Digest("tools/workspace/src/host_link.lin") + Digest("tools/workspace/src/apple.lin") + "\0")
 	}
 	state.Append(GameOptimization(g.target) + "\0")
+	if fs.Exists(g.path + "/ui.json") { state.Append("ui.json\0" + Digest(g.path + "/ui.json")) }
 	for name in ["src/schema.json"] {
 		state.Append(name + "\0" + Digest(BINDING + "/" + name))
 	}
 	if g.target == WEB { state.Append(Digest(PLATFORMS + "/web/lin_host.js")) }
 	for file in Features(g.path).assets {
-		state.Append("framework/" + file + "\0" + Digest(FIXED + "/" + file))
+		state.Append("framework/" + file + "\0" + Digest(SharedAsset(file)))
 	}
 	for folder in [work, g.editor] {
 		let prefix = if folder == work {
@@ -203,10 +197,7 @@ fun Materialize(g: Game, editor: Bool) -> String {
 	}
 	let features = Features(g.path)
 	let shared = Generated(project,"framework")
-	for file in features.assets { Copy(FIXED + "/" + file,shared + "/" + file) }
-	if g.path == STARTER && !editor {
-		Write(project + "/project.godot",Read(project + "/project.godot").Replace("@ID@",g.id))
-	}
+	for file in features.assets { Copy(SharedAsset(file),shared + "/" + file) }
 	let addon = Generated(project, "addons/godot_lin")
 	let packages = Generated(project, "packages")
 	for file in ["public.txt", "identity.json"] {
@@ -289,7 +280,7 @@ fun Smoke(g: Game, repeat: I64) {
 
 fun StageServices(work: String, files: List[SourceFile]) {
 	Write(work + "/services/_version.lin", "@file:NoGC\npub fun CompilerVersion() -> String { " + Quote(Version()) + " }\n")
-	Copy(FIXED + "/lin_services/lin.toml",work + "/services/lin.toml")
+	Copy(RUNTIME + "/services/lin.toml",work + "/services/lin.toml")
 	for file in files { Copy(file.source,work + "/services/" + file.relative) }
 }
 

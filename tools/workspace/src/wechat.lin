@@ -163,11 +163,13 @@ fun SyncWechat(id: String, folder: String, base: String, legacy: String, fresh: 
 		}
 		Rename(dest,previous,false)
 	}
-	let moved = TryRename(stage,dest,false)
+	let error = WorkspaceMoveError(stage,dest,false)
+	let moved = error == 0
 	if !moved || !commit(tmp+"/state.json",state) {
 		if moved { Rename(dest,stage,false) }
 		if replace { Rename(previous,dest,false) }
-		Require(false,"WeChat commit failed. Check open files.")
+		Require(moved,"WeChat commit failed moving project (Windows "+error.ToString()+"). Check open files.")
+		Require(false,"WeChat commit failed writing state. Check open files.")
 	}
 	if replace {
 		Require(HashTable(Fingerprints(previous),false) == HashTable(before,false),"Changed project preserved at " + previous)

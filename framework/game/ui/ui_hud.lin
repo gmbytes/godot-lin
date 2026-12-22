@@ -1,0 +1,41 @@
+//! A resident HUD borrows UIMain. It has a session owner, never a stack entry.
+@file:NoGC
+@file:Unsafe
+import godot
+
+fun InitializeViews() -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    for i in 1..VIEW_COUNT {
+        let id = i as I32
+        let plan = ViewPolicy(id)
+        if plan.shared {
+            let node = PageRoot(ViewName(id))
+            if !node.IsValid() { return false }
+            Created(id,node)
+        } else if plan.layer == UI_MAIN {
+            if !CreateView(id) { return false }
+            let owner = NewOwner()
+            if owner == 0 { return false }
+            OpenView(id,owner,0)
+            RevealView(id)
+        }
+    }
+    true
+}
+
+// The generated page ID is checked again at dispatch. A hidden or cached
+// instance must not forward a stale native signal to gameplay.
+fun ConsumeViewSignal(op: I64) -> Bool {
+    let source = SignalPage(op)
+    if source == 0 { return false }
+    let id = if source < 0 { -source } else { source }
+    let page = GetPage(id)
+    if !page.visible || page.Owner() == 0 || Current().navigation.pending > 0 ||
+        IsPaused() || !Screen().ready || ExclusiveActive() { return true }
+    if ViewPolicy(id).layer == UI_MAIN {
+        if !SceneInputAllowed() { return true }
+    } else if TopPage() != id { return true }
+    if source < 0 { _ = RequestBack(); return true }
+    false
+}

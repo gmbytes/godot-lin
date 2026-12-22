@@ -78,6 +78,10 @@ try {
     run(['check'],/Local SDK modification: plugins\/godot-lin-binding\/src\/resources\.lin/)
     write(pluginSource,originalPlugin)
     run(['validate'])
+    run(['gen-view'])
+    const views=dir+'/bin/games/'+id+'/generated/ui/'
+    for(const file of ['src/ui/_views.lin','services/_views.lin'])
+        assert.match(read(views+file),/^@file:NoGC$/m)
     run(['index',id])
     run(['editor'])
     if(fs.existsSync(src+'/tests/editor.json')) run(['test-editor'])
@@ -85,6 +89,8 @@ try {
     assert(!fs.existsSync(compilerSource),'Windows unexpectedly compiled a custom Lin toolchain')
     const packageRoot=dir+'/bin/games/'+id+'/windows_x86_64/source'
     assert(fs.existsSync(packageRoot+'/lin.toml'),'expected generated package')
+    for(const file of ['src/ui/_views.lin','services/_views.lin'])
+        assert.equal(digest(views+file),digest(packageRoot+'/'+file),'SDK build used stale UI code')
     for (const [file,absolute] of files(packageRoot)) {
         if (path.basename(file)!=='lin.toml') continue
         assert.equal(read(absolute).match(/^lin\s*=\s*"=([^"]+)"/m)?.[1],spec.lin.version,file)
@@ -142,11 +148,11 @@ try {
     // Upgrade a real shared page along with a service. The game-owned theme and
     // text controller must survive both switches, and the old scene returns on rollback.
     const page='ui/pages/settings/settings.tscn'
-    const shared='framework/fixed/'+page, generatedPage=src+'/godot/framework/'+page
+    const shared='framework/game/ui/assets/'+page.slice(3), generatedPage=src+'/godot/framework/'+page
     const features=json(src+'/game.json').features || []
     const hasSettings=features.includes('settings')
     const hasMount=features.includes('ui_mount')
-    const shell='framework/fixed/ui/mount/ui_root.tscn'
+    const shell='framework/game/ui/assets/mount/ui_root.tscn'
     const generatedRoot=src+'/godot/framework/ui/mount/ui_root.tscn'
     const initialRoot=read(dir+'/'+shell)
     const updatedRoot=initialRoot.replace('layer = 10','layer = 10\nmetadata/sdk_revision = 2')
@@ -159,12 +165,12 @@ try {
     kit(vendor,'0.0.2',all=>{
         all.find(([name])=>name===shared)[1]=Buffer.from(updatedPage)
         all.find(([name])=>name===shell)[1]=Buffer.from(updatedRoot)
-        all.push(['framework/fixed/game_services/diagnostics/upgrade_probe.lin',Buffer.from('@file:NoGC\npub fun SdkUpgradeProbe() -> I32 { 2 }\n')])
+        all.push(['framework/game/services/diagnostics/upgrade_probe.lin',Buffer.from('@file:NoGC\npub fun SdkUpgradeProbe() -> I32 { 2 }\n')])
     })
     const report=run(['upgrade-framework','0.0.2'])
     assert(report.includes('upgrade_probe.lin') && report.includes(shared) && report.includes(shell))
     assert.equal(active(),'0.0.1')
-    const changed=dir+'/framework/fixed/features.json'
+    const changed=dir+'/framework/features.json'
     const original=read(changed)
     write(changed,original+'\n')
     run(['upgrade-framework','0.0.2','--apply'],/Local SDK modification/)
@@ -174,14 +180,14 @@ try {
     assert.equal(active(),'0.0.2')
     assert(!fs.readdirSync(dir+'/bin/sdk').some(name=>name.startsWith('tmp_') && fs.existsSync(dir+'/bin/sdk/'+name+'/candidate/bin/deps/sources')),
         'Windows SDK validation must not fetch or clone compiler sources')
-    assert(fs.existsSync(dir+'/framework/fixed/game_services/diagnostics/upgrade_probe.lin'))
+    assert(fs.existsSync(dir+'/framework/game/services/diagnostics/upgrade_probe.lin'))
     if(hasSettings || hasMount) {
         run(['test'])
         if(hasSettings) assert.equal(read(generatedPage),updatedPage)
         if(hasMount) assert.equal(read(generatedRoot),updatedRoot)
         assert.deepEqual(hashGame(src),old)
     }
-    kit(vendor,'0.0.3',all=>all.push(['framework/fixed/ui/invalid.lin',Buffer.from('import src.gameplay\n')]))
+    kit(vendor,'0.0.3',all=>all.push(['framework/game/ui/invalid.lin',Buffer.from('import src.gameplay\n')]))
     run(['upgrade-framework','0.0.3','--apply'],/needs @file:NoGC|depends on game/)
     assert.equal(active(),'0.0.2')
     const bad=vendor+'/framework-0.0.3.zip'
@@ -190,7 +196,7 @@ try {
     run(['rollback-framework','--apply'])
     assert.equal(read(compilerSource+'/.git/offline-test'),'untouched')
     assert.equal(active(),'0.0.1')
-    assert(!fs.existsSync(dir+'/framework/fixed/game_services/diagnostics/upgrade_probe.lin'))
+    assert(!fs.existsSync(dir+'/framework/game/services/diagnostics/upgrade_probe.lin'))
     if(hasSettings || hasMount) {
         run(['test'])
         if(hasSettings) assert.equal(read(generatedPage),originalPage)

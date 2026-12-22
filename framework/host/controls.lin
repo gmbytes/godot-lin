@@ -1,0 +1,67 @@
+//! 自动化从场景读取真实控件边界，并使用 Godot 的 GUI 事件链。
+import godot
+import services
+import std.strings
+
+fun ButtonCenter(button: godot.Button) -> godot.Vector2 {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    godot.Obj(button.id).Call("get_global_rect").Call("get_center").Position()
+}
+
+fun TestTouch(x: F64,y: F64,down: Bool,cancel: Bool) {
+    TestFinger(7,x,y,down,cancel)
+}
+
+fun TestFinger(index: I64,x: F64,y: F64,down: Bool,cancel: Bool) {
+    if !services.IsTesting() { return }
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let ev = godot.NewObject("InputEventScreenTouch")
+    _ = ev.Call("set_index",godot.Int(index))
+    let a = services.Screen()
+    _ = ev.Call("set_position",godot.XY(x*a.rootX,y*a.rootY))
+    _ = ev.Call("set_pressed",godot.Flag(down))
+    _ = ev.Call("set_canceled",godot.Flag(cancel))
+    _ = godot.Obj(services.Host().id).Call("get_viewport").Call("push_input",ev,godot.Flag(true))
+}
+
+fun TestTap(x: F64,y: F64) {
+    TestTouch(x,y,true,false)
+    TestTouch(x,y,false,false)
+}
+
+fun TestButton(button: godot.Button) -> Bool {
+    if !button.IsValid() || !services.IsTesting() { return false }
+    let p = ButtonCenter(button)
+    TestTap(p.x as F64,p.y as F64)
+    true
+}
+
+// Standalone projects can extend this check without copying the framework suite.
+fun CheckFramework(g: ^Game) {
+    let screen = services.Screen()
+    var ok = g.tables.release == "" || g.tables.release.Len() == 64
+    let version = g.tables.release
+    ok = ok && ReloadConfig(g) && g.tables.release == version && !ApplyProfile(g,2147483648)
+    if services.HasUIMount() {
+        ok = ok && screen.ready && services.SceneRoot().IsValid() && services.UIRoot().IsValid()
+        // A game may have queued its own opening screen in OnReady. Restore
+        // that page and its input policy instead of assuming an empty stack.
+        services.Pump()
+        FlushViews(g)
+        let previous = services.TopPage()
+        let allowed = services.SceneInputAllowed()
+        if services.HasPage("settings") && !services.ExclusiveActive() && !services.TopUI().Is("settings") {
+            ok = ok && services.RequestPanel("settings",true)
+            services.Pump()
+            FlushViews(g)
+            ok = ok && services.TopUI().Is("settings") && !services.SceneInputAllowed() && services.RequestBack()
+            services.Pump()
+            FlushViews(g)
+            ok = ok && services.TopPage() == previous && services.SceneInputAllowed() == allowed
+        }
+    }
+    Trace("FRAMEWORK_RESULT "+(if ok { "PASS" } else { "FAIL" })+" code="+(RuleMode()=="lbc").ToString())
+    if TargetId() != "wasm32-none" { services.EndTest(if ok { 0 } else { 1 }) }
+}

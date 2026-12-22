@@ -1,0 +1,288 @@
+//! Native GUI coverage also runs in Web and mini-game smoke builds.
+import godot
+import services
+import src.ui
+import src.gameplay.bag
+
+fun PageFrame(g: ^Game) {
+    services.Pump()
+    FlushViews(g)
+}
+
+fun BagCountsMatch(base: services.UIStats) -> Bool {
+    let count = services.ViewStats()
+    count.depth == 0 && count.instances == base.instances && count.connections == base.connections &&
+        count.owners == base.owners && count.subscriptions == base.subscriptions
+}
+
+fun BagRules(c: ^Checks,g: ^Game) {
+    let view = ui.ItemDetailView()
+    let before = services.ViewStats()
+    let root = ui.Page(ui.ITEM_DETAIL).root
+    let balance = g.play.b.coins
+    let stock = g.inventory.iron
+    for version in [0,1,2,0] {
+        let loaded = ApplyProfile(g,version)
+        FlushViews(g)
+        let visible = view.useButton.IsVisible() ?? false
+        Check(c,loaded && (view.useButton.IsDisabled() ?? false) && visible == (version == 0) &&
+            g.radius == (if version == 0 { 61 } else { 65 }) && g.play.b.coins == balance &&
+            g.inventory.iron == stock && ui.Page(ui.ITEM_DETAIL).root == root &&
+            services.ViewStats().connections == before.connections,"rule switch reuses zero-stock detail "+N(version))
+    }
+}
+
+fun InventoryStress(c: ^Checks, g: ^Game, base: services.UIStats) {
+    let prior = services.CacheStats().leases
+    let baseline = services.CapacityReport()
+    let cached = ui.Page(ui.BAG).root
+    var ok = cached != 0
+    for i in 0..100 {
+        let mark = godot.Mark()
+        let opened = ui.Open(ui.BagPage())
+        PageFrame(g)
+        let old = ui.Page(ui.BAG)
+        let timer = services.SchedulePage("bag",99,0,917)
+        ok = ok && opened && old.Owner() > 0 && old.root == cached && timer > 0 && services.ListenPage("bag","item",918,false)
+        let clicked = TestButton(ui.BagView().silver)
+        PageFrame(g)
+        let detail = ui.Page(ui.ITEM_DETAIL)
+        ok = ok && clicked && detail.arg == bag.SILVER && detail.visible &&
+            ItemTitleMatches(g,bag.SILVER)
+        let accepted = ui.Back() && ui.Back()
+        PageFrame(g)
+        ok = ok && accepted && old.Owner() == 0 && detail.Owner() == 0 && !services.CancelTimer(timer) &&
+            !ui.IsOpen(ui.BAG) && ui.Page(ui.ITEM_DETAIL).root == 0 && services.ViewStats().connections == base.connections+3
+        godot.ReleaseTo(mark)
+        if !ok { Trace("BAG_REPEAT_FAILED iteration="+N(i)); break }
+    }
+    ui.ClearCache()
+    FlushViews(g)
+    let after = services.CapacityReport()
+    for key in ["timers","listeners","leases","mounts"] {
+        ok = ok && after.Get(key).Get("used").Integer() == baseline.Get(key).Get("used").Integer()
+    }
+    Check(c,ok && BagCountsMatch(base) && services.CacheStats().leases == prior,"100 page cycles release connections and subscriptions")
+}
+
+fun ItemTitleMatches(g: ^Game,id: I64) -> Bool {
+    if let .Some(row) = g.tables.items.Get(id) {
+        return godot.LabelApi.GetText(godot.Obj(ui.ItemDetailView().itemTitle.id)).Is(row.name)
+    }
+    false
+}
+
+// Inspect the framework queue separately from the actual button flow below.
+// Opening/closing the detail may interleave notifications for both pages.
+fun PagePhases(page: I32, expected: List[I64]) -> Bool {
+    services.Pump()
+    services.ScheduleViews()
+    var index: I64 = 0
+    var ok = true
+    let count = services.PendingUI()
+    for _ in 0..count {
+        let event = services.BeginUIEvent()
+        if event.op == 0 { ok = false; continue }
+        if event.page.id == page {
+            let op = if page == ui.BAG { ui.BagLifecycle } else { ui.DetailLifecycle }
+            ok = ok && event.op == op && index < expected.Len() && expected[index] == event.phase &&
+                services.CurrentUIEvent().page.root == event.page.root
+            if page == ui.ITEM_DETAIL && event.phase != services.UI_CREATE {
+                ok = ok && event.page.arg == bag.IRON
+            }
+            index += 1
+        }
+        services.EndUIEvent(false)
+    }
+    ok && index == expected.Len() && services.CurrentUIEvent().op == 0
+}
+
+fun CheckPageOrder(c: ^Checks) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let initial: List[I64] = [services.UI_CREATE,services.UI_OPEN,services.UI_SHOW,services.UI_LAYOUT,services.UI_REFRESH]
+    Check(c,ui.Open(ui.BagPage()) && PagePhases(ui.BAG,initial),"initial bag lifecycle")
+    let first = ui.Page(ui.BAG)
+    Check(c,ui.Open(ui.ItemDetailPage(bag.IRON)) && PagePhases(ui.ITEM_DETAIL,initial),"detail lifecycle carries item ID")
+    Check(c,ui.Back() && PagePhases(ui.ITEM_DETAIL,[services.UI_HIDE,services.UI_CLOSE,services.UI_DESTROY]),
+        "non-cached detail retires in order with its original argument")
+    Check(c,ui.Back() && PagePhases(ui.BAG,[services.UI_HIDE,services.UI_CLOSE]),"cache closes without destroying")
+    Check(c,ui.Open(ui.BagPage()) && PagePhases(ui.BAG,[services.UI_OPEN,services.UI_SHOW,services.UI_REFRESH]) &&
+        ui.Page(ui.BAG).root == first.root && first.Owner() == 0,"cache changes owner without a second creation")
+    _ = ui.Back()
+    Check(c,PagePhases(ui.BAG,[services.UI_HIDE,services.UI_CLOSE]),"reopened instance hides before close")
+    ui.ClearCache()
+    Check(c,PagePhases(ui.BAG,[services.UI_DESTROY]) && ui.Top() == 0,"cache releases its instance exactly once")
+}
+
+// Deliberately occupy one signal on a borrowed page. Earlier connections
+// from the same failed attempt must be undone without touching this one.
+fun CheckPageBoundaries(c: ^Checks,g: ^Game) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let baseline = services.ViewStats()
+    let queued = services.Emit("unrelated","")
+    Check(c,queued && !ui.Back(),"an unrelated request cannot consume back on an empty stack")
+    for i in 0..64 { if !services.Emit("fill","") { break } }
+    Check(c,!ui.Open(ui.BagPage()) && !ui.HasModal() && ui.SceneInputAllowed(),"full queue cannot leave a modal pending")
+    PageFrame(g)
+    let open = ui.Open(ui.BagPage())
+    PageFrame(g)
+    let bagPage = ui.Page(ui.BAG)
+    let list = ui.BagView()
+    _ = list.silver.GrabFocus()
+    let occupied = g.report.GetButton("%Plot0").Pressed()
+    let existing = godot.Callable.New(services.Host(),ui.SelectPlot0 as I32)
+    let started = occupied.Connect(existing) && ui.Open(ui.ReportPage())
+    PageFrame(g)
+    Check(c,open && started && occupied.IsConnected(existing) &&
+        !g.report.GetButton("%Back").Pressed().IsConnected(godot.Callable.New(services.Host(),ui.DismissReport as I32)) &&
+        ui.Top() == ui.BAG && !ui.IsOpen(ui.REPORT) && ui.Page(ui.BAG).Owner() == bagPage.Owner() &&
+        ui.Page(ui.BAG).refreshes == bagPage.refreshes && (list.silver.HasFocus() ?? false),
+        "failed binding restores candidate connections without hiding the open page")
+    _ = occupied.Disconnect(existing)
+    let pushed = ui.Open(ui.SettingsPage())
+    PageFrame(g)
+    _ = list.silver.SetVisible(false)
+    let back = ui.Back()
+    PageFrame(g)
+    Check(c,pushed && back && ui.Top() == ui.BAG && (list.iron.HasFocus() ?? false),
+        "hidden previous focus falls back to the first available declared control")
+    _ = list.silver.SetVisible(true)
+    let timer = services.SchedulePage("bag",99,0,916)
+    let root = godot.Node{id:bagPage.root}
+    let removed = root.GetParent().RemoveChild(root) && root.FreeDetached()
+    let stale = bagPage.Owner() == 0
+    PageFrame(g)
+    Check(c,removed && stale && timer > 0 && !services.CancelTimer(timer) && ui.Top() == 0 && !ui.HasModal() &&
+        BagCountsMatch(baseline),"external deletion retires the old owner and releases input")
+    let reopened = ui.Open(ui.BagPage())
+    PageFrame(g)
+    let replacement = ui.Page(ui.BAG)
+    Check(c,reopened && replacement.root != bagPage.root && replacement.Owner() > 0 && bagPage.Owner() == 0 &&
+        ui.Top() == ui.BAG && services.ViewStats().connections == baseline.connections+3,"reopen after deletion reconnects once")
+    _ = ui.Back()
+    PageFrame(g)
+    ui.ClearCache()
+    FlushViews(g)
+    Check(c,BagCountsMatch(baseline),"temporary pages return to baseline")
+}
+
+fun CheckReportOverlay(c: ^Checks,g: ^Game) {
+    Popup(g,2)
+    PageFrame(g)
+    let report = ui.Page(ui.REPORT)
+    let stacked = ui.Open(ui.SettingsPage())
+    PageFrame(g)
+    _ = services.SetTextScale(115)
+    ApplyLayout(g)
+    PageFrame(g)
+    Check(c,stacked && report.visible && ui.Top() == ui.SETTINGS && ui.IsOpen(ui.REPORT) && !ui.IsVisible(ui.REPORT) &&
+        !(g.report.AsControl().IsVisible() ?? true) && !ui.SceneInputAllowed(),"settings cover report across layout changes")
+    _ = ui.Back()
+    PageFrame(g)
+    Check(c,report.Owner() > 0 && ui.Top() == ui.REPORT && (ui.ReportView().back.HasFocus() ?? false),
+        "return from settings restores report and focus")
+    let accepted = ui.Back()
+    PageFrame(g)
+    Check(c,accepted && g.modal == 0 && ui.Top() == ui.REPORT && ui.HasModal(),
+        "custom back defers commands until the next pump")
+    PageFrame(g)
+    Check(c,report.Owner() == 0 && ui.Top() == 0 && ui.SceneInputAllowed(),"report callback closes exactly one page")
+    _ = services.SetTextScale(100)
+    ApplyLayout(g)
+    PageFrame(g)
+}
+
+fun CheckInventory(c: ^Checks,g: ^Game) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    CheckPageBoundaries(c,g)
+    CheckPageOrder(c)
+    let base = services.ViewStats()
+    let stock = g.inventory
+    let coins = g.play.b.coins
+    let opener = ui.HudView().bag
+    Check(c,ui.Exists(ui.BAG) && ui.Exists(ui.ITEM_DETAIL) && !ui.IsOpen(ui.BAG) && ui.Page(ui.BAG).root == 0 &&
+        !services.RequestOpen(services.UIRequest{id:ui.ITEM_DETAIL}) &&
+        !services.RequestOpen(services.UIRequest{id:ui.BAG;hasArg:true;arg:42}),"declared pages enforce parameter contracts")
+    Tip(g,"已切换   初始规则")
+    RefreshUI(g)
+    _ = opener.GrabFocus()
+    let accepted = TestButton(opener)
+    Check(c,accepted && ui.HasModal() && !ui.SceneInputAllowed() && !ui.IsOpen(ui.BAG),"queued bag blocks world before creation")
+    PageFrame(g)
+    RefreshUI(g)
+    Check(c,!(g.hud.GetNode("%Notice").AsCanvasItem().IsVisible() ?? true),"battle notices never cover the active dialog")
+    let page = ui.Page(ui.BAG)
+    let items = ui.BagView()
+    Check(c,page.visible && page.Owner() > 0 && page.refreshes == 1 && services.ViewStats().depth == 1 &&
+        godot.LabelApi.GetText(godot.Obj(items.gold.id)).Is("金币  "+N(coins)) && g.play.b.coins == coins,
+        "native bag uses current balance")
+    if !page.visible { return }
+    _ = ui.Open(ui.BagPage())
+    PageFrame(g)
+    Check(c,ui.Page(ui.BAG).Owner() == page.Owner() && services.ViewStats().depth == 1 &&
+        services.ViewStats().connections == base.connections+3,"repeated open reuses the live page")
+    _ = items.iron.GrabFocus()
+    // Force the deferred Container sort in this single-tick test. A zero range
+    // would turn the scroll restoration assertion into a false positive.
+    _ = godot.Obj(items.items.id).Call("notification",godot.Int(51))
+    let scrolled = items.items.ScrollTo(18)
+    let offset = items.items.Offset()
+    Check(c,scrolled && offset == 18,"scroll container has a real nonzero offset")
+    _ = TestButton(items.iron)
+    PageFrame(g)
+    let detail = ui.Page(ui.ITEM_DETAIL)
+    let view = ui.ItemDetailView()
+    Check(c,detail.arg == bag.IRON && !ui.IsVisible(ui.BAG) && detail.visible && services.ViewStats().depth == 2 &&
+        ItemTitleMatches(g,bag.IRON) && g.bagSession.selected == bag.IRON,
+        "select an item through the native scroll list")
+    if !detail.visible { return }
+    let hud = ui.Page(ui.HUD)
+    _ = services.SetTextScale(120)
+    ApplyLayout(g)
+    PageFrame(g)
+    Check(c,services.ViewStats().depth == 2 && ui.Page(ui.HUD).root == hud.root && ui.Page(ui.ITEM_DETAIL).root == detail.root &&
+        ui.Page(ui.ITEM_DETAIL).layouts == detail.layouts+1 && ui.Page(ui.BAG).layouts == page.layouts,
+        "layout updates visible pages without rebuilding the stack")
+    _ = services.SetTextScale(100)
+    ApplyLayout(g)
+    PageFrame(g)
+    let beforeUse = ui.Page(ui.HUD)
+    var reward: I64 = 0
+    if let .Some(row) = g.tables.items.Get(bag.IRON) { reward = bag.Reward(row.price) }
+    _ = TestButton(view.useButton)
+    ui.Invalidate(ui.WATCH_INVENTORY)
+    ui.Invalidate(ui.WATCH_COINS)
+    PageFrame(g)
+    Check(c,g.inventory.iron == stock.iron-1 && g.play.b.coins == coins+reward && reward > 0 &&
+        godot.LabelApi.GetText(godot.Obj(view.quantity.id)).Is("持有  1") && ui.Page(ui.HUD).refreshes == beforeUse.refreshes+1 &&
+        ui.Page(ui.ITEM_DETAIL).refreshes == detail.refreshes+1 && ui.Page(ui.BAG).refreshes == page.refreshes,
+        "one transaction and one refresh per visible subscriber")
+    _ = TestButton(view.useButton)
+    PageFrame(g)
+    _ = TestButton(view.useButton)
+    Check(c,!UseInventory(g) && g.inventory.iron == 0 && g.play.b.coins == coins+2*reward,
+        "a disabled or replayed use cannot create money")
+    BagRules(c,g)
+    _ = TestButton(view.back)
+    PageFrame(g)
+    Check(c,ui.IsVisible(ui.BAG) && !ui.IsOpen(ui.ITEM_DETAIL) && detail.Owner() == 0 &&
+        ui.Page(ui.BAG).refreshes == page.refreshes+1 && ui.Page(ui.BAG).Owner() == page.Owner() &&
+        items.items.Offset() == offset && g.bagSession.selected == bag.IRON && (items.iron.HasFocus() ?? false) &&
+        godot.LabelApi.GetText(godot.Obj(items.gold.id)).Is("金币  "+N(coins+2*reward)) &&
+        godot.LabelApi.GetText(godot.Obj(ui.HudView().coins.id)).Is(N(coins+2*reward)),
+        "back restores selection, scroll, focus and pending data")
+    _ = TestButton(items.back)
+    PageFrame(g)
+    Check(c,ui.Top() == 0 && !ui.HasModal() && ui.SceneInputAllowed() && page.Owner() == 0 &&
+        (opener.HasFocus() ?? false) && g.bagSession.selected == 0 && !ui.Back(),"close releases owner and restores HUD")
+    InventoryStress(c,g,base)
+    CheckReportOverlay(c,g)
+    g.inventory = stock
+    g.play.b.coins = coins
+    ui.Invalidate(ui.WATCH_INVENTORY | ui.WATCH_COINS)
+    FlushViews(g)
+    Trace("TOWER_BAG cycles=100 stock="+N(g.inventory.iron)+" gold="+N(g.play.b.coins))
+}

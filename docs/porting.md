@@ -1,6 +1,6 @@
 # 用同一框架接入自己的游戏
 
-在根目录执行 `just setup`。`just check --api --starter` 独立验证绑定和模板，不向 `games/` 写入游戏。下文的 `my_game` 代表自己的[项目 ID](naming.md)。
+在根目录执行 `just setup`。`just check --api --blank` 隔离验证绑定与空工程，不向 `games/` 写入游戏。下文的 `my_game` 代表自己的[项目 ID](naming.md)。
 
 **独立目录**　要把游戏作为单独的项目维护，指定一个尚不存在的目录。下面的命令会生成带[SDK 版本锁](framework.md#独立仓库)的竖屏工程。
 
@@ -13,7 +13,7 @@ just test
 just run
 ```
 
-在新目录用 Godot 打开 `games/my_game/godot/project.godot`。本页后续命令中的游戏 ID 在独立工程中可以省略。
+在新目录用 Godot 打开 `games/my_game/godot/project.godot`。独立工程可以直接提交 `games/my_game/` 下的源文件、场景、`ui.json` 与 SDK 版本锁。`keys/`、`bin/` 和同步到 Godot 的框架产物仍由 Git 忽略。本页后续命令中的游戏 ID 在独立工程中可以省略。
 
 **同一工作区**　希望与框架共用源码时，在框架根目录执行以下命令。
 
@@ -30,27 +30,29 @@ just run my_game
 
 用 `just validate my_game` 确认配置。出现 `Automatic rotation requires ui_mount` 时，检查 `features` 是否包含 `ui_mount`，并确认 `main.tscn` 已接入双根场景。切回固定方向时，若其他功能也用重力或加速度计，请保留相应传感器设置。
 
-新项目只复制 [starter](../framework/templates/starter)，起始玩法是点击移动的星星。构建时自动接入 UI 管理、事件、存档和网络等服务。新游戏与 Tower 共用框架与平台目录，各自拥有源码、场景、包名、签名密钥、导出物和存档。可用 `just paths <id>` 核对路径。新建后先确认能得分，再逐步换掉下列文件。
+用 `just new` 直接创建空工程。默认只显示深色背景。`godot/main.tscn` 的 `UIRoot` 直接引用框架资源，游戏目录只维护自己的入口、状态、规则、场景和配置。先用 `just test my_game` 检查启动、设置页和档位，再逐步添加内容。独立项目用 `just test`。
 
-**新项目从版本 0 开始。** 首次安装需要的代码放在 `fixed/`。初始计分规则位于 `fixed/game_rules_base/game_logic.lin`。`hot/` 下各目录仅保留 `.keep`，发布规则修复时才添加版本文件。Tower 保留两个演示更新，用于验证切换与回退。
+**新项目从版本 0 开始。** 随包代码放在 `game/`。`game/rules/game_logic.lin` 只提供用于首版更新自测的 `Revision()`。`hot/` 下各目录仅保留 `.keep`，发布规则修复时才添加版本文件。Tower 保留两个演示更新，用于验证切换与回退。
 
 共用服务入口、页面生命周期和独立仓库升级见[框架手册](framework.md)。
 
 | 顺序 | 相对于 `games/<id>/` 的位置 | 需要提供的内容 |
 |---|---|---|
 | 1 | `game.json`、`godot/project.godot` | 保持 ID 不变，填写标题、唯一 Android 包名、画布尺寸和预置版本。需要联网的 Android 项目在 `game.json` 设置 `"internet": true` 后重新导出。 |
-| 2 | `godot/main.tscn`、`fixed/game_bootstrap/screen.lin` | 根场景、视图和输入，连接控制器与服务事件。同步修改 Lin 中的节点相对路径。 |
-| 3 | `fixed/game_state/state.lin` | 定义 `Game`、长期不变的状态结构和 Godot 节点句柄。场景中存在的对象只保留运行时引用，落盘时写业务 ID。 |
-| 4 | `fixed/game_bootstrap/main.lin` | 初始化、操作码和快照。业务运算放到 `fixed/gameplay/`，存档迁移放到 `fixed/game_state/`。`game_bootstrap` 和 `game_state` 映射到同一源码树，相对路径不能重名。 |
-| 5 | `fixed/game_rules_base/`、`hot/` | 初始规则和各版本覆盖。公共规则函数的名称、参数、类型、返回值在一个基线内保持兼容。 |
+| 2 | `godot/main.tscn`、`godot/ui/`、`ui.json` | 在 Godot 编辑场景，用[页面声明](ui.md)生成节点引用、信号与参数。 |
+| 3 | `game/state/state.lin` | 定义 `Game`、长期不变的状态结构和 Godot 节点句柄。场景中存在的对象只保留运行时引用，落盘时写业务 ID。 |
+| 4 | `game/bootstrap/main.lin` | 初始化、操作码和快照。纯业务放在 `game/gameplay/`，页面显示逻辑放在 `game/ui/`。`game/bootstrap/` 和 `game/state/` 组装后共享源码根，相对路径不能重复。 |
+| 5 | `game/rules/`、`hot/` | 初始规则和各版本覆盖。公共规则函数的名称、参数、类型、返回值在一个基线内保持兼容。 |
 | 6 | `resources/` | 配置、纹理、音频、语言。档位 JSON 交给 `ValidateProfile`。Excel 配置由工具导出到游戏的 `bin/config`。 |
-| 7 | `fixed/game_bootstrap/smoke.lin`、`tests/` | 替换起步游戏的断言、触摸坐标、WASM 操作和可选的热更用例。 |
+| 7 | `game/bootstrap/main.lin` 的 `RunSmoke`、`tests/` | 默认调用共享的 `CheckFramework`。新增玩法后补充自己的断言、控件触控、WASM 操作和更新用例。 |
 
-`godot/framework`、`godot/packages` 与 `godot/addons/godot_lin` 是构建工具同步的目录。修改源文件应在 `framework/fixed/`、游戏源码目录和 `framework/platforms/` 进行。工具只替换带 `.lin_generated` 标记的同步目录，避免覆盖手工内容。先关闭使用该游戏 DLL 的 Godot 编辑器，再重建固定包。
+`godot/framework`、`godot/packages` 与 `godot/addons/godot_lin` 是构建工具同步的目录。修改源文件应在 `framework/`、游戏源码目录和 `framework/platforms/` 进行。工具只替换带 `.lin_generated` 标记的同步目录，避免覆盖手工内容。先关闭使用该游戏 DLL 的 Godot 编辑器，再重建固定包。
 
 ## 更新外部游戏
 
-适用于把 `games/<id>/` 整个移出工作区的项目。路径指向含 `game.json`、`fixed/`、`hot/`、`resources/` 和 `godot/` 的目录，目录名可以和 `game.json` 的 `product` 不同。带 `framework.lock.json` 的独立 SDK 仓库仍按[版本锁流程](framework.md#独立仓库)升级。
+支持相对于框架根目录的路径和本机盘符路径。独立 SDK 工程只需传根目录，例如 `just update-framework "../我的游戏/client app"`。工具从 `games/` 中选择唯一一款游戏进行隔离验证。独立工程根目录禁用 `--apply`，正式升级请在该工程内按[版本锁流程](framework.md#独立仓库)操作。
+
+如果把 `games/<id>/` 整个移出工作区，可直接指定含 `game.json`、`game/`、`hot/`、`resources/` 和 `godot/` 的目录，例如 `just update-framework ../client`。目录名可以和 `game.json` 的 `product` 不同。下文写回操作只用于这种单独移出的游戏目录。
 
 在框架根目录运行。使用本地当前版本的框架和绑定，不自动拉取 Git。首次使用先执行 `just setup`。只对自己信任的游戏运行，因为验证会执行该游戏的代码。
 
@@ -75,14 +77,14 @@ just update-framework "D:/games/client" --apply
 ## 已有游戏的画布和输入迁移
 
 1. 运行 `just migrate my_game` 查看差异，在 `project.godot` 的 `[display]` 中设置 `window/stretch/mode="canvas_items"`、`window/stretch/aspect="expand"`。已声明 `display.orientation` 的游戏构建时会核对配置。缺少整个 `display` 字段的旧工程保留自身的项目设置。
-2. 选择迁移时，在 `game.json` 的 `features` 中加入 `ui_mount`，让项目的 [HUD](../framework/templates/starter/godot/ui/hud.tscn) 继承 `res://framework/ui/mount/ui_root.tscn`。主场景组合 `SceneRoot`、`UIRoot` 和 `Runtime`。把原界面控件移入 `UIMain` 的对应槽位，项目弹窗作为 HUD 内 `UIModal` 的子节点。保持[六层名称与顺序](framework.md#挂载位置)。不选此能力的项目仍可用旧布局。
+2. 在 `game.json` 的 `features` 中加入 `ui_mount`。直接实例化 `res://framework/ui/mount/ui_root.tscn`，或像 [Tower HUD](../examples/tower/godot/ui/hud.tscn) 那样继承这个场景。保留[六层名称与顺序](framework.md#挂载位置)。
 3. 移除手工根缩放。`Input.px/py` 已转换为设计坐标，禁止重复除以 `Screen().scale`。用 `SceneInputAllowed()` 保护场景信号和未处理输入，按同一份 `FitWorld` 结果反算局部位置。参见[适配说明](plans/adaptive_ui.md)。
 4. 旧 Web 与微信自编译模板需要更新 LinHost 的输入回调。按使用的引擎配置执行 `just web-engine full` 或 `just web-engine compact_2d`，再重新导出。Windows 和 Android 重新构建游戏库即可。
 5. 运行 `just validate my_game`、`just test my_game`。自有测试应从实际控件读取坐标，覆盖窗口变化、弹窗拦截和拖动取消。
 
 ## 最小调用约定
 
-[Lin 示例](../framework/templates/starter/fixed/game_bootstrap/main.lin)定义三个入口，宿主在 Godot 主线程调用。操作码和快照由游戏自己定义，保持双端一致。
+[工程生成器](../tools/workspace/src/new_game.lin)写入三个基本入口，宿主在 Godot 主线程调用。操作和快照由游戏定义，保持双端一致。
 
 ```lin
 fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game
@@ -90,31 +92,31 @@ fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64
 fun ReadView(g: ^Game, kind: I64) -> List[I32]
 ```
 
-- `NewGame` 接收 `LinHost` 和当前会话已校验的表。模板已写好 `import cfg`、`Game.tables` 及其赋值。旧项目可按[接入说明](plans/config_runtime.md#2-新游戏接入)迁移。使用 `services.UILayer(services.UI_MAIN).GetLabel("%Score")` 获取唯一名称的标签，`services.SceneRoot().GetNode2D("Field/Target")` 获取移动节点。`SetText`、`SetPosition` 等返回成功标志。已释放的对象需要重新绑定。参见[生成的场景绑定](../plugins/godot-lin-binding/src/scene.lin)。
-- `OnCommand` 接受操作码以及两个整数参数。启动时用 `op=0` 刷新画面，要求返回非负数。模板用 `1` 表示点击，`2` 表示推进一帧。共享弹窗保留 `2147483646` 和 `2147483647` 两个命令。
-- `ReadView` 返回按 `kind` 区分的快照。默认数组依次为横坐标、纵坐标、命中半径、得分、连击、逻辑帧号。
-- 模板在 [NewGame](../framework/templates/starter/fixed/game_bootstrap/main.lin) 中将 `../Field/Target/Hit` 这个 `TextureButton` 的 `AsBaseButton().Pressed()` 连接到 `godot.Callable.New(root, 3)`。`op=3` 直接使用原生圆形遮罩的命中结果。空地触摸经 `OnInput` 处理，旧坐标命令 `op=1` 供独立回放使用。宿主重开会清理旧连接。用 `Disconnect` 可提前解除。信号有节点参数时，首个参数是本次会话的节点句柄。
-- [Tower 场景同步](../examples/tower/fixed/game_bootstrap/view/actors.lin)用 `services.RentScene` 租借敌人和投射物，通过 `lease.Node()` 获取节点，离场时调用 `lease.Return()`。自行加载的资源需要配对释放引用。树上的节点可调用 `QueueFree()`，立即回收时先 `RemoveChild` 再 `FreeDetached`。
+- `NewGame` 接收 `LinHost` 和当前会话已校验的 `cfg.Tables`，默认将快照保存到 `Game.tables`。用 `game/bootstrap/config_bridge.lin` 中的 `ValidateTables` 添加业务约束。
+- `OnCommand` 接受操作码和两个整数参数。启动时 `op=0` 要求返回非负数。页面使用生成的命名常量。框架保留 2100000000 以上的命令编号。
+- `ReadView` 返回按 `kind` 区分的快照。空项目先提供当前档位和规则版本，添加玩法后同步更新 `game.json` 的 `debug_view` 和测试断言。
+- 在 `ui.json` 描述按钮和事件，`just gen-view my_game` 可直接检查生成结果。[Tower](../examples/tower/ui.json) 示范普通点击和详情传参。按下与松开分开的拖动手势见 [BindDrag](../examples/tower/game/ui/battle_hud.lin)。
+- [Tower 场景同步](../examples/tower/game/bootstrap/view/actors.lin)用 `services.RentScene` 租借敌人和投射物，通过 `lease.Node()` 获取节点，离场时调用 `lease.Return()`。自行加载的资源需要配对释放引用。树上的节点可调用 `QueueFree()`，立即回收时先 `RemoveChild` 再 `FreeDetached`。
 - 原生端使用 GDExtension C API，Web 和微信通过 Godot 模块调用 Lin WASM。强类型方法与动态调用共享节点 ID。`godot.V` 只在本次回调内借用。需要跨帧保存时调用 `Keep()`，用完后对返回的 `godot.Retained` 调用一次 `Release()`。
 
-**旧项目迁移**　保留节点操作的 `import godot`，在使用服务的 Lin 文件中添加 `import services`。把 `godot.Log`、`godot.Emit`、`godot.PlaySound`、`godot.ReplyBytes` 等[服务方法](../framework/fixed/lin_services/services.lin)的前缀改为 `services.`。绑定层独立使用无 GC 包，服务和热更新继续由宿主管理。运行 `just build <id>` 重建固定包，再生成匹配的新补丁。
+**旧项目迁移**　保留节点操作的 `import godot`，在使用服务的 Lin 文件中添加 `import services`。把 `godot.Log`、`godot.Emit`、`godot.PlaySound`、`godot.ReplyBytes` 等[服务方法](../framework/game/services/services.lin)的前缀改为 `services.`。绑定层独立使用无 GC 包，服务和热更新继续由宿主管理。运行 `just build <id>` 重建固定包，再生成匹配的新补丁。
 
 ## 生命周期
 
-在 [main.tscn](../framework/templates/starter/godot/main.tscn) 中保留一个 `LinHost`。原生扩展与 Web 引擎都将节点回调送到 [游戏会话入口](../framework/templates/game_host/session.lin)。在 [screen.lin](../framework/templates/starter/fixed/game_bootstrap/screen.lin) 中实现 `ValidateProfile`、`OnProfile`、`OnReady`、`OnDraw`、`OnTick`、`OnInput`、`OnPause` 与 `OnStop`。用户输入和 Godot 信号都可复用游戏的 `OnCommand`。在 `OnStop` 释放本游戏额外持有的绘图层与资源。
+在 `godot/main.tscn` 中保留一个 `LinHost`。原生扩展与 Web 引擎都将节点回调送到[游戏会话入口](../framework/host/session.lin)。从 `game/bootstrap/main.lin` 实现 `OnReady`、`OnTick`、`OnInput`、`OnPause` 与 `OnStop`。
 
 ## 管理服务
 
 迁移项目后先用 `just services <id>` 检查实际容量，再用 `just services <id> --stress` 验证高压下的拒绝、退订和归还。列表、分页、红点与单指手势可直接复用[通用组件](framework.md#虚拟列表分页红点和手势)，按钮与业务事件仍由项目定义。
 
-[框架服务](../framework/fixed/lin_services/services.lin)和[绑定](../framework/bindings/)使用 `@file:NoGC`，用固定容量队列和句柄跨帧保存数据。游戏源代码和 VM 边界可使用受管对象。每个游戏会话各自拥有事件、资源、音频、存档和更新状态。
+[框架服务](../framework/game/services/services.lin)和[绑定](../framework/bindings/)使用 `@file:NoGC`，用固定容量队列和句柄跨帧保存数据。游戏源代码和 VM 边界可使用受管对象。每个游戏会话各自拥有事件、资源、音频、存档和更新状态。
 
 在 Lin 文件中 `import services`。下表的函数均使用 `services.` 前缀。
 
 | 功能 | 入口 | 约定 |
 |---|---|---|
 | 日志、诊断、事件 | `Log`、`LogPolicy`、`Emit`、`Listen`、`Unlisten`、`Schedule`、`CancelTimer` | 区分排队请求与立即调用，停止时释放监听。 |
-| UI、流程、场景 | `OpenUI`、`CloseUI`、`EnterFlow`、`ShowScene` | 注册对应的视图或场景后再按 ID 调用。 |
+| UI、流程、场景 | `ui.Open`、`ui.Close`、`ui.Back`、`services.EnterFlow`、`services.ShowScene` | 业务页面见 [UI 接入](ui.md)。 |
 | 实体与声音 | `RentScene`、`PoolStats`、`TrimPool`、`PlaySound`、`Chime` | 通过 `entity.Node()` 访问实例，归还时调用 `entity.Return()`。再次租用时由游戏重置业务状态。对象池默认最多 64 项，可按项目配置。 |
 | HTTP、下载、WebSocket | `Fetch`、`Download`、`Enqueue`、`CancelTransfer`、`ConnectChannel`、`SendText`、`DisconnectChannel` | 可排队 8 个下载，按优先级和先后顺序处理。下载校验 SHA-256，再以临时文件替换。 |
 | 资源、配置、语言 | `ReadConfig`、`Translate`、`AcquireAsset`、`CacheStats`、`SetCacheLimit`、`TrimAssets` | 资源使用如 `textures/star` 的逻辑 ID，依赖和缓存见下文。 |
@@ -123,12 +125,12 @@ fun ReadView(g: ^Game, kind: I64) -> List[I32]
 
 **异步请求**　带 `reply` 参数时填正数操作码。返回 `true` 只表示请求已入队。每个会话默认最多排队 32 条，每条的三个字符串参数合计不超过 8192 字节。宿主后续调用 `OnCommand(g, reply, status, source)`。在回调内用 `services.ReplyValue()` 读取 Variant，或用 `services.ReplyBytes()` 读取字节，跨帧使用需单独持有并释放。普通服务成功为 1、失败为 0。HTTP 请求完成时返回状态码，本地错误可为负数。WebSocket 的 1、2、3 分别表示连接、数据、关闭。
 
-**资源依赖**　在 `game.json` 中增加 `"asset_dependencies": {"config/level": ["textures/star"]}`。资源 ID 要与实际文件对应。构建和加载时检查缺失、重复、循环以及深度，单项最多 8 个直接依赖，链最长 16 层。缓存默认 24 MiB、32 个条目和 64 个持有句柄。用 [capacity 配置](framework.md#按项目设置-nogc-容量)调整定长数组，用 [PreloadAsync](framework.md#分帧加载与成组释放)分帧读取整组依赖。`AcquireAsset` 成功后通过 `lease.Read()` 取值，用完调用 `lease.Release()`。仍在使用的条目及依赖不能被淘汰。可参考[资源缓存](../framework/fixed/game_resources/cache.lin)和[服务测试](../tests/runtime/services.lin)。
+**资源依赖**　在 `game.json` 中增加 `"asset_dependencies": {"config/level": ["textures/star"]}`。资源 ID 要与实际文件对应。构建和加载时检查缺失、重复、循环以及深度，单项最多 8 个直接依赖，链最长 16 层。缓存默认 24 MiB、32 个条目和 64 个持有句柄。用 [capacity 配置](framework.md#按项目设置-nogc-容量)调整定长数组，用 [PreloadAsync](framework.md#分帧加载与成组释放)分帧读取整组依赖。`AcquireAsset` 成功后通过 `lease.Read()` 取值，用完调用 `lease.Release()`。仍在使用的条目及依赖不能被淘汰。可参考[资源缓存](../framework/game/resources/cache.lin)和[服务测试](../tests/runtime/services.lin)。
 
 ## 规则和资源如何升级
 
 1. 在 `game.json` 中按递增的整数版本声明 `profiles`。版本 0 对应固定包，`"data": "plain"` 对应 `resources/config/plain.json`。配置与语言使用 JSON，纹理使用 PNG、JPG、WebP，音频使用 WAV。资源 ID 为组名和不带扩展名的相对路径。
-2. 六个规则模块是 `game_logic`、`game_battle`、`game_ui`、`game_skill`、`game_ai`、`game_hot_fix`。例如基线 `fixed/game_rules_base/game_ui.lin` 提供 `Radius`。在 `hot/game_ui/v0001.lin` 放入更新后的完整模块。版本 2 只改 AI 时会沿用版本 1 的 UI。原生补丁始终相对基线生成，版本 0 能直接升级到 2。内容一致的版本可以共用同一个补丁。
+2. 六个规则模块是 `game_logic`、`game_battle`、`game_ui`、`game_skill`、`game_ai`、`game_hot_fix`。例如基线 `game/rules/game_ui.lin` 提供 `Radius`。在 `hot/game_ui/v0001.lin` 放入更新后的完整模块。版本 2 只改 AI 时会沿用版本 1 的 UI。原生补丁始终相对基线生成，版本 0 能直接升级到 2。内容一致的版本可以共用同一个补丁。
 3. 为了同一套规则能生成预置版本，公开接口使用显式类型的普通函数，如 `pub fun Radius(streak: I64) -> I64 { ... }`。可用标量为 `I32`、`I64`、`U32`、`U64`、`Bool`、`F32`、`F64`。避免公开同名函数、`SelectProfile`、泛型或对象引用。状态布局、绑定、场景、启动层、初始规则变更需要重新构建固定包。
 4. 调用 `ApplyProfile(g,2)` 切换内置版本并在 `OnProfile` 更新视图。状态结构与规则分离。切换规则时保留正在进行的游戏，重开游戏与清除存档另行处理。场景替换或升级安装需要由游戏实现存档迁移。
 
@@ -152,4 +154,4 @@ just patch tower --version 0
 
 ## 用 Tower 作为可选参考
 
-[战斗代码](../examples/tower/fixed/gameplay/battle/)与[地图](../examples/tower/fixed/gameplay/field/)直接保存在示例中。游戏的 `fixed/gameplay/` 保持纯 Lin。输入、UI 和场景表现各有独立的 `game_bootstrap` 子目录。[地图编辑器约定](tower_maps.md)说明如何用 Godot 场景或 Lin 保存的数据提供关卡。`just verify-tower` 校验本地示例的八波演示记录。
+[战斗代码](../examples/tower/game/gameplay/battle/)与[地图](../examples/tower/game/gameplay/field/)直接保存在示例中。游戏的 `game/gameplay/` 保持纯 Lin。输入、UI 和场景表现各有独立的 `game/bootstrap/` 子目录。[地图编辑器约定](tower_maps.md)说明如何用 Godot 场景或 Lin 保存的数据提供关卡。`just verify-tower` 校验本地所有已存在的八波演示记录。需要单独复核本次验证的平台时，可运行 `just verify-tower -p windows,web,web-2d,wechat`。指定平台必须有日志，缺少日志、结果不完整或逐波数值不符都会失败。

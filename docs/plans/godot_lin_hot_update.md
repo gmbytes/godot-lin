@@ -74,12 +74,12 @@ _ = button.SetDisabled(false)
 | 所属仓库 | 职责 |
 |---|---|
 | [godot-lin-binding](../../plugins/godot-lin-binding/README.md) | [Lin 生成器](../../plugins/godot-lin-binding/tools/bindgen/)、[公共节点方法](../../plugins/godot-lin-binding/src/scene.lin)、原生函数指针、WASM 导入以及独立验证工程。可以单独作为 Lin 依赖。 |
-| godot-lin | 初始化、游戏状态、回调、热更新、[服务队列](../../framework/fixed/lin_services/services.lin)和 Web 消息处理。游戏用 `import services` 访问服务。 |
+| godot-lin | 初始化、游戏状态、回调、热更新、[服务队列](../../framework/game/services/services.lin)和 Web 消息处理。游戏用 `import services` 访问服务。 |
 | [godot-lin-for-mini-game](https://github.com/gmbytes/godot-lin-for-mini-game) | 微信环境适配、模板和小游戏导出。复用 Web 的游戏源码和绑定。 |
 
 所有场景操作在主线程执行。以 `SetPosition` 为例，两端的执行时序不同。
 
-- **原生**　Godot 经[扩展入口](../../framework/templates/game_host/native.lin)提供函数地址查询器。[绑定](../../plugins/godot-lin-binding/src/native.lin)在启动时解析并缓存 C 接口，通过 `classdb_get_method_bind` 按声明类、方法名和签名哈希获取 MethodBind。[节点适配](../../plugins/godot-lin-binding/src/nodes.lin)通过引擎释放回调维护节点记录，调用时核对完整实例 ID 和类标签并在栈上构造 `Vector2`，最后调用 `object_method_bind_ptrcall`。`true` 表示对象检查通过且已调用方法。
+- **原生**　Godot 经[扩展入口](../../framework/host/native.lin)提供函数地址查询器。[绑定](../../plugins/godot-lin-binding/src/native.lin)在启动时解析并缓存 C 接口，通过 `classdb_get_method_bind` 按声明类、方法名和签名哈希获取 MethodBind。[节点适配](../../plugins/godot-lin-binding/src/nodes.lin)通过引擎释放回调维护节点记录，调用时核对完整实例 ID 和类标签并在栈上构造 `Vector2`，最后调用 `object_method_bind_ptrcall`。`true` 表示对象检查通过且已调用方法。
 - **Web 和微信**　[类型化协议](../../framework/bindings/typed_web.lin)传递固定签名的参数与返回类型，[动态调用](../../framework/bindings/variant_web.lin)使用 `gd_callv`。[双 WASM 适配](../../framework/platforms/web/lin_host.js)把值传给 [LinHost](../../framework/platforms/web/lin_host/)。Godot 持有原生 Variant，Lin 侧用整数句柄访问，不能跨实例传裸指针。
 
 ### 从 Godot 生成绑定
@@ -111,14 +111,14 @@ _ = button.SetDisabled(false)
 | P6.2 类型、继承与生成 | 16 个数学类型，自动检查继承与默认参数，区分 `Node2D` 和 `Control` 同名方法。 | 已验证 |
 | P6.3 跨端读写 | 可选返回值、UTF-8 缓冲区、写后读、协议不匹配、失效对象、过期与缺失回复。 | 已验证 |
 | P6.4 信号与释放 | 按钮点击、布尔与节点参数、多连接独立断开、场景重开清理和资源显式释放。 | 已验证 |
-| P6.5 场景覆盖与持续回归 | 起步模板、Tower 和独立 3D 场景覆盖常用 2D、UI、资源、输入、物理、动画与 3D 方法。以生成物比对、错误接口反例、裸编译和真实引擎调用做回归。 | 已接入，按实际需求继续扩展 |
+| P6.5 场景覆盖与持续回归 | 空工程、Tower 和独立 3D 场景覆盖常用 2D、UI、资源、输入、物理、动画与 3D 方法。以生成物比对、错误接口反例、裸编译和真实引擎调用做回归。 | 已接入，按实际需求继续扩展 |
 
 ### 绑定验收
 
-- `just generate` 更新子模块内的生成源码，`just check --api --starter` 检查生成物和独立新游戏。`just unit` 包含生成器、无 GC 包和 WASM 运行测试。
+- `just generate` 更新子模块内的生成源码，`just check --api --blank` 检查生成物和独立新游戏。`just unit` 包含生成器、无 GC 包和 WASM 运行测试。
 - `just binding-all` 检查七目标的裸绑定和带运行时 API。Windows、WASM 和 macOS 动态库使用官方 Lin，ELF 与 Apple 静态库使用同一版本的宿主链接工具。
 - `just binding-scenes` 在 Windows Godot、Chrome WebGL 2 和微信入口浏览器模拟中运行绑定场景，检查一万次移动、信号、对象回收、道路换点、资源、物理、动画与 3D，另有 24 个不兼容接口反例和无 GC 编译反例。独立场景另有 QEMU Linux x86_64 历史记录。
-- `just check --starter` 检查起步模板的点击与重开，`just test tower` 检查敌人生成、移动、离场与战斗结果。可加 `-p web` 或 `-p wechat`。Android 和 Apple 的交叉构建以及浏览器模拟均不代表设备验证，真机结果按[验证手册](../validation.md)和[微信指南](../wechat.md)记录。
+- `just check --blank` 检查新建空项目和共享页面，`just test tower` 检查敌人生成、移动、离场与战斗结果。可加 `-p web` 或 `-p wechat`。Android 和 Apple 的交叉构建以及浏览器模拟均不代表设备验证，真机结果按[验证手册](../validation.md)和[微信指南](../wechat.md)记录。
 - 上层回归使用 `just test tower --repeat 2`、`just live tower`、`just services tower`、`just test tower -p web` 和 `just test tower -p wechat`。
 
 ## 3. 平台和编译约束
@@ -139,9 +139,9 @@ _ = button.SetDisabled(false)
 
 ## 4. 通用管理服务
 
-`framework/fixed/lin_services/services.lin` 持有每个游戏实例的服务，统一初始化、更新和释放。参考本机 `data/GameFramework/GameFramework` 的职责划分和事件驱动设计，独立实现 Godot 版，未引入 C# 运行库。UI、事件、调试、网络、下载等服务的入口见[移植指南](../porting.md)。
+`framework/game/services/services.lin` 持有每个游戏实例的服务，统一初始化、更新和释放。参考本机 `data/GameFramework/GameFramework` 的职责划分和事件驱动设计，独立实现 Godot 版，未引入 C# 运行库。UI、事件、调试、网络、下载等服务的入口见[移植指南](../porting.md)。
 
-框架与游戏隔离。新增项目复制 `framework/templates/starter`，自行提供规则、资源、根场景和测试。Tower 的路径和战斗目前在 `examples/tower/fixed/game_bootstrap/` 内。[新版目录规划](framework_directories.md#游戏逻辑放在哪里)拟将玩法独立到项目的 `fixed/gameplay/`。它仍编入原固定包，不新增补丁类型。微信导出器使用独立的 `godot-lin-for-mini-game` 子模块。
+[建项工具](../../tools/workspace/src/new_game.lin) 生成空工程，入口直接引用框架。Tower 的业务在 `examples/tower/game/gameplay/`，游戏入口在 `game/bootstrap/`。详见[目录说明](framework_directories.md#游戏逻辑放在哪里)。游戏逻辑编入首包，规则模块按平台更新。微信导出器使用独立的 `godot-lin-for-mini-game` 子模块。
 
 ## 5. 发布、激活与回退
 

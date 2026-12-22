@@ -26,7 +26,7 @@ fun OnTick(g: ^Game) {}
 fun OnDraw(g: ^Game) {}
 fun OnInput(g: ^Game,input: services.Input) {}
 fun RunSmoke(g: ^Game) {}
-fun ReadView(g: ^Game,kind: I64) -> List[I32] { [rules.Radius(0) as I32,-1,2026] }
+fun ReadView(g: ^Game,kind: I64) -> List[I32] { [rules.Revision() as I32,-1,2026] }
 fun OnCommand(g: ^Game,op: I64,a: I64,b: I64) -> I64 {
     if op == 0 { return 0 }
     if op == 43 {

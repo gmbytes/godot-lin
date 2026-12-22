@@ -1,3 +1,0 @@
-pub fun Radius(streak: I64) -> I64 {
-    42 - streak % 6
-}

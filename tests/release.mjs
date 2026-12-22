@@ -93,6 +93,23 @@ test('offline staging reuses an immutable release under a long Windows checkout 
     assert.deepEqual(json(current),rollback)
 })
 
+test('generated table data and its JSON catalog have distinct paths in both feed verifiers',t=>{
+    const entry=file=>({file,size:asset.length,sha256:sha(asset)})
+    const {base,dir,stage}=feed(t,m=>{
+        m.assets['config/generated/catalog']=entry('config/generated/catalog.json')
+        m.assets['config/generated/items']=entry('config/generated/items.lcfg')
+    })
+    write(dir+'/resources/config/generated/catalog.json',asset)
+    write(dir+'/resources/config/generated/items.lcfg',asset)
+    assert.equal(checkFeed(base,identity,pem).payloads.size,5)
+    assert.equal(stage().files,5)
+    for (const name of ['config/generated/items.json','config/generated/catalog.lcfg','config/items.lcfg','localization/items.lcfg']) {
+        const bad=feed(t,m=>{m.assets[name.split('.')[0]]=entry(name)})
+        assert.throws(()=>checkFeed(bad.base,identity,pem),/Invalid asset path/)
+        assert.throws(bad.stage,/Invalid asset path/)
+    }
+})
+
 test('a corrupt cache, tampered download or extra file cannot advance current.json',t=>{
     const {stage,base,dir,initial,choose}=feed(t)
     const first=stage()

@@ -1,0 +1,216 @@
+//! One viewport owns a bounded set of borrowed, ready Control nodes. A handle
+//! never stores a managed reference. Modal visibility uses the existing stack.
+@file:NoGC
+@file:Unsafe
+import godot
+
+pub const MOUNT_INVALID = 1
+pub const MOUNT_CONFLICT = 2
+pub const MOUNT_FULL = 3
+pub const MOUNT_FAILED = 4
+
+pub struct MountSpec {
+    pub layer:I64 = UI_MAIN
+    pub slot:I64 = NO_SLOT
+    pub order:I64 = 0
+}
+
+struct UIInstance {
+    key:godot.Retained = godot.Retained{}
+    node:I64 = 0
+    parent:I64 = 0
+    spec:MountSpec = MountSpec{}
+    generation:I32 = 0
+}
+
+pub struct UIHandle {
+    pub error:I64 = 0
+    context:I32 = 0
+    index:I32 = -1
+    generation:I32 = 0
+}
+
+pub fun EmptyUIHandle() -> UIHandle { UIHandle{} }
+
+fun LiveUI(h:UIHandle) -> Bool {
+    h.context > 0 && h.context == scope && h.index >= 0 && h.index < CAP_MOUNTS && h.generation > 0 &&
+        Current().instances[h.index].generation == h.generation
+}
+
+fun InPlace(item:UIInstance) -> Bool {
+    let n = godot.Node{id:item.node}
+    n.GetParent().id == item.parent && !(n.IsQueuedForDeletion() ?? true)
+}
+
+// Order only managed siblings. Authored controls keep their order below them.
+// A name comparison makes equal orders independent of loading order.
+fun SortUI(handle:UIHandle) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let ctx = Current()
+    let index = handle.index
+    let item = ctx.instances[index]
+    let parent = godot.Node{id:item.parent}
+    let key = item.key.Read()
+    var pos = (parent.GetChildCount() ?? 0)-1
+    for i in 0..CAP_MOUNTS {
+        let other = ctx.instances[i]
+        if other.parent != item.parent || i == index as I64 || !InPlace(other) { continue }
+        if other.spec.order > item.spec.order ||
+            (other.spec.order == item.spec.order && other.key.Read().Call("casecmp_to",key).Integer() > 0) { pos -= 1 }
+    }
+    let child = godot.Node{id:item.node}
+    // Reordering can synchronously trigger child_order_changed and unmount us.
+    pos >= 0 && parent.MoveChild(child,pos) && LiveUI(handle) &&
+        child.GetParent().id == item.parent && (child.GetIndex() ?? -1) == pos
+}
+
+fun RetireUI(index:I32,detach:Bool) {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let ctx = Current()
+    let item = ctx.instances[index]
+    if item.generation == 0 { return }
+    // Invalidate before synchronous Godot callbacks or listener cleanup.
+    ctx.instances[index] = UIInstance{}
+    ctx.usage.mounts.used -= 1
+    let key = item.key.Read()
+    if ctx.navigation.exclusive == item.node { SetExclusive(0) }
+    if item.spec.layer == UI_MODAL {
+        if Store("panels").Call("get",key).Integer() == item.node {
+            _ = ChangeUI(key,false)
+            ForgetPanel(key)
+            LayoutPages()
+        }
+    } else { LeavePage(key,false) }
+    _ = item.key.Release()
+    if detach && InPlace(item) {
+        let node = godot.Node{id:item.node}
+        _ = node.AsCanvasItem().SetVisible(false)
+        _ = godot.Node{id:item.parent}.RemoveChild(node)
+    }
+}
+
+fun ReleaseMounts() {
+    let ctx = Current()
+    // At viewport teardown the scene tree already owns the attached nodes.
+    for i in 0..CAP_MOUNTS {
+        if ctx.instances[i].generation > 0 { _ = ctx.instances[i].key.Release() }
+    }
+}
+
+def UIHandle {
+    pub fun Valid(self) -> Bool {
+        let mark = godot.Mark()
+        defer { godot.ReleaseTo(mark) }
+        if !LiveUI(self) { return false }
+        if InPlace(Current().instances[self.index]) { return true }
+        RetireUI(self.index,false)
+        false
+    }
+
+    pub fun Show(self) -> Bool {
+        let mark = godot.Mark()
+        defer { godot.ReleaseTo(mark) }
+        if !self.Valid() { return false }
+        let item = Current().instances[self.index]
+        if item.spec.layer == UI_MODAL { return !ExclusiveActive() && ChangeUI(item.key.Read(),true) }
+        if item.spec.layer == UI_EXCLUSIVE {
+            if ExclusiveActive() && Current().navigation.exclusive != item.node { return false }
+            SetExclusive(item.node)
+        }
+        return godot.Node{id:item.node}.AsCanvasItem().SetVisible(true)
+    }
+
+    pub fun Hide(self) -> Bool {
+        let mark = godot.Mark()
+        defer { godot.ReleaseTo(mark) }
+        if !self.Valid() { return false }
+        let item = Current().instances[self.index]
+        if item.spec.layer == UI_MODAL {
+            let key = item.key.Read()
+            return !Sequence("panels_open").Call("has",key).Boolean() || ChangeUI(key,false)
+        }
+        if Current().navigation.exclusive == item.node { SetExclusive(0) }
+        godot.Node{id:item.node}.AsCanvasItem().SetVisible(false)
+    }
+
+    pub fun SetOrder(self,order:I64) -> Bool {
+        if !self.Valid() { return false }
+        let item = &Current().instances[self.index]
+        if item.spec.layer == UI_MODAL { return false }
+        if item.spec.order != order {
+            let previous = item.spec.order
+            item.spec.order = order
+            if !SortUI(self) {
+                if LiveUI(self) { Current().instances[self.index].spec.order = previous }
+                return false
+            }
+        }
+        true
+    }
+
+    // A repeated close cannot release another generation, even if the same
+    // node and name have already returned from an object pool.
+    pub fun Release(self) {
+        if LiveUI(self) { RetireUI(self.index,true) }
+    }
+}
+
+// New attachments start hidden. Release detaches a borrowed node for its caller
+// to free or reset and return to a pool. Modal order belongs to navigation.
+pub fun MountUI(name:String,node:godot.Node,spec:MountSpec) -> UIHandle {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let parent = MountTarget(spec.layer,spec.slot)
+    let key = godot.Str(name)
+    let control = node.AsControl()
+    if !HasUIMount() || scope == 0 || !parent.IsValid() || !SafeName(key) || control.id == 0 ||
+        (control.IsQueuedForDeletion() ?? true) || (spec.layer == UI_MODAL && spec.order != 0) {
+        return UIHandle{error:MOUNT_INVALID}
+    }
+    let ctx = Current()
+    var index:I32 = -1
+    for i in 0..CAP_MOUNTS {
+        let item = ctx.instances[i]
+        if item.generation > 0 && !InPlace(item) { RetireUI(i as I32,false) }
+        if ctx.instances[i].generation == 0 {
+            if index < 0 { index = i as I32 }
+            continue
+        }
+        let same = Same(item.key.Read(),key)
+        if same && item.node == node.id && item.parent == parent.id && item.spec.order == spec.order {
+            return UIHandle{context:scope;index:i as I32;generation:item.generation}
+        }
+        if same || item.node == node.id { return UIHandle{error:MOUNT_CONFLICT} }
+    }
+    if node.GetParent().IsValid() || Store("panels").Call("has",key).Boolean() ||
+        Store("ui_owners").Call("has",key).Boolean() { return UIHandle{error:MOUNT_CONFLICT} }
+    if index < 0 { ctx.usage.mounts.rejected += 1; return UIHandle{error:MOUNT_FULL} }
+    let generation = NewOwner()
+    let held = key.Keep()
+    if held.ticket == 0 || generation == 0 { _ = held.Release(); return UIHandle{error:MOUNT_FAILED} }
+    let visible = control.IsVisible() ?? false
+    if !control.SetVisible(false) { _ = held.Release(); return UIHandle{error:MOUNT_FAILED} }
+    let added = parent.AddChild(node)
+    let ok = added && (if spec.layer == UI_MODAL { RegisterUI(name,node) } else {
+        Put(Store("ui_owners"),key,godot.Int(generation as I64))
+    })
+    if !ok {
+        if added { _ = parent.RemoveChild(node) }
+        _ = control.SetVisible(visible)
+        _ = held.Release()
+        return UIHandle{error:MOUNT_FAILED}
+    }
+    Claim(&ctx.usage.mounts)
+    ctx.instances[index] = UIInstance{key:held;node:node.id;parent:parent.id;spec:spec;generation:generation}
+    let handle = UIHandle{context:scope;index:index;generation:generation}
+    if spec.layer != UI_MODAL && !SortUI(handle) {
+        if LiveUI(handle) {
+            RetireUI(index,true)
+            if node.GetParent().id == 0 { _ = control.SetVisible(visible) }
+        }
+        return UIHandle{error:MOUNT_FAILED}
+    }
+    handle
+}

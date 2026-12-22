@@ -32,6 +32,9 @@ plugin *$SDK_ARGS: _boot
 test-layout *$SDK_ARGS: _boot
     {{boot}} exec test-layout
 
+gen-view *$SDK_ARGS: _boot
+    {{boot}} exec gen-view @GAME@
+
 build *$SDK_ARGS: _boot
     {{boot}} exec build @GAME@
 

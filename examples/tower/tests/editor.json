@@ -2,6 +2,7 @@
   "source": "screen.lin",
   "gameplay": "battle.Payout",
   "preview_table": true,
+  "preview_args": ["--preview-detail"],
   "hover": "rules.TouchRadius",
   "completion": "godot.ImageApi.SavePng",
   "preview_rule": {"file": "game_ui/v0001.lin", "before": "radius + 4", "after": "radius + 5"},

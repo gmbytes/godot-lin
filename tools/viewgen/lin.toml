@@ -1,0 +1,5 @@
+[package]
+lin = "=0.19.4"
+name = "viewgen"
+version = "0.1.0"
+entry = "src"

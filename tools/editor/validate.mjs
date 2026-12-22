@@ -9,7 +9,7 @@ import {generated} from './preview.mjs'
 export function projectFiles(folder) {
     const dir=inside(root,folder)
     const records=new Map([['game.json',read(inside(dir,dir+'/game.json'))]])
-    for (const section of ['fixed','godot','resources','hot']) {
+    for (const section of ['game','godot','resources','hot']) {
         for (const [file,src] of files(inside(dir,dir+'/'+section),n=>generated(section+'/'+n))) {
             const k=section+'/'+file
             records.set(k,/\.(lin|godot|tscn|tres|json)$/.test(file)?read(src):'')
@@ -97,7 +97,7 @@ export function validate(records) {
 
 if (process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
     const folder=slash(process.argv[2]||'')
-    assert(/^(?:(games|examples)\/[a-z][a-z0-9_]*|framework\/templates\/starter|bin\/games\/tmp_\d+\/template)$/.test(folder))
+    assert(/^(?:(games|examples)\/[a-z][a-z0-9_]*|bin\/games\/tmp_\d+\/(?:blank|external))$/.test(folder))
     const errors=validate(projectFiles(folder))
     for(const {file,line,text} of errors) console.error(`${folder}/${file}:${line}: error: ${text}`)
     if (errors.length) process.exitCode=1

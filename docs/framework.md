@@ -6,19 +6,19 @@
 
 | 需要改什么 | 共享能力 | 游戏自己的文件 |
 |---|---|---|
-| 页面、弹窗、返回与焦点 | [页面](../framework/fixed/ui/pages/)和[导航](../framework/fixed/ui/navigation/) | `godot/ui/` 中编辑原生控件和主题，`fixed/game_bootstrap/ui/` 中连接信号和同步状态 |
-| 屏幕适配、触控、拖动 | [布局](../framework/fixed/ui/layout/)和[输入](../framework/fixed/game_services/input/) | `game.json` 选择方向，`fixed/game_bootstrap/input/` 解释未被控件处理的战场触点 |
-| 游戏规则、地图、战斗和背包 | 框架只提供运行和更新机制 | `fixed/gameplay/` 按玩法划分纯 Lin 模块，背包使用 `bag/`。首版可替换规则放在 `fixed/game_rules_base/` |
-| 节点、角色和特效 | [引擎绑定](../framework/bindings/)和[节点池](../framework/fixed/game_services/pool/) | `fixed/game_bootstrap/view/` 根据状态更新场景。`godot/` 保存游戏拥有的场景、字体和主题 |
-| 状态和存档 | [存储、校验、备份及设置](../framework/fixed/game_state/) | `fixed/game_state/` 保存业务结构、存档版本、迁移函数和写入时机 |
-| 事件、计时、网络、音频、数据 | [会话和队列](../framework/fixed/lin_services/)及[各项服务](../framework/fixed/game_services/) | `fixed/game_bootstrap/` 负责组装和生命周期，业务消息、服务器地址和重试策略归游戏 |
-| 资源与版本 | [资源清单、依赖、缓存和更新事务](../framework/fixed/game_resources/) | `resources/` 放配置、图片、音频和语言。`hot/` 放确实需要发布的规则增量 |
+| 页面、弹窗、返回与焦点 | [页面](../framework/game/ui/assets/pages/)和[导航](../framework/game/ui/internal/) | `godot/ui/` 中编辑原生控件和主题，`game/ui/` 中连接信号和同步状态 |
+| 屏幕适配、触控、拖动 | [布局](../framework/game/ui/internal/)和[输入](../framework/game/services/input/) | `game.json` 选择方向，`game/bootstrap/input/` 解释未被控件处理的战场触点 |
+| 游戏规则、地图、战斗和背包 | 框架只提供运行和更新机制 | `game/gameplay/` 按玩法划分纯 Lin 模块，背包使用 `bag/`。首版可替换规则放在 `game/rules/` |
+| 节点、角色和特效 | [引擎绑定](../framework/bindings/)和[节点池](../framework/game/services/pool/) | `game/bootstrap/view/` 根据状态更新场景。`godot/` 保存游戏拥有的场景、字体和主题 |
+| 状态和存档 | [存储、校验、备份及设置](../framework/game/state/) | `game/state/` 保存业务结构、存档版本、迁移函数和写入时机 |
+| 事件、计时、网络、音频、数据 | [会话和队列](../framework/game/services/)及[各项服务](../framework/game/services/) | `game/bootstrap/` 负责组装和生命周期，业务消息、服务器地址和重试策略归游戏 |
+| 资源与版本 | [资源清单、依赖、缓存和更新事务](../framework/game/resources/) | `resources/` 放配置、图片、音频和语言。`hot/` 放确实需要发布的规则增量 |
 
-**游戏逻辑只处理状态。** Tower 从[战场场景](../examples/tower/godot/view/battlefield.tscn)或 [Lin 整图存档](../examples/tower/fixed/game_state/map.lin)读取道路、建造位和边界，统一为经过校验的 `field.Lane`。详见[地图编辑器输出约定](tower_maps.md)。Lin 计算命中、费用、移动和弹道。[场景同步](../examples/tower/fixed/game_bootstrap/view/actors.lin)根据实体编号租借和归还节点，写回位置、精灵帧和血量。Godot 场景管理纹理、动画和绘制。修改外观不需要调整战斗规则。
+**游戏逻辑只处理状态。** Tower 从[战场场景](../examples/tower/godot/view/battlefield.tscn)或 [Lin 整图存档](../examples/tower/game/state/map.lin)读取道路、建造位和边界，统一为经过校验的 `field.Lane`。详见[地图编辑器输出约定](tower_maps.md)。Lin 计算命中、费用、移动和弹道。[场景同步](../examples/tower/game/bootstrap/view/actors.lin)根据实体编号租借和归还节点，写回位置、精灵帧和血量。Godot 场景管理纹理、动画和绘制。修改外观不需要调整战斗规则。
 
 ## 挂载位置
 
-[共享场景](../framework/fixed/ui/mount/ui_root.tscn)的屏幕根为 `UIRoot`。项目自己的 `godot/ui/hud.tscn` 继承它。`SceneRoot` 和 `Runtime` 与屏幕根平级。选择 `ui_mount` 后，框架在 `NewGame` 前绑定根和槽位。不要编辑已组装的 `godot/framework/`。
+新建工程在 `godot/main.tscn` 直接实例化[共享 UIRoot](../framework/game/ui/assets/mount/ui_root.tscn)。需要自己的 HUD 时，在 Godot 中新建继承该场景的 `godot/ui/hud.tscn`，替换主场景的 `UIRoot` 实例，保留 `SceneRoot` 和 `Runtime` 两个同级节点。`ui_mount` 在 `NewGame` 前绑定根和槽位。`godot/framework/` 由工具组装，编辑共享实现请修改 `framework/game/ui/`。
 
 | 从后到前 | Lin 常量 | 适用内容与输入行为 |
 |---|---|---|
@@ -29,54 +29,54 @@
 | `UIFeedback` | `UI_FEEDBACK` | 只读提示，不占焦点，点击透传 |
 | `UIExclusive` | `UI_EXCLUSIVE` | 独占界面，只允许一个活动实例，释放后恢复下层输入 |
 
-例如，用 `services.UISlot(services.BOTTOM_RIGHT)` 找到常驻主界面右下角。动态实例使用 [MountUI](../framework/fixed/ui/mount/instances.lin)。假设 `node` 是已实例化且还没有父节点的 `godot.Node`，其对应的 Godot 类型为 `Control`。
+例如，用 `services.UISlot(services.BOTTOM_RIGHT)` 找到常驻主界面右下角。动态实例使用 [MountUI](../framework/game/ui/internal/instances.lin)。假设 `node` 是已实例化且还没有父节点的 `godot.Node`，其对应的 Godot 类型为 `Control`。
 
 ```lin
-let panel = services.MountUI("bag",node,services.MountSpec{layer:services.UI_PANEL})
+let panel = services.MountUI("marker",node,services.MountSpec{layer:services.UI_FEEDBACK})
 if !panel.Valid() { return false }
 _ = panel.Show()
-_ = panel.Suspend()
+_ = panel.Hide()
 _ = panel.Show()
-panel.Close()
+panel.Release()
 _ = node.FreeDetached()
 ```
 
-上例按顺序演示生命周期。实际项目在入口保存句柄，在页面回调中显示和挂起，在退出时关闭并归还节点。挂载失败时检查 `panel.error`，节点仍归调用方。只有 `UI_MAIN` 需要传 `slot`。每个宿主默认最多 32 个动态挂载，静态 HUD 和公共页面不占这些名额。`Close` 可以重复调用，旧句柄无法关闭后续同名实例。
+退出时对挂载句柄调用 `Release()`，再按原归属释放借用节点。重复调用安全，旧句柄无法操作后续同名实例。挂载失败时检查 `panel.error`。只有 `UI_MAIN` 需要指定 `slot`。默认每个宿主最多 32 个动态挂载。
 
 ## 添加 HUD 按钮
 
-以新游戏增加背包入口为例。以下是项目扩展步骤，起步项目只带自己的计分玩法和设置按钮。
+`just new` 默认生成空场景。下面以 [Tower](../examples/tower/ui.json) 的背包为例，按钮与交互范围都在 Godot 中编辑。
 
-1. 在项目 `godot/ui/hud.tscn` 的 `UIMain/SafeArea/BottomRight` 中添加 `Button`，命名为 `Bag`，启用场景唯一名称并铺满该槽。参考[模板 HUD](../framework/templates/starter/godot/ui/hud.tscn) 的 `Settings`。
-2. 在项目 `fixed/game_bootstrap/ui/home.lin` 定义专属命令，如 `pub const BAG = 5`。在 `Bind` 中连接 `hud.GetButton("%Bag").Pressed().Connect(godot.Callable.New(services.Host(),BAG as I32))`，检查连接结果，保留设置入口的绑定。命令号在业务中使用 `I64`，交给 `Callable.New` 前需确认在 `I32` 范围内。
-3. 在本项目的 `OnCommand` 处理 `ui.BAG`。非模态详情可复用上面的句柄。若需要阻塞战场，将项目页面挂到 `UIModal`，用 `RegisterUI`、`OpenUI` 和 `CloseUI` 管理，或用 `MountUI` 统一管理动态模态。世界拾取和原生场景按钮信号都检查 `services.SceneInputAllowed()`。
-4. 业务规则放在 `fixed/gameplay/bag/`。在页面打开和物品变化时刷新控件。用 `TestButton` 点击真实按钮，验证弹窗和返回行为。
+1. 在 [HUD](../examples/tower/godot/ui/hud.tscn) 的 `UIMain/SafeArea/TopRight` 放置一个 `Button`，命名为 `Bag`，启用“作为场景唯一名称访问”。由 Godot 处理布局、点击和焦点。
+2. 在 `ui.json` 声明 `hud` 为 `Main`，在 `nodes` 添加 `"Bag": "Button"`，在 `signals` 添加 `"%Bag.pressed": "OpenBag"`。定义 `bag` 为 `Page`，指定 `scene`、`modal`、`cache` 和默认 `focus`。
+3. 用 `just gen-view tower` 检查 `bin/games/tower/generated/ui/` 下的两个 `_views.lin`。编译与编辑器索引自动调用同一生成器。在 `game/bootstrap/` 的 `OnCommand` 识别 `ui.OpenBag`，调用 `ui.Open(ui.BagPage())`。对详情页传入 `ui.Open(ui.ItemDetailPage(1002))`。
+4. [库存模型](../examples/tower/game/gameplay/bag/inventory.lin)只验证和结算数据。[游戏入口](../examples/tower/game/bootstrap/inventory.lin)在提交库存与金币后调用 `ui.Invalidate(ui.WATCH_INVENTORY | ui.WATCH_COINS)`，由[页面控制器](../examples/tower/game/ui/bag.lin)使用 `ui.BagView()` 和 `ui.ItemDetailView()` 刷新控件。
+5. `just test tower -p windows` 从真实按钮进入背包并验证结算、规则切换、焦点和重复开关。声明格式、回调和缓存约定见[UI 接入](ui.md)。
 
 ## 接入页面
 
-在 `game.json` 添加下面两个字段。新模板已经包含这些设置。
+`just new` 已在 `game.json` 启用挂载和共享页面。按需选择功能。
 
 ```json
 {
   "display": {"orientation": "landscape"},
-  "features": ["settings", "confirm", "loading", "retry"]
+  "features": ["ui_mount", "settings", "confirm", "loading", "retry"]
 }
 ```
 
-[清单](../framework/fixed/features.json)声明版本、依赖、场景、事件和对应的服务测试。构建拒绝重复事件、重复页面、缺失依赖和依赖环。构建先解析依赖与场景引用，生成注册入口，再把选中页面及其引用的场景和主题同步到 `godot/framework/`。此目录由工具管理。服务源码统一编译为 `services` 包。选择页面控制注册与场景资源，未开启的服务代码是否进入二进制还取决于编译器。
+[清单](../framework/features.json)声明版本、依赖、场景、事件和对应的服务测试。构建拒绝重复事件、重复页面、缺失依赖和依赖环。构建先解析依赖与场景引用，生成注册入口，再把选中页面及其引用的场景和主题同步到 `godot/framework/`。此目录由工具管理。服务源码统一编译为 `services` 包。选择页面控制注册与场景资源，未开启的服务代码是否进入二进制还取决于编译器。
 
 ```lin
-import services
+import src.ui
 
 pub fun OpenSettings() -> Bool {
-    if !services.HasPage("settings") { return false }
-    return services.ShowPage("settings")
+    ui.Open(ui.SettingsPage())
 }
 ```
 
-- `ShowPage` 成功表示已排队，会立即拦截下层操作。页面真正打开后，`PageOwner` 才返回正数。可用 `PageActive` 驱动游戏的暂停策略。
-- `PageTheme` 和 `PageText` 可覆盖风格及文案。`SetEffects` 先持久化，再切换效果音组。只有实际变化才发布 `effects_changed`。失败时保持原状态。参考 [Tower 设置入口](../examples/tower/fixed/game_bootstrap/ui/settings_entry.lin)。
-- `ListenPage`、`SchedulePage`、`FetchPageGet`、`PreloadPage` 绑定本次打开。`BackUI` 会释放监听、计时器、下载与资源占用，丢弃属于旧页面的待处理回复。重新打开分配新标识。自定义 Control 可用 `RegisterUI`、`OpenUI`、`CloseUI`、`UnregisterUI`。
+- `ui.Open`、`ui.Close`、`ui.Back` 按请求顺序提交。模态页面入队即拦截下层输入。`ui.Top()` 返回已提交的栈顶，`ui.HasModal()` 包含待打开模态，`ui.SceneInputAllowed()` 用于战场输入。
+- `PageTheme` 和 `PageText` 可覆盖风格及文案。`SetEffects` 先持久化，再切换效果音组。只有实际变化才发布 `effects_changed`。失败时保持原状态。参考 [Tower 设置入口](../examples/tower/game/ui/settings_entry.lin)。
+- `ListenPage`、`SchedulePage`、`FetchPage` 和 `PreloadPage` 绑定本次打开。关闭时自动释放对应监听、计时器、下载与资源租约。`ui.Page(ui.BAG).Owner()` 在关闭后返回 0，重新打开会分配新标识。
 - `confirm`、`loading` 和 `retry` 触发 `confirmed`、`cancelled`、`retry_requested`。需要在关闭之后接收的结果应由上级页面或会话监听，不能依赖已退出页面的监听。
 - 项目有自己的主题与文案时，编辑 `godot/ui/` 和 `resources/localization/`。共用功能的修正只改 `framework/`。重新构建后，在 `bin/games/<id>/<目标>/features.json` 查看注册顺序、启用的功能，并对照共享源文件和资源的 SHA-256。
 
@@ -87,7 +87,7 @@ pub fun OpenSettings() -> Bool {
 1. 用 `services.Screen()` 读取布局快照。`ready` 为假时停止玩法输入。`version` 变化时重排并撤销未完成的手势。
 2. `SlotRect` 返回槽位的设计矩形，`SlotRow` 返回整行。弹窗使用 `dialog` 或 `FitPopup`。`SetTextScale(130)` 表示 130% 的文字比例，支持 100 至 160。
 3. 用 `ReferenceRect` 标出 `WorldBounds`，加载地图时同步边界。需要合并中行时先调用 `SpanMiddleRow(true)`，重新读取 `Screen().field` 再用 `FitWorld` 和 `PlaceWorld` 设置世界节点。按相同变换反算地块位置。密集建造位的消歧选择由 Tower 负责。
-4. 用 `just test-layout` 比对原生与 WASM，`just test-layout tower` 额外检查示例的建造位。`just test tower` 验证 Godot 容器中的实际控件边界、模态遮挡和拖动。用 `just debug tower` 配合 VS Code 的 F3 查看布局和触点。实机还要检查刘海、胶囊、软键盘及文字。测试注入的铰链区域不能证明设备已上报折叠信息。
+4. `just test-layout` 将 31 组屏幕宽高各配 24 组参数，Windows x64 和 WASM 分别执行相同的 744 个纯 Lin 计算用例。`just test-layout tower` 额外从 Godot 场景读取建造位并校验坐标。`just test tower` 验证 Godot 容器中的实际控件边界、模态遮挡和拖动。用 `just debug tower` 配合 VS Code 的 F3 查看布局和触点。实机还要检查刘海、胶囊、软键盘及文字。测试注入的铰链区域不能证明设备已上报折叠信息。
 
 ### 自动横竖屏
 
@@ -95,11 +95,11 @@ pub fun OpenSettings() -> Bool {
 
 | 环境 | 方向来源与适配方式 |
 |---|---|
-| Android、iOS | 生成的 Godot 项目启用传感器方向、重力和加速度计。[原生端口](../framework/fixed/game_services/ports/screen_native.lin)先读重力，缺少读数时尝试加速度计。系统已旋转窗口时清除旧的画布旋转，避免重复旋转。iOS 验证范围见[回归记录](validation.md#自动横竖屏验收)。 |
+| Android、iOS | 生成的 Godot 项目启用传感器方向、重力和加速度计。[原生端口](../framework/game/services/ports/screen_native.lin)先读重力，缺少读数时尝试加速度计。系统已旋转窗口时清除旧的画布旋转，避免重复旋转。iOS 验证范围见[回归记录](validation.md#自动横竖屏验收)。 |
 | 微信小游戏 | [微信宿主](../framework/platforms/web/lin_host.js)保持竖屏容器，按需监听加速度，后台取消监听。首个有效读数前按窗口方向显示。机顶朝左时系统胶囊在左，朝右时在右。系统弹窗和键盘仍跟随微信容器。 |
 | 桌面和普通 Web | 按当前窗口宽高重排。拖动窗口可在电脑预览两种排版。 |
 
-[方向判定](../framework/fixed/ui/layout/orientation.lin)要求同一候选方向有至少 240 毫秒的新读数，采样中断超过 650 毫秒则重新计时。平放、斜握和剧烈晃动保持上次稳定方向。横屏以 1920 × 1080 为基准按宽适配，竖屏以 1080 × 1920 为基准按高适配。1080 × 2400 的手机竖握可见 864 × 1920 设计单位，横握可见 1920 × 864。
+[方向判定](../framework/game/ui/internal/orientation.lin)要求同一候选方向有至少 240 毫秒的新读数，采样中断超过 650 毫秒则重新计时。平放、斜握和剧烈晃动保持上次稳定方向。横屏以 1920 × 1080 为基准按宽适配，竖屏以 1080 × 1920 为基准按高适配。1080 × 2400 的手机竖握可见 864 × 1920 设计单位，横握可见 1920 × 864。
 
 页面按 `services.Screen().version` 变化重排。用 `portrait` 选排版，`turn` 只描述相对当前窗口的画布旋转。旋转时框架撤销未完成的触控，重新计算安全区和系统遮挡。同一局的玩法状态、页面栈和已选内容由游戏保留。Godot 控件与玩法输入已经共用变换，只有输出给外部测试驱动的点才调用 `services.ToWindow`。
 
@@ -113,11 +113,11 @@ if before.ready && before.portrait {
 let layout = services.Screen()
 ```
 
-当 `layout.grid.stacked` 为真时，`Left` 和 `Right` 分别变成中间区域上、下方的横排，`Bottom` 占一整行，两个底角动作放在最下方。容器内控件由游戏按可用空间排列。安全区小于 272 × 512 逻辑单位或空间不足时，函数返回 `false` 并保留原有布局，游戏仍可用 `SpanMiddleRow`。示例见 [Tower 重排](../examples/tower/fixed/game_bootstrap/screen.lin)和[控件排列](../examples/tower/fixed/game_bootstrap/ui/arrange.lin)。起步模板使用自己的中行和设置按钮。
+当 `layout.grid.stacked` 为真时，`Left` 和 `Right` 分别变成中间区域上、下方的横排，`Bottom` 占一整行，两个底角动作放在最下方。容器内控件由游戏按可用空间排列。安全区小于 272 × 512 逻辑单位或空间不足时，函数返回 `false` 并保留原有布局，游戏仍可用 `SpanMiddleRow`。示例见 [Tower 重排](../examples/tower/game/bootstrap/screen.lin)和[控件排列](../examples/tower/game/ui/arrange.lin)。
 
 ### 虚拟列表、分页、红点和手势
 
-[通用组件](../framework/fixed/ui/components/)随 `services` 提供，数据、主题和按钮命令留在游戏中。列表父节点使用普通 `Control`，行节点左上锚定。不要用会自动重排孩子的 `Container`。例如可视区高 200、行高 50、上下各预留一行时，提前创建 7 个行节点即可覆盖任意滚动位置。
+[通用组件](../framework/game/ui/components/)随 `services` 提供，数据、主题和按钮命令留在游戏中。列表父节点使用普通 `Control`，行节点左上锚定。不要用会自动重排孩子的 `Container`。例如可视区高 200、行高 50、上下各预留一行时，提前创建 7 个行节点即可覆盖任意滚动位置。
 
 ```lin
 let window = services.VirtualRows(100000,scroll,200,50,1)
@@ -128,7 +128,7 @@ let index = window.Index(0,7)
 - `scroll` 和宽高均为设计单位。内容总高用 `window.extent`，实际滚动量用 `window.scroll`。依次用 `Index(slot,slots)` 得到各物理行对应的数据下标，返回 -1 表示隐藏。只在下标或数据改变时重绑内容。行池放不下整个窗口时排版返回失败。
 - `Paginate(total,page,size)` 使用从 0 开始的页号和左闭右开的 `[first,end)`，自动夹紧越界页。检查 `valid` 后传给 `BindPager(prev,next,caption,page)`，显示从 1 开始的页号，空表显示 `0 / 0`。翻页操作由游戏处理。
 - `BindBadge(node,unread,limit)` 在未读数为 0 时隐藏。正上限使用 Label 显示数字和超限加号，上限 0 可使用带样式的 Control 作为红点。组件会设置鼠标穿透。
-- 主指按下时保存 `g = services.StartGesture(event,layout.version,now,12.0,500)`，阈值单位是设计单位和毫秒。后续每个输入都要接收返回值 `g = g.Step(event,layout.version,now)`。无输入的帧传 `services.Input{}` 推进长按计时。用单调时钟，按 `g.change` 处理点击、拖动、放下和长按。布局版本改变自动取消，失焦、遮罩出现或页面退出时主动执行 `g = g.Cancel()`。参考 [Tower 手势接入](../examples/tower/fixed/game_bootstrap/screen.lin)。
+- 主指按下时保存 `g = services.StartGesture(event,layout.version,now,12.0,500)`，阈值单位是设计单位和毫秒。后续每个输入都要接收返回值 `g = g.Step(event,layout.version,now)`。无输入的帧传 `services.Input{}` 推进长按计时。用单调时钟，按 `g.change` 处理点击、拖动、放下和长按。布局版本改变自动取消，失焦、遮罩出现或页面退出时主动执行 `g = g.Cancel()`。参考 [Tower 手势接入](../examples/tower/game/bootstrap/screen.lin)。
 
 ## 调用 Godot API
 
@@ -152,11 +152,11 @@ fun Sync(actor: Actor, button: godot.Button, x: I32, y: I32, frame: I64, health:
 }
 ```
 
-坐标有小数时用 `SetPositionV`。帧索引应在精灵图的范围内，血量要换算到该进度条的取值范围。实际的 [Tower 同步逻辑](../examples/tower/fixed/game_bootstrap/view/actors.lin) 只在帧或血量变化时才写对应控件。归还池中实例后需丢弃本次租约的句柄。节点仍存活时，旧句柄无法代替租约校验。
+坐标有小数时用 `SetPositionV`。帧索引应在精灵图的范围内，血量要换算到该进度条的取值范围。实际的 [Tower 同步逻辑](../examples/tower/game/bootstrap/view/actors.lin) 只在帧或血量变化时才写对应控件。归还池中实例后需丢弃本次租约的句柄。节点仍存活时，旧句柄无法代替租约校验。
 
-窗口与控件也可以使用实例方法。生成器保留节点返回值的具体类型。`host.GetWindow().GetSize()` 返回可选的 `Vector2i`，而 `host.GetViewport().GuiGetFocusOwner()` 返回 `Control`。没有焦点时检查 `control.id == 0`。需要改变同一父节点下的顺序时使用 `parent.MoveChild(child,index)`，负索引从末尾算起。参考[屏幕测量](../framework/fixed/ui/layout/metrics.lin)、[挂载与排序](../framework/fixed/ui/mount/instances.lin)和[焦点恢复](../framework/fixed/ui/navigation/input_guard.lin)。
+窗口与控件也可以使用实例方法。生成器保留节点返回值的具体类型。`host.GetWindow().GetSize()` 返回可选的 `Vector2i`，而 `host.GetViewport().GuiGetFocusOwner()` 返回 `Control`。没有焦点时检查 `control.id == 0`。需要改变同一父节点下的顺序时使用 `parent.MoveChild(child,index)`，负索引从末尾算起。参考[屏幕测量](../framework/game/ui/internal/metrics.lin)、[挂载与排序](../framework/game/ui/internal/instances.lin)和[焦点恢复](../framework/game/ui/internal/input_guard.lin)。
 
-批量更新也可以用实例方法。在 `game.json` 的 `api_classes` 中加入 `Line2D` 后，用 `road.SetPoints(points.AsSlice()[0..count])` 一次写入道路。参数是道路局部坐标，空切片会清空道路。调用返回时，临时数组和槽位已释放。参见 [Tower 换图](../examples/tower/fixed/game_bootstrap/view/map.lin)。
+批量更新也可以用实例方法。在 `game.json` 的 `api_classes` 中加入 `Line2D` 后，用 `road.SetPoints(points.AsSlice()[0..count])` 一次写入道路。参数是道路局部坐标，空切片会清空道路。调用返回时，临时数组和槽位已释放。参见 [Tower 换图](../examples/tower/game/bootstrap/view/map.lin)。
 
 对基础场景方法尚未覆盖的调用，在 `game.json` 的 `api_classes` 数组中增加声明类，重新生成编辑工程以查看签名和补全。以下示例只需包含 `Engine`。
 
@@ -267,7 +267,7 @@ fun LightAndTint(root: godot.Node) -> Bool {
 
 ### 分帧加载与成组释放
 
-[预加载队列](../framework/fixed/game_resources/preload.lin)按提交顺序推进，最多同时持有 4 个任务，包含尚未领取的终态。每个任务接收一个 Godot 数组，包含 1 至 8 个互不重复的资源 ID。先按依赖顺序去重，条目总数不得超过 `assets`。
+[预加载队列](../framework/game/resources/preload.lin)按提交顺序推进，最多同时持有 4 个任务，包含尚未领取的终态。每个任务接收一个 Godot 数组，包含 1 至 8 个互不重复的资源 ID。先按依赖顺序去重，条目总数不得超过 `assets`。
 
 1. 用 `PreloadAsync(keys)` 提交并保存返回的 `AssetJob`。页面和场景优先使用 `PreloadPageAsync(page,keys)`、`PreloadSceneAsync(keys)`。在对应作用域生效后提交，退出时自动回收。
 2. 在后续帧查询 `job.Progress()`。状态 0 表示提交未成功或句柄已失效。`PRELOAD_PENDING` 时由宿主的 `Pump` 继续推进，`done/total` 统计含依赖的条目，`read` 只统计实际读取字节。不要在游戏回调中忙等。
@@ -278,7 +278,7 @@ fun LightAndTint(root: godot.Node) -> Bool {
 
 ## 配置表如何更换
 
-`just new` 已接入[配置宿主](../framework/templates/game_host/config.lin)。没有导出表时，游戏持有一份空快照。把 [lin-xlsx-config](https://github.com/gmbytes/lin-xlsx-config) 的 `client` 指向本游戏的 `game.json` 所在目录，在工具目录运行 `just export`。下次构建会自动引入游戏自己的 `bin/config`。例如，导出含 `id` 和 `price` 的 `items.xlsx` 后可以直接同步查询。
+`just new` 已接入[配置宿主](../framework/host/config.lin)。没有导出表时，游戏持有一份空快照。把 [lin-xlsx-config](https://github.com/gmbytes/lin-xlsx-config) 的 `client` 指向本游戏的 `game.json` 所在目录，在工具目录运行 `just export`。下次构建会自动引入游戏自己的 `bin/config`。例如，导出含 `id` 和 `price` 的 `items.xlsx` 后可以直接同步查询。
 
 ```lin
 if let .Some(item) = game.tables.items.Get(1002) {
@@ -286,21 +286,25 @@ if let .Some(item) = game.tables.items.Get(1002) {
 }
 ```
 
-`just validate <id>` 校验清单、生成的 Lin 包和数据摘要。启动时框架解码签名资源，建立主键索引并校验外键，在 `NewGame(root, tables)` 前调用 `ValidateTables`。游戏可在 [config_bridge.lin](../framework/templates/starter/fixed/game_bootstrap/config_bridge.lin) 补充业务约束。只改数值时，`just dev <id>` 在原进程内替换整份快照。提交成功且版本变化时才调用 `OnConfigChanged`。失败时保留旧表。详见[导出、重载及回退](plans/config_runtime.md)。
+`just validate <id>` 校验清单、生成的 Lin 包和数据摘要。启动时框架解码签名资源，建立主键索引并校验外键，在 `NewGame(root, tables)` 前调用 `ValidateTables`。游戏可在 [config_bridge.lin](../examples/tower/game/bootstrap/config_bridge.lin) 补充业务约束。只改数值时，`just dev <id>` 在原进程内替换整份快照。提交成功且版本变化时才调用 `OnConfigChanged`。失败时保留旧表。详见[导出、重载及回退](plans/config_runtime.md)。
 
 `resources/config/*.json` 仍用于主题和规则档位，由 `ValidateProfile` 和 `OnProfile` 处理。它们和 Excel 表各有独立的读取路径。
 
 ## 复用和升级
 
-**同仓**　游戏只有一份业务代码和一份服务配置。`just new` 只复制一次起步模板。共享源码、平台绑定与通用页面随构建接入。已有项目先执行 `just migrate <id>`，根据只读报告补齐配置和接入点。升级前后用 `just validate <id>`、`just test <id>` 和 `just services <id>` 检查。更改模板只影响以后建项的项目。
+**同仓**　`just new` 创建游戏自己的入口、空场景与清单。共享源码、平台绑定与通用页面随构建接入。已有项目先执行 `just migrate <id>` 读取配置差异。升级前后用 `just validate <id>`、`just test <id>` 和 `just services <id>` 检查。
 
-**发布给玩家**　模板首版没有演示补丁。Windows、Linux 和支持 LBC 的 Android 目标可使用匹配基线的累计规则补丁。Web、微信和 Apple 使用预置规则，更新通道仅接受兼容资源。升级固定层、场景、绑定或运行时需要重建固定包。详见[签发与恢复](updates.md)。
+**发布给玩家**　新建项目的首版没有演示补丁。Windows、Linux 和支持 LBC 的 Android 目标可使用匹配基线的累计规则补丁。Web、微信和 Apple 使用预置规则，更新通道仅接受兼容资源。升级固定层、场景、绑定或运行时需要重建固定包。详见[签发与恢复](updates.md)。
 
 ## 独立仓库
 
 这里的 SDK 是 Godot-Lin 框架的版本快照，包含运行时、绑定、模板和构建工具。游戏留在当前仓库的 `games/my_game/` 下时直接使用工作区源码，运行 `just test my_game` 即可。只有希望游戏单独管理代码和框架版本时才需要独立 SDK。
 
 新游戏直接用 `just new my_game --orientation portrait --output ../my_game` 创建。进入 `../my_game` 后依次运行 `just setup`、`just test`、`just run`。该目录可以单独纳入版本控制。命令不会初始化 Git、配置远端或复制原仓库的密钥。
+
+`--output` 相对框架根目录解析。可以用 `../projects/mobile/client` 或 `"../../我的游戏/client app"`，最后一级目录必须尚未存在，游戏 ID 仍取自 `just new` 的第一个参数。独立工程恢复版本时读取自己目录下的文件，不依赖创建它的仓库位置。搬家时带上整个独立仓库，在新目录执行 `just setup` 恢复依赖和索引，再运行 `just test`。开发密钥存放于忽略的 `keys/`，需要沿用签名时单独安全保管。
+
+若要在切换版本前试用当前工作区的改动，在框架根目录执行 `just update-framework ../my_game`。该命令通过 `framework.lock.json` 找到独立工程，在 `games/` 里选择唯一一款游戏。它在框架的临时目录里验证，无需修改游戏的锁文件和生成目录。多款游戏时请直接指定含 `game.json` 的子目录，例如 `../my_game/games/my_game`。试跑通过后按下方流程升级。
 
 工程按当前工作区的框架源码生成 SDK，使用 `0.0.0-local` 加压缩包 SHA-256 的前 12 位作为快照版本。锁文件校验完整摘要。请将 `framework.lock.json`、`vendor/` 内的 ZIP 与 JSON、`bootstrap/`、`justfile` 和游戏源码一起提交。首次运行 `just setup` 会恢复受管目录，准备编译器、Godot 和编辑索引。
 
@@ -333,8 +337,8 @@ just rollback-framework --apply
 | 命令 | 覆盖内容 |
 |---|---|
 | `just unit`、`just check --api` | 参数、路径、工具、API 生成、NoGC 正反例 |
-| `just check --starter` | 模板首版、共用服务、临时首次更新与回退。追加 `--orientation auto`、`--orientation portrait` 或 `--orientation landscape` 检查按对应方向生成的首版。所有入口均在隔离目录验证 |
-| `just test-layout`、`just test-layout tower`、`just replay tower` | 屏幕布局、命中反算和八波回放。Tower 先在隔离的无窗口场景中提取输入，再由原生和 WASM 分别验证纯 Lin 逻辑 |
+| `just check --blank` | 创建并运行无玩法工程，覆盖默认容量、最小容量、首次更新和回退。加 `--orientation portrait`、`landscape` 或 `auto` 可单独检查该方向 |
+| `just test-layout`、`just test-layout tower`、`just replay tower` | 屏幕布局、命中反算和八波回放。Tower 先在隔离的无窗口场景中提取输入，再由 Windows x64 和 WASM 分别验证纯 Lin 逻辑 |
 | `just services tower` | 页面和场景各 100 次开关或替换，资源预算、队列过载、取消和重试 |
 | `just services tower --stress` | 用 1,024 个实体槽、127 个挂载位和非二次幂队列检查满载拒绝与回收 |
 | `just live tower`、`just updates tower` | 活动对局更新、签名、故障注入、离线恢复与回退 |

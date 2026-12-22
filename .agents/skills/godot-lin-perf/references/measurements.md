@@ -7,9 +7,9 @@
 **先确定卡在哪里。** 对同一地图、波次、规则版本、倍速、视口和操作序列，分别观察正常段与卡顿段。关注同时在场的敌人、投射物、特效数量和丢弃情况。模拟 tick、物理帧、绘制帧和输入到呈现延迟分别记录。
 
 - `just debug tower` 只生成隔离的 Windows 调试工程。按 `docs/editor.md` 在 VS Code 启动「Lin · 调试游戏帧」，F3 查看诊断页，或在停止点读 `Services.timing_us.game.p95` 等字段。让场景连续运行后再读取，避免把断点等待混进体验测量。发行配置默认关闭这些计时。
-- 核对 `framework/fixed/game_services/diagnostics/timing.lin` 和 `framework/templates/game_host/session.lin`。每项独立保留最近 120 次采样，单位为微秒，除以 1000 得到毫秒。`count` 是当前窗口样本数，`p50/p95/p99` 按最近秩计算，`peak` 是启用以来的最大值。重新启用会清空历史。先看 `enabled` 和 `count`，无分位数不填零。
+- 核对 `framework/game/services/diagnostics/timing.lin` 和 `framework/host/session.lin`。每项独立保留最近 120 次采样，单位为微秒，除以 1000 得到毫秒。`count` 是当前窗口样本数，`p50/p95/p99` 按最近秩计算，`peak` 是启用以来的最大值。重新启用会清空历史。先看 `enabled` 和 `count`，无分位数不填零。
 - `game` 包含 `OnTick` 的子调用。`layout` 计量 `RefreshScreen`，游戏在 `OnTick` 内自己的布局工作仍可落在 `game`。`network` 与 `updates` 计量服务轮询，`asset` 按资源租用次数取样。区间可能嵌套，分位数不可相加。整帧、GPU、GC 或输入到画面的判断需要对应的帧轨迹、平台分析器或实际呈现数据。
-- Tower 从 `fixed/game_bootstrap/screen.lin` 的 `OnTick` 追到 `Command`、`main.lin` 的 `OnCommand`、`session.Dispatch` 和 `view/battlefield.lin` 的 `Present`。区分玩法计算、HUD 脏更新和战场节点同步。核对 `Pages.battle.peak_enemies`、`peak_shots`、`peak_effects`、`dropped_effects`、`fault`。峰值只能帮助匹配负载，不能单独定位热点。
+- Tower 从 `game/bootstrap/screen.lin` 的 `OnTick` 追到 `Command`、`main.lin` 的 `OnCommand`、`session.Dispatch` 和 `view/battlefield.lin` 的 `Present`。区分玩法计算、HUD 脏更新和战场节点同步。核对 `Pages.battle.peak_enemies`、`peak_shots`、`peak_effects`、`dropped_effects`、`fault`。峰值只能帮助匹配负载，不能单独定位热点。
 
 `just replay tower` 比对原生与 WASM 的纯 Lin 回放。逐个检查点核对 tick、生命、金币、击败和漏怪。报告 `bin/reports/tower_replay.json` 的 `expected` 复制自 `examples/tower/tests/replay.json`，两者相同只说明预期一致。核对本次命令的退出结果、通过日志和报告时间。回放不启动 Godot，特效与画面另查。`just test tower --repeat 2` 执行无窗口功能回归，`just test-layout tower` 检查布局和触点。它们都不能给出玩家看到的 FPS。
 
@@ -19,11 +19,11 @@
 
 | 现象 | 从哪里核实 | 反例或下一步 |
 |---|---|---|
-| 缓存扩大 | `Services.cache_bytes`、`cache_hits`、`cache_misses`、`asset_leases`，以及 `framework/fixed/game_resources/cache.lin` | 比较命中与租约是否稳定，检查依赖固定、版本切换和失败释放。缓存字节只代表该缓存。 |
-| 重开后节点变多 | `Services.entities`、`idle`、Godot 节点数，`framework/fixed/game_services/pool/pool.lin` | 区分在用与空闲。等延迟释放完成，查借还、旧令牌、重复归还、监听和场景所有者。已有池能复用时先测命中与容量。 |
+| 缓存扩大 | `Services.cache_bytes`、`cache_hits`、`cache_misses`、`asset_leases`，以及 `framework/game/resources/cache.lin` | 比较命中与租约是否稳定，检查依赖固定、版本切换和失败释放。缓存字节只代表该缓存。 |
+| 重开后节点变多 | `Services.entities`、`idle`、Godot 节点数，`framework/game/services/pool/pool.lin` | 区分在用与空闲。等延迟释放完成，查借还、旧令牌、重复归还、监听和场景所有者。已有池能复用时先测命中与容量。 |
 | 切场景或联网后积压 | `pending`、`network_pending`、`open_channels`、`inbox_peak`、`events_dropped`、`replies_rejected` | 先排查取消、超时、订阅和回调。丢弃工作或缩短队列不能冒充性能收益。 |
 
-字段来自 `framework/fixed/game_services/diagnostics/diagnostics.lin`。查 `godot.Mark()` 与 `ReleaseTo`、长期持有值的释放、场景租约和错误出口。`just services tower` 对照 `tests/runtime/services.lin` 的场景切换、资源、池和计时断言。核对退出日志中的 `LIN_HANDLES`、`LIN_CONTEXTS` 及实际覆盖路径。退出归零、空闲池保留和 NoGC 编译检查都不能单独证明进程无泄漏。怀疑持续增长时，用相同阶段的内存快照定位持有关系。
+字段来自 `framework/game/services/diagnostics/diagnostics.lin`。查 `godot.Mark()` 与 `ReleaseTo`、长期持有值的释放、场景租约和错误出口。`just services tower` 对照 `tests/runtime/services.lin` 的场景切换、资源、池和计时断言。核对退出日志中的 `LIN_HANDLES`、`LIN_CONTEXTS` 及实际覆盖路径。退出归零、空闲池保留和 NoGC 编译检查都不能单独证明进程无泄漏。怀疑持续增长时，用相同阶段的内存快照定位持有关系。
 
 ## Web 首次绘制、微信与体积
 

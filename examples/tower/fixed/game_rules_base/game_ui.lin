@@ -1,3 +1,0 @@
-pub fun TouchRadius(radius: I64) -> I64 {
-    radius
-}

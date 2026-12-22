@@ -33,9 +33,17 @@ fun StandaloneSource(id: String, game: String, dir: String, sdk: String) {
 	Copy("tools/sdk/bootstrap.lin",dir+"/bootstrap/workspace/src/main.lin")
 	for name in ["LICENSE",".gitattributes","AGENTS.md"] { Copy(name,dir+"/"+name) }
 	Write(dir+"/.gitmodules","")
-	Write(dir+"/.gitignore",Read(".gitignore")+"\n# Managed by just setup\n/framework/\n/tools/\n/tests/\n/docs/\n/plugins/\n/sdk.just\n/godot_lin.code-workspace\n!/vendor/framework-*.zip\n")
+	// Keep build products and all key directories ignored, while the independent
+	// repository must be able to commit its own games/<id> sources.
+	let ignore = StringBuilder.New()
+	for line in Read(".gitignore").Replace("\r","").Split("\n") {
+		if line == "/games/" || line.StartsWith("# Workspace-only games ") { continue }
+		ignore.Append(line+"\n")
+	}
+	Write(dir+"/.gitignore",ignore.Build()+"\n# Managed by just setup\n/framework/\n/tools/\n/tests/\n/docs/\n/plugins/\n/sdk.just\n/godot_lin.code-workspace\n!/vendor/framework-*.zip\n")
 	let intro = "# "+id+"\n\n游戏目录为 games/"+id+"。用 just setup 校验并恢复框架，再用 just test 验证，或用 just run 启动。\n\n"
 	var guide = "开发时运行 just dev，使用 just validate 检查配置和资源。独立工程会自动传入游戏名。恢复后可阅读 [框架手册](docs/framework.md)。\n\n"
+	guide += "在 games/"+id+"/godot/main.tscn 编辑世界，在 game/bootstrap/main.lin 编写入口。在 ui.json 声明页面，用 just gen-view 检查[生成绑定](docs/ui.md)。开发时只编辑游戏自己的文件。\n\n"
 	guide += if TablesRequired(game) { "本游戏依赖 games/"+id+"/bin/config，清理后请重新导出。" } else { "没有表也可启动。" }
 	guide += "使用 Excel 时，将 [lin-xlsx-config](https://github.com/gmbytes/lin-xlsx-config) 的 client 指向本工程的 games/"+id+"，在导表工具目录运行 just export。游戏会自动加载[强类型配置表](docs/plans/config_runtime.md)。\n\n"
 	let upgrade = "将可信的框架 ZIP 和 JSON 放进 vendor/。运行 just upgrade-framework <版本> 查看差异，追加 --apply 做隔离验证并切换。保留旧版本归档，用 just rollback-framework --apply 回退。\n"

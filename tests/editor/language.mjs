@@ -43,7 +43,7 @@ try {
     assert.equal(info.serverInfo.version,spec.lin.version)
     notify('initialized',{})
     console.log('PASS SDK',info.serverInfo)
-    const state=base+'/fixed/game_state/state.lin'
+    const state=base+'/game/state/state.lin'
     const stateText=read(state)
     if (!benchmark && stateText.includes('cfg.Tables')) {
         const doc={uri:uri(path.resolve(state))}
@@ -52,7 +52,7 @@ try {
         const link=await send('textDocument/definition',{textDocument:doc,position:find(stateText,'cfg.Table')})
         const mapped=slash(path.relative(root,fileURLToPath((Array.isArray(link)?link[0]:link).uri)))
         const exported=base+'/bin/config/src/tables.lin'
-        assert.equal(mapped,exists(exported)?exported:'framework/templates/game_host/empty_cfg/src/tables.lin')
+        assert.equal(mapped,exists(exported)?exported:'framework/host/empty_cfg/src/tables.lin')
         notify('textDocument/didClose',{textDocument:doc})
         console.log('PASS cfg.Tables definition',mapped)
     }
@@ -66,12 +66,12 @@ try {
     const definition=recipe.definition ?? 'services.Host'
     const go = await send('textDocument/definition',{textDocument,position:find(file,definition.slice(0,-1))})
     const target = slash(path.relative(root,fileURLToPath((Array.isArray(go)?go[0]:go).uri)))
-    assert.match(target,/^framework\/fixed\/.*\.lin$/)
+    assert.match(target,/^framework\/game\/(bootstrap|resources|services|state|ui)\/.*\.lin$/)
     console.log('PASS hover and definition',target)
     if (recipe.gameplay) {
         const link=await send('textDocument/definition',{textDocument,position:find(file,recipe.gameplay.slice(0,-1))})
         const defined=slash(path.relative(root,fileURLToPath((Array.isArray(link)?link[0]:link).uri)))
-        assert(defined.startsWith(base+'/fixed/gameplay/'),defined)
+        assert(defined.startsWith(base+'/game/gameplay/'),defined)
         console.log('PASS gameplay definition',defined)
     }
     const member = recipe.completion ?? 'services.Host'
@@ -128,8 +128,8 @@ try {
     const maps = locations()
     const prefix = slash(path.resolve(base)).toLowerCase()+'/'
     const files = [...maps.direct.keys()].filter(key=>key.startsWith(prefix))
-    assert(files.some(key=>key.endsWith('/fixed/game_bootstrap/main.lin')))
-    assert(files.some(key=>key.includes('/fixed/game_rules_base/')))
+    assert(files.some(key=>key.endsWith('/game/bootstrap/main.lin')))
+    assert(files.some(key=>key.includes('/game/rules/')))
     for(const key of files) for(const copy of maps.direct.get(key)) assert(slash(copy).includes('/bin/games/'+id+'/editor/'))
     console.log('PASS project-local definitions',files.length,'sources')
     console.log('PASS unsaved edit diagnostics and undo,',maps.inverse.size,'mapped paths')

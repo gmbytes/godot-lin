@@ -91,7 +91,6 @@ fun BundleSources(sdk: Bool) -> List[String] {
 		for file in [".gitignore",".gitattributes",".gitmodules","LICENSE","README.md","AGENTS.md"] { names.Push(file) }
 	}
 	let skip = SourceSkip()
-	for file in EditorSkip(STARTER+"/godot") { if file.Contains("/") { skip.Push(file) } }
 	if !sdk && fs.Exists("examples") {
 		for id in Entries("examples") {
 			for file in EditorSkip("examples/"+id+"/godot") { if file.Contains("/") { skip.Push(file) } }

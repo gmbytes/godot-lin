@@ -38,10 +38,10 @@
 
 ## Tower 重开后内存上涨，是否需要新建全局对象池
 
-1. 先核对是否已有复用。Tower 的 `examples/tower/fixed/game_bootstrap/view/actors.lin` 中 `SyncActors` 已通过 `services.RentScene` 和租约的 `Return` 管理实例。在 `framework/fixed/game_services/pool/pool.lin` 中查上下文、父节点和令牌检查。由此可推翻「没有池」，仍不能判定增长原因。
-2. 在同一地图和负载下分开记录波次结束、重开、重开后稳定三个时点。查 Tower 的 `fixed/game_bootstrap/screen.lin`，`ResetBattle` 在 `Command(g,0)` 后调用 `TrimPool(0)`。波末的空闲节点不能直接证明重开后仍持有。检查清理实际结果及下一轮的新建成本。
+1. 先核对是否已有复用。Tower 的 `examples/tower/game/bootstrap/view/actors.lin` 中 `SyncActors` 已通过 `services.RentScene` 和租约的 `Return` 管理实例。在 `framework/game/services/pool/pool.lin` 中查上下文、父节点和令牌检查。由此可推翻「没有池」，仍不能判定增长原因。
+2. 在同一地图和负载下分开记录波次结束、重开、重开后稳定三个时点。查 Tower 的 `game/bootstrap/screen.lin`，`ResetBattle` 在 `Command(g,0)` 后调用 `TrimPool(0)`。波末的空闲节点不能直接证明重开后仍持有。检查清理实际结果及下一轮的新建成本。
 3. 若重开后在用数逐轮上升，追离场、重开和异常路径的未归还实例。若在用数和空闲数恢复而进程占用继续上升，转查资源租约、节点和堆快照。两种情况都不能只凭总内存断定根因。
-4. 先验证可疑路径的最小修复，复用 Tower 的 `fixed/game_bootstrap/smoke.lin` 里旧租约不能释放新所有者的断言。只有实测表明已有池无法满足目标、且新方案保留所有权边界，才考虑更大改造。
+4. 先验证可疑路径的最小修复，复用 Tower 的 `game/bootstrap/smoke.lin` 里旧租约不能释放新所有者的断言。只有实测表明已有池无法满足目标、且新方案保留所有权边界，才考虑更大改造。
 
 ## 结论记录
 

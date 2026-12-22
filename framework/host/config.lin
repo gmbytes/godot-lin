@@ -1,0 +1,58 @@
+//! Managed, per-session tables. Only the signed resource service provides bytes.
+@file:Unsafe
+import cfg
+import godot
+import services
+import std.ffi
+
+fun ReadConfigBytes(name: String) -> String {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let bytes = services.TableBytes(godot.Str("config/generated/"+name))
+    if bytes.Type() != 29 { return "" }
+    let n = bytes.Size()
+    if n <= 0 || n > 16777216 { return "" }
+    let ptr = ffi.AllocBytes(n)
+    if ptr as USize == 0 { return "" }
+    defer { ffi.Free(ptr) }
+    if bytes.Copy(ptr as *U8,n) != n { return "" }
+    ffi.StringFromBytes(ptr as *U8,n)
+}
+
+fun ReadTables(previous: ?^cfg.Tables) -> ?^cfg.Tables {
+    let catalog = ReadConfigBytes("catalog")
+    if catalog.Len() > 262144 { return .None }
+    if let .Some(active) = previous {
+        if cfg.Matches(active,catalog) { return .Some(active) }
+    }
+    let files: Map[String,String] = Map.New()
+    for id in cfg.Names() {
+        let data = ReadConfigBytes(id)
+        if data == "" { Trace("LIN_CONFIG_REJECTED missing="+id); return .None }
+        files.Set(id,data)
+    }
+    if let .Some(next) = cfg.Load(catalog,files) {
+        if ValidateTables(next) { return .Some(next) }
+    }
+    Trace("LIN_CONFIG_REJECTED invalid tables")
+    .None
+}
+
+fun NotifyTables(game: ^Game, oldRelease: String) {
+    if oldRelease != game.tables.release {
+        services.VersionChanged(false,true)
+        OnConfigChanged(game,oldRelease,game.tables.release)
+    }
+}
+
+// Explicit reload revalidates the mounted release. Dev exports enter through ActivateUpdate.
+fun ReloadConfig(game: ^Game) -> Bool {
+    if services.Updating() { return false }
+    if let .Some(next) = ReadTables(.None) {
+        let previous = game.tables.release
+        game.tables = next
+        NotifyTables(game,previous)
+        return true
+    }
+    false
+}

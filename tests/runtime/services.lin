@@ -31,6 +31,11 @@ fun MountNodeRect(n:godot.Node) -> services.Bounds {
     let r = godot.Obj(n.id).Call("get_rect").AsRect2() ?? godot.Rect2{}
     services.BoxAt(r.position.x as F64,r.position.y as F64,r.size.x as F64,r.size.y as F64)
 }
+fun PumpNavigation(accepted: Bool) -> Bool {
+    if accepted { services.Pump() }
+    accepted
+}
+
 fun TestMountTree(t: ^Suite) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
@@ -72,7 +77,7 @@ fun TestMountTree(t: ^Suite) {
         services.MountTarget(3,-1).id == modal.id && (safe.GetChildCount() ?? 0) == slots && services.TopUI().Valid() == focus.Valid(),"H03 reject before mutation")
     if services.HasPage("settings") {
         let settings = services.PageRoot("settings")
-        Probe(t,settings.GetParent().id == modal.id && services.ShowPage("settings"),"H02 shared settings under UIModal")
+        Probe(t,settings.GetParent().id == modal.id && services.RequestPanel("settings",true),"H02 shared settings under UIModal")
         services.Pump()
         let token = services.PageOwner("settings")
         _ = main.AsCanvasItem().SetVisible(false)
@@ -81,7 +86,7 @@ fun TestMountTree(t: ^Suite) {
             Probe(t,root.GetChild(rank).id == root.GetNode(layers[rank]).id && godot.Obj(root.GetChild(rank).id).Call("is_visible_in_tree").Boolean(),"H02 independent "+layers[rank])
         }
         _ = main.AsCanvasItem().SetVisible(true)
-        Probe(t,services.PageOwner("settings") == token && services.BackUI(),"H02 resume and back")
+        Probe(t,services.PageOwner("settings") == token && PumpNavigation(services.RequestBack()),"H02 resume and back")
     }
     let w:Array[I64,5] = [1920,360,320,800,1280]
     let h:Array[I64,5] = [1080,720,568,360,720]
@@ -126,7 +131,7 @@ fun TestUIInstances(t:^Suite) {
         panel.GetChild(count).id == first.id,"order with stable key tie break")
     let token = services.Acquire(services.Host())
     let old = services.SwapServices(token)
-    let rejected = token > 0 && !one.Valid() && !one.Suspend()
+    let rejected = token > 0 && !one.Valid() && !one.Hide()
     _ = services.SwapServices(old)
     Probe(t,rejected && services.Release(token) && one.Valid(),"handle is bound to its host")
     let owner = services.PageOwner("fixture")
@@ -135,22 +140,22 @@ fun TestUIInstances(t:^Suite) {
     _ = services.Emit("mount_sample","late")
     services.Pump()
     let pending = services.Pending()
-    Probe(t,copy.Suspend() && !godot.Obj(first.id).Call("is_visible").Boolean() && one.Show() &&
+    Probe(t,copy.Hide() && !godot.Obj(first.id).Call("is_visible").Boolean() && one.Show() &&
         owner > 0 && services.PageOwner("fixture") == owner,"suspend and resume preserve nonmodal owner")
-    copy.Close()
-    one.Close()
+    copy.Release()
+    one.Release()
     Probe(t,pending == 1 && services.Pending() == 0 && clock > 0 && listen && !services.CancelTimer(clock) &&
         !services.Unlisten("mount_sample",678) && services.PageOwner("fixture") == 0 &&
         !first.GetParent().IsValid() && !one.Valid(),"close drops timers, listeners and in-flight notices once")
-    two.Close()
+    two.Release()
     var repeated = true
     for _ in 0..20 {
         let transient = godot.Mark()
         let again = services.MountUI("fixture",first,spec)
-        one.Close()
+        one.Release()
         repeated = repeated && again.Show() && !one.Show() && !copy.SetOrder(2) &&
             services.PageOwner("fixture") > owner && first.GetParent().id == panel.id
-        again.Close()
+        again.Release()
         godot.ReleaseTo(transient)
     }
     Probe(t,repeated && (panel.GetChildCount() ?? -1) == count && services.PageOwner("fixture") == 0,"R01 old handle cannot control recycled node")
@@ -158,16 +163,16 @@ fun TestUIInstances(t:^Suite) {
     Probe(t,slot.Show() && first.GetParent().id == services.UISlot(services.PROJECTED).id &&
         godot.Obj(first.id).Call("get_mouse_filter_with_override").Integer() == 2 &&
         godot.Obj(first.id).Call("get_focus_mode_with_override").Integer() == 0,"projection is display only")
-    slot.Close()
+    slot.Release()
     let page = services.MountUI("sample_page",next,services.MountSpec{layer:services.UI_MODAL})
     Probe(t,page.Show() && services.TopUI().Is("sample_page") && !page.SetOrder(1) &&
-        services.PageOwner("sample_page") > 0 && services.BackUI() && services.PageOwner("sample_page") == 0 &&
+        services.PageOwner("sample_page") > 0 && PumpNavigation(services.RequestBack()) && services.PageOwner("sample_page") == 0 &&
         page.Show() && services.TopUI().Is("sample_page"),"a dynamic modal uses the shared page stack")
     Probe(t,services.UnregisterUI("sample_page") && !page.Valid() && !next.GetParent().IsValid(),"unregister retires modal handle")
     let newPage = services.MountUI("sample_page",first,services.MountSpec{layer:services.UI_MODAL})
-    page.Close()
-    Probe(t,!page.Show() && newPage.Show() && !page.Suspend() && services.TopUI().Is("sample_page"),"replaced page ignores old handle actions")
-    newPage.Close()
+    page.Release()
+    Probe(t,!page.Show() && newPage.Show() && !page.Hide() && services.TopUI().Is("sample_page"),"replaced page ignores old handle actions")
+    newPage.Release()
     Probe(t,!services.TopUI().Valid() && first.FreeDetached() && next.FreeDetached(),"borrowed nodes return to caller")
 }
 
@@ -209,7 +214,7 @@ fun TestMountCapacity(t:^Suite) {
     RecordPressure(t)
     var released = true
     for i in 0..handles.Len() {
-        handles[i].Close()
+        handles[i].Release()
         if !nodes[i].FreeDetached() { released = false }
     }
     let metric = services.CapacityReport().Get("mounts")
@@ -245,7 +250,7 @@ fun TestLayerInput(t:^Suite) {
     let focused = panel.Show() && label.Show() && overlay.Valid()
     _ = native.Call("grab_focus")
     Probe(t,focused && viewport.Call("gui_get_focus_owner").Id() == native.Id() &&
-        services.ShowPage("settings"),"I03 remember popup focus before opening modal")
+        services.RequestPanel("settings",true),"I03 remember popup focus before opening modal")
     services.Pump()
     let settings = services.PageRoot("settings")
     let primary = settings.GetButton("Card/Primary")
@@ -258,20 +263,20 @@ fun TestLayerInput(t:^Suite) {
         TestButton(primary) && services.EffectsEnabled() != original,"I02 feedback above modal passes through to exactly one button")
     _ = godot.Obj(primary.id).Call("grab_focus")
     let shown = overlay.Show() && services.ExclusiveActive()
-    Probe(t,shown && !services.BackUI() && !services.ShowPage("settings") && TestButton(primary) &&
+    Probe(t,shown && !services.RequestBack() && !services.RequestPanel("settings",true) && TestButton(primary) &&
         services.EffectsEnabled() != original && services.TopUI().Is("settings") &&
         godot.Obj(primary.id).Call("get_mouse_filter_with_override").Integer() == 2,"exclusive blocks lower input and back")
-    Probe(t,overlay.Suspend() && !services.ExclusiveActive() && viewport.Call("gui_get_focus_owner").Id() == primary.id &&
+    Probe(t,overlay.Hide() && !services.ExclusiveActive() && viewport.Call("gui_get_focus_owner").Id() == primary.id &&
         services.SetEffects(original),"I03 restore modal focus")
     TestTouch(p.x as F64,p.y as F64,true,false)
-    let interrupted = overlay.Show() && overlay.Suspend()
+    let interrupted = overlay.Show() && overlay.Hide()
     let cancel = services.TakeCancellation()
     TestTouch(p.x as F64,p.y as F64,false,false)
     Probe(t,interrupted && cancel.cancelled && cancel.pointer == 7 && !cancel.pressed &&
         !services.TakeCancellation().cancelled && services.EffectsEnabled() == original &&
         TestButton(primary) && services.EffectsEnabled() != original,"cancel exactly once and accept next independent tap")
     PressMouse(viewport,p,true)
-    let during = overlay.Show() && overlay.Suspend()
+    let during = overlay.Show() && overlay.Hide()
     let mouse = services.TakeCancellation()
     PressMouse(viewport,p,false)
     let kept = services.EffectsEnabled() != original
@@ -279,11 +284,11 @@ fun TestLayerInput(t:^Suite) {
     PressMouse(viewport,p,false)
     Probe(t,during && mouse.cancelled && mouse.pointer == -1 && kept && services.EffectsEnabled() == original,
         "mouse capture cancels on the same boundary and accepts the next click")
-    Probe(t,services.SetEffects(original) && services.BackUI() && viewport.Call("gui_get_focus_owner").Id() == native.Id(),
+    Probe(t,services.SetEffects(original) && PumpNavigation(services.RequestBack()) && viewport.Call("gui_get_focus_owner").Id() == native.Id(),
         "I03 restore modal then popup focus")
-    label.Close()
-    panel.Close()
-    overlay.Close()
+    label.Release()
+    panel.Release()
+    overlay.Release()
     _ = godot.Node{id:native.Id()}.FreeDetached()
     _ = godot.Node{id:note.Id()}.FreeDetached()
     _ = godot.Node{id:lock.Id()}.FreeDetached()
@@ -453,15 +458,15 @@ fun TestWindows(t: ^Suite) {
     let a = godot.Node{id:menu.Id()}
     let b = godot.Node{id:modal.Id()}
     Probe(t,host.AddChild(a) && host.AddChild(b) && services.RegisterUI("menu",a) && services.RegisterUI("popup",b),"register UI")
-    _ = services.OpenUI("menu")
-    _ = services.OpenUI("popup")
-    _ = services.OpenUI("popup")
+    _ = services.RequestPanel("menu",true)
+    _ = services.RequestPanel("popup",true)
+    _ = services.RequestPanel("popup",true)
     services.Pump()
     Probe(t,!menu.Call("is_visible").Boolean() && modal.Call("is_visible").Boolean() && services.TopUI().Is("popup"),"modal stack")
-    _ = services.CloseUI("popup")
+    _ = services.RequestPanel("popup",false)
     services.Pump()
     Probe(t,menu.Call("is_visible").Boolean() && services.TopUI().Is("menu"),"restore previous UI")
-    _ = services.OpenUI("popup")
+    _ = services.RequestPanel("popup",true)
     services.Pump()
     let expired = services.SchedulePage("popup",5,5,421)
     Probe(t,expired > 0 && host.RemoveChild(b) && b.FreeDetached(),"external deletion of active panel")
@@ -777,7 +782,7 @@ fun TestPages(t: ^Suite) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     _ = services.RefreshScreen(Portrait(),true)
-    Probe(t,!services.ShowPage("missing") && services.ShowPage("settings") && services.PageActive(),"pending page captures input")
+    Probe(t,!services.RequestPanel("missing",true) && services.RequestPanel("settings",true) && services.HasModal(),"pending page captures input")
     services.Pump()
     let original = services.EffectsEnabled()
     let token = services.PageOwner("settings")
@@ -801,22 +806,22 @@ fun TestPages(t: ^Suite) {
     Probe(t,clock > 0 && held.Ready(),"page-scoped timer and resource")
     let request = services.FetchPage("settings",godot.Str("http://127.0.0.1:"+t.url+"/fixture"),408)
     Probe(t,request > 0 && services.TransferCount() == 1,"bind request to page")
-    Probe(t,TestButton(settings.GetButton("Card/Back")) && !services.PageActive() && services.Pending() == 0 && services.TransferCount() == 0,"close cancels queued work")
+    Probe(t,PumpNavigation(TestButton(settings.GetButton("Card/Back"))) && !services.HasModal() && services.Pending() == 0 && services.TransferCount() == 0,"close cancels queued work")
     Probe(t,!held.Ready() && asyncHeld.Progress().state == 0 && !services.CancelTimer(clock) && services.SchedulePage("settings",5,0,412) == 0,"page closure retires resource and timer")
     Probe(t,!services.CancelTransfer(request) && !services.Unlisten("effects_changed",407) && !services.ListenPage("settings","late",407,false),"closed scope rejects callbacks")
     let children = services.Host().GetChildCount() ?? -1
     var ok = true
     for _ in 0..100 {
         let frame = godot.Mark()
-        ok = ok && services.ShowPage("settings")
+        ok = ok && services.RequestPanel("settings",true)
         services.Pump()
         ok = ok && services.PageOwner("settings") > token && services.ListenPage("settings","test",407,false)
         if services.HasPage("confirm") {
-            ok = ok && services.ShowPage("confirm")
+            ok = ok && services.RequestPanel("confirm",true)
             services.Pump()
-            ok = ok && services.TopUI().Is("confirm") && services.BackUI() && services.TopUI().Is("settings")
+            ok = ok && services.TopUI().Is("confirm") && PumpNavigation(services.RequestBack()) && services.TopUI().Is("settings")
         }
-        ok = ok && services.BackUI() && !services.PageActive() && !services.TopUI().Valid()
+        ok = ok && PumpNavigation(services.RequestBack()) && !services.HasModal() && !services.TopUI().Valid()
         godot.ReleaseTo(frame)
     }
     Probe(t,ok && (services.Host().GetChildCount() ?? -1) == children && services.Pending() == 0,"100 page cycles, no leaked nodes or listeners")
@@ -832,17 +837,17 @@ fun TestDialog(t: ^Suite,name: String,event: String) {
     let screen = services.Screen()
     let primary = services.Input{kind:1;key:1;pressed:true}
     let escape = services.Input{kind:2;key:4194305;pressed:true}
-    Probe(t,screen.ready && services.ShowPage(name) && services.PageInput(primary),"pending modal blocks click through "+name)
+    Probe(t,screen.ready && services.RequestPanel(name,true) && services.PageInput(primary),"pending modal blocks click through "+name)
     services.Pump()
     let owner = services.PageOwner(name)
     Probe(t,owner > 0 && services.TopUI().Is(name) && services.Listen(event,676,true) && services.ListenPage(name,event,677,false),"active result listeners "+name)
-    Probe(t,TestButton(services.PageRoot(name).GetButton("Card/Primary")) && !services.PageActive() && services.Pending() == 1,"primary closes exactly one modal "+name)
+    Probe(t,PumpNavigation(TestButton(services.PageRoot(name).GetButton("Card/Primary"))) && !services.HasModal() && services.Pending() == 1,"primary closes exactly one modal "+name)
     let result = services.Receive()
     Probe(t,result.action == 676 && result.payload.Read().Integer() == owner as I64 && services.Pending() == 0,"only parent receives result "+name)
     _ = result.payload.Release()
-    _ = services.ShowPage(name)
+    _ = services.RequestPanel(name,true)
     services.Pump()
-    Probe(t,services.PageOwner(name) > owner && services.PageInput(escape) && !services.PageActive() &&
+    Probe(t,services.PageOwner(name) > owner && PumpNavigation(services.PageInput(escape)) && !services.HasModal() &&
         !services.PageInput(primary) && services.Pending() == 0,"escape does not fire primary action "+name)
 }
 

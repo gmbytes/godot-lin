@@ -1,0 +1,34 @@
+import godot
+import src.gameplay.battle
+
+pub fun Report(root: godot.Node,g: Status) {
+    if g.modal == 0 { return }
+    let b = g.b
+    let view = ReportView()
+    let title = if g.modal == 1 { "玩法说明" } else if g.modal == 2 { "对局战报" } else if g.modal == 4 { "选择建造位置" } else if b.state == battle.WON { "胜利" } else { "防线失守" }
+    _ = view.title.SetText(title)
+    _ = view.back.SetText(if g.modal == 3 { "重新开局" } else { "返回战场" })
+    _ = root.GetNode("%Choices").AsCanvasItem().SetVisible(g.modal == 4)
+    _ = root.GetNode("%Lines").AsCanvasItem().SetVisible(g.modal != 4)
+    if g.modal == 4 {
+        let plots: Array[godot.Button,8] = [view.plot0,view.plot1,view.plot2,view.plot3,view.plot4,view.plot5,view.plot6,view.plot7]
+        for i in 0..8 {
+            let label = N(i+1)+(if b.guards[i].rank == 0 { " 空地" } else { " 守卫" })
+            _ = plots[i].SetText(label)
+        }
+        return
+    }
+    let help = g.modal == 1
+    let line1 = if help { "选择守卫，点击空地建造。点击已有守卫可升级或出售。" } else {
+        "当前规则  "+RuleName(g.profile)+"      波次  "+N(b.wave)+" / "+N(battle.WAVES)+"      击败  "+N(b.kills)
+    }
+    let line2 = if help { "开始新一波后，点击「释放星落」可以攻击全场敌人。" } else {
+        "剩余生命  "+N(b.life)+"      漏怪  "+N(b.leaks)+"      金币  "+N(b.coins)
+    }
+    let line3 = if help { "规则可在战斗中切换，保留当前波次、金币和守卫。" } else {
+        "通关  "+N(g.wins)+" 次      最高击败  "+N(g.bestKills)+" 只"
+    }
+    _ = view.line0.SetText(line1)
+    _ = view.line1.SetText(line2)
+    _ = view.line2.SetText(line3)
+}

@@ -3,23 +3,6 @@ import std.fs
 import std.strings
 import std.hash
 
-// Only the explicit demo uses the sibling exporter. Never write to the real comm settings.
-fun PrepareConfigDemo(game: String) {
-    let tool = "../lin-xlsx-config/justfile"
-    let config = "bin/demo-sheets/export.json"
-    Require(fs.Exists(tool),"Clone https://github.com/gmbytes/lin-xlsx-config.git beside godot-lin for --config-demo")
-    if !fs.Exists("../lin-xlsx-config/"+config) {
-        Run("just",["--justfile",tool,"demo-sheets"],"","")
-    }
-    Run("just",["--justfile",tool,"export","--config",config,"--client",Absolute(game),"--server","bin/demo-sheets/server"],"","")
-    let settings = game+"/game.json"
-    Write(settings,Read(settings).Replace("\"require_tables\": false", "\"require_tables\": true"))
-    Require(TablesRequired(game),"Missing require_tables for config demo")
-    let files = ConfigFiles(game,true)
-    Require(Has(files,"src/heroes.lin") && Has(files,"src/heroLevel.lin"),"Expected Hero and HeroLevel from battle.xlsx")
-    Copy("framework/templates/config_demo/config_bridge.lin",game+"/fixed/game_bootstrap/config_bridge.lin")
-}
-
 fun TablesRequired(game: String) -> Bool {
     let settings = Json(game+"/game.json")
     let required = settings.Get("require_tables").Stringify()

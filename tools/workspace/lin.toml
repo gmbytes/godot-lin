@@ -5,5 +5,6 @@ version = "0.1.0"
 entry = "src"
 
 [dependencies]
+viewgen = { path = "../viewgen" }
 process = { path = "../shared/process" }
 godot_bindgen = { path = "../../plugins/godot-lin-binding/tools/bindgen" }

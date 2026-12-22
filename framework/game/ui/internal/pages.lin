@@ -1,0 +1,132 @@
+//! 公共弹窗使用原生 Control。控件负责点击、键盘激活和焦点，Lin 只处理页面动作。
+@file:NoGC
+@file:Unsafe
+import godot
+
+// 仅用于公共页面的两个内部信号，不经游戏命令分发。
+const PAGE_PRIMARY = 2147483646
+const PAGE_BACK = 2147483647
+
+fun DialogLayer() -> godot.Node {
+    if HasUIMount() { return UILayer(UI_MODAL) }
+    let nav = &Current().navigation
+    if nav.layer != 0 { return godot.Node{id:nav.layer} }
+    let layer = godot.CanvasLayer.New()
+    if layer.id == 0 { return godot.Node{} }
+    let node = layer.AsNode()
+    if !layer.SetLayer(100) { _ = node.FreeDetached(); return godot.Node{} }
+    _ = godot.Obj(node.id).Call("set_name",godot.Str("Dialogs"))
+    if !Host().AddChild(node) { _ = node.FreeDetached(); return godot.Node{} }
+    nav.layer = node.id
+    node
+}
+
+fun RegisterPage(name: String,path: String) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let scene = godot.ResourceLoader.LoadPackedScene(path)
+    if scene.id == 0 { return false }
+    let root = scene.Instantiate()
+    _ = scene.Release()
+    if root.id == 0 { return false }
+    if HasUIMount() && !root.AsControl().SetZIndex(0) { _ = root.FreeDetached(); return false }
+    if !root.GetButton("Card/Primary").Pressed().Connect(godot.Callable.New(Host(),PAGE_PRIMARY as I32)) ||
+        !root.GetButton("Card/Back").Pressed().Connect(godot.Callable.New(Host(),PAGE_BACK as I32)) ||
+        !DialogLayer().AddChild(root) { _ = root.FreeDetached(); return false }
+    if !RegisterUI(name,root) || !Set(Store("shared_pages"),name,godot.Flag(true)) {
+        _ = root.QueueFree()
+        return false
+    }
+    if name == "settings" { LoadEffects() }
+    true
+}
+
+pub fun PageRoot(name: String) -> godot.Node {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    godot.Node{id:View(godot.Str(name)).Id()}
+}
+
+fun Part(page: godot.V,path: String) -> godot.V {
+    let node = godot.Node{id:page.Id()}
+    godot.Obj(node.GetNode(path).id)
+}
+
+pub fun PageTheme(name: String,theme: godot.V) -> Bool {
+    if !HasPage(name) || !theme.Valid() || !theme.Call("is_class",godot.Str("Theme")).Boolean() { return false }
+    _ = View(godot.Str(name)).Call("set_theme",theme)
+    true
+}
+
+pub fun PageText(name: String,title: String,body: String,primary: String,back: String) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if !HasPage(name) { return false }
+    let page = View(godot.Str(name))
+    _ = Part(page,"Card/Title").Call("set_text",godot.Str(title))
+    _ = Part(page,"Card/Body").Call("set_text",godot.Str(body))
+    _ = Part(page,"Card/Primary").Call("set_text",godot.Str(primary))
+    _ = Part(page,"Card/Back").Call("set_text",godot.Str(back))
+    true
+}
+
+fun FocusDialog(key: godot.V) {
+    _ = PanelNode(key).AsNode().GetButton("Card/Primary").GrabFocus()
+}
+
+fun LayoutPages() {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let nav = &Current().navigation
+    let key = TopUI()
+    nav.active = key.Valid()
+    nav.modal = ModalPanel(key)
+    if HasUIMount() { UpdateInputGuard(if key.Valid() { View(key) } else { godot.V{} }) }
+    if !nav.modal || !Store("shared_pages").Call("has",key).Boolean() { return }
+    let a = Screen()
+    let panel = PanelNode(key)
+    let d = a.dialog
+    if !panel.SetVisible(a.ready) || !a.ready { return }
+    let root = panel.AsNode()
+    _ = root.GetNode("Shade").AsControl().SetSize(godot.Vector2.New(a.width as F32,a.height as F32))
+    // 卡片按真实画布尺寸排版。按需放大字号，避免低分辨率下字形先栅格化再放大。
+    _ = PlaceControl(root.GetNode("Card"),d)
+    let page = godot.Obj(panel.id)
+    let ratio = d.h/388.0
+    let keySize = godot.Str("font_size")
+    let font = a.fontScale
+    let buttonSize = page.Call("get_theme_font_size",keySize,godot.Str("Button")).Integer() as F64
+    let label = godot.Int((ratio*Smaller(36.0,buttonSize*font)) as I64)
+    _ = Part(page,"Card/Title").Call("add_theme_font_size_override",keySize,godot.Int((ratio*Smaller(44.0,36.0*font)) as I64))
+    _ = Part(page,"Card/Body").Call("add_theme_font_size_override",godot.Str("normal_font_size"),godot.Int((ratio*22.0*font) as I64))
+    _ = Part(page,"Card/Primary").Call("add_theme_font_size_override",keySize,label)
+    _ = Part(page,"Card/Back").Call("add_theme_font_size_override",keySize,label)
+    if key.Is("settings") { RefreshEffects(page) }
+}
+
+fun PageAction(key: godot.V) {
+    if key.Is("settings") { ToggleEffects(View(key)); return }
+    if key.Is("confirm") { AcceptConfirmation() }
+    if key.Is("loading") { CancelLoading() }
+    if key.Is("retry") { AcceptRetry() }
+    _ = RequestBack()
+}
+
+pub fun PageCommand(op: I64) -> Bool {
+    if op != PAGE_PRIMARY && op != PAGE_BACK { return ConsumeViewSignal(op) }
+    let nav = &Current().navigation
+    if nav.modal && Store("shared_pages").Call("has",TopUI()).Boolean() && nav.pending == 0 && Screen().ready && !ExclusiveActive() {
+        if op == PAGE_BACK { _ = RequestBack() } else { PageAction(TopUI()) }
+    }
+    true
+}
+
+// 开窗请求入队即阻断战场。Enter / Space 交给获得焦点的 Button。
+pub fun PageInput(event: Input) -> Bool {
+    if ExclusiveActive() { return true }
+    if Current().navigation.active && event.kind == 2 && event.pressed && event.key == 4194305 {
+        _ = RequestBack()
+        return true
+    }
+    HasModal()
+}

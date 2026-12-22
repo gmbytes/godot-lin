@@ -1,5 +1,0 @@
-{
-  "steps": [{"target":"field"}, {"wait": "STAR_TAP profile=0"}, "baseline"],
-  "expect": ["STAR_TAP profile=0"],
-  "timeline": "STAR_TAP .*? tick=(\\d+)"
-}

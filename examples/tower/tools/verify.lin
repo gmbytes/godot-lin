@@ -1,4 +1,5 @@
-//! Compare every available backend log with the same local WASM checkpoints.
+//! Default to all local logs. With -p, every requested target must have a
+//! complete, passing log matching the same eight WASM checkpoints.
 import std.fs
 import std.json
 import std.os
@@ -45,7 +46,24 @@ fun Expected() -> List[String] {
 pub fun Main() -> I64 {
 	let expected = Expected()
 	var total = 0
-	for target in ["windows_x86_64", "linux_x86_64", "web_wasm32", "web_2d_wasm32", "wechat_wasm32", "android_x86_64", "android_aarch64"] {
+	let filter = os.Env("LIN_VERIFY_PLATFORMS")
+	let all = filter == "" || filter == "all"
+	let platforms = if all { ["windows","linux","web","web-2d","wechat","android","android-arm64"] } else { filter.Split(",") }
+	let seen: Set[String] = Set.New()
+	for platform in platforms {
+		let target = match platform {
+			"windows" => "windows_x86_64"
+			"linux" => "linux_x86_64"
+			"web" => "web_wasm32"
+			"web-2d" => "web_2d_wasm32"
+			"wechat" => "wechat_wasm32"
+			"android" => "android_x86_64"
+			"android-arm64" => "android_aarch64"
+			_ => ""
+		}
+		Check(target != "" && !seen.Has(target), "Unknown or repeated platform: " + platform)
+		seen.Add(target)
+		let before = total
 		let folder = "bin/games/tower/" + target
 		let android = target.StartsWith("android_")
 		let logs = if android { ["ldplayer/smoke.log"] } else { ["native_test.log", "packaged.log", "web_test.log"] }
@@ -75,6 +93,7 @@ pub fun Main() -> I64 {
 			total += runs
 			Println("PASS " + log + " (" + runs.ToString() + " runs)")
 		}
+		if !all { Check(total > before,"Missing log. Run just test tower -p " + platform) }
 	}
 	Check(total > 0, "Run just test tower first")
 	Println("PASS " + total.ToString() + " runs with 8 waves each")

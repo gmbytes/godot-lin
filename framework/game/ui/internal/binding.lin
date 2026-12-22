@@ -1,0 +1,143 @@
+//! Generated fields are resolved once per instance. A failed connection rolls
+//! back earlier connections before an attached node is returned to its owner.
+@file:NoGC
+@file:Unsafe
+import godot
+
+fun BindField(id: I32, root: godot.Node, slot: I32, path: String, kind: String, command: I32) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let node = root.GetNode(path)
+    if !node.IsValid() || !godot.Obj(node.id).Call("is_class",godot.Str(kind)).Boolean() { return false }
+    if command != 0 {
+        let pressed = godot.Button{id:node.id}.Pressed()
+        let target = godot.Callable.New(Host(),command)
+        if pressed.IsConnected(target) || !pressed.Connect(target) { return false }
+    }
+    let view = &Current().views[id]
+    view.nodes[slot] = node.id
+    view.signals[slot] = command
+    true
+}
+
+fun UnbindFields(id: I32) {
+    let view = &Current().views[id]
+    for i in 0..VIEW_WIDTH {
+        let op = view.signals[i]
+        if op == 0 { continue }
+        let mark = godot.Mark()
+        let button = godot.Button{id:view.nodes[i]}
+        if button.IsValid() {
+            let pressed = button.Pressed()
+            let target = godot.Callable.New(Host(),op)
+            if pressed.IsConnected(target) { _ = pressed.Disconnect(target) }
+        }
+        godot.ReleaseTo(mark)
+    }
+    Current().views[id] = UIView{}
+}
+
+fun FreeViewNode(root: godot.Node) {
+    if !root.IsValid() { return }
+    let parent = root.GetParent()
+    if parent.id != 0 && !parent.RemoveChild(root) { _ = root.QueueFree(); return }
+    _ = root.FreeDetached()
+}
+
+fun AttachView(id: I32, path: String, mount: String) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    let plan = ViewPolicy(id)
+    var root = godot.Node{}
+    if plan.borrowed {
+        root = UIRoot().GetNode(mount)
+        if !root.IsValid() || root.AsControl().id == 0 { return false }
+    } else {
+        let scene = godot.ResourceLoader.LoadPackedScene(path)
+        if scene.id == 0 { return false }
+        root = scene.Instantiate()
+        _ = scene.Release()
+        if root.id == 0 { return false }
+        if !root.AsControl().SetVisible(false) || !UILayer(plan.layer).AddChild(root) {
+            FreeViewNode(root)
+            return false
+        }
+    }
+    if !BindFields(id,root) || (plan.layer != UI_MAIN && !RegisterUI(ViewName(id),root)) {
+        UnbindFields(id)
+        if !plan.borrowed { FreeViewNode(root) }
+        return false
+    }
+    Created(id,root)
+    true
+}
+
+// Cached nodes retain their single set of connections, never the old owner's
+// timers, subscriptions, arguments or leased assets.
+fun DestroyView(id: I32, detach: Bool) {
+    if !PageDefined(id) { return }
+    let state = GetPage(id)
+    if state.root == 0 { return }
+    CloseView(id)
+    QueuePhase(GetPage(id),UI_DESTROY)
+    UnbindFields(id)
+    let plan = ViewPolicy(id)
+    if detach && !plan.borrowed && !plan.shared {
+        _ = Store("panels").Call("erase",godot.Str(ViewName(id)))
+        FreeViewNode(godot.Node{id:state.root})
+    }
+}
+
+pub fun ClearUICache() {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    for i in 1..VIEW_COUNT {
+        let id = i as I32
+        let plan = ViewPolicy(id)
+        if !plan.borrowed && !plan.shared && !GetPage(id).open { DestroyView(id,true) }
+    }
+}
+
+pub fun ShutdownViews() {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    // The viewport owns attached controls while the tree is leaving.
+    for i in 1..VIEW_COUNT {
+        let id = i as I32
+        let owner = GetPage(id).owner
+        if owner != 0 { DropOwner(owner) }
+        DestroyView(id,false)
+    }
+}
+
+// Count real connections as well as cached objects. Used by stress checks and
+// the inspector, never by navigation or input dispatch.
+pub struct UIStats {
+    pub instances: I32 = 0
+    pub owners: I32 = 0
+    pub connections: I32 = 0
+    pub subscriptions: I32 = 0
+    pub depth: I64 = 0
+}
+
+pub fun ViewStats() -> UIStats {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    var result = UIStats{depth:Sequence("panels_open").Size()}
+    for i in 1..VIEW_COUNT {
+        let view = &Current().views[i]
+        if view.state.root == 0 { continue }
+        result.instances += 1
+        if view.state.owner != 0 {
+            result.owners += 1
+            if ViewPolicy(i as I32).watch != 0 { result.subscriptions += 1 }
+        }
+        for j in 0..VIEW_WIDTH {
+            let command = view.signals[j]
+            if command == 0 { continue }
+            let signal = godot.Button{id:view.nodes[j]}.Pressed()
+            if signal.IsConnected(godot.Callable.New(Host(),command)) { result.connections += 1 }
+        }
+    }
+    result
+}

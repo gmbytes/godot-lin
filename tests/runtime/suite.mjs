@@ -17,8 +17,8 @@ const params = ['--headless','--path',project,'--','--service-suite']
 const tmp = temporary(base)
 const dir = slash(path.relative(process.cwd(),tmp.dir))
 const fixture = dir+'/sources', product = dir+'/out/windows_x86_64'
-const template=src==='framework/templates/starter'
-const configSource=JSON.parse(read(src+'/game.json').replaceAll('@ID@',id))
+const blank=/^bin\/games\/tmp_\d+\/blank$/.test(src)
+const configSource=json(src+'/game.json')
 const profiles = configSource.profiles
 const baselineOnly=profiles.length===1
 const plan=baselineOnly && exists(src+'/tests/first_update.json') ? json(src+'/tests/first_update.json') : null
@@ -49,7 +49,12 @@ async function verify(session,marker) {
     return output
 }
 function prepare() {
-    for (const part of ['fixed','hot','resources','game.json','godot/project.godot']) fs.cpSync(src+'/'+part,fixture+'/'+part,{recursive:true})
+    for (const part of ['game','hot','resources','game.json','godot/project.godot']) fs.cpSync(src+'/'+part,fixture+'/'+part,{recursive:true})
+    if(exists(src+'/ui.json')) {
+        fs.copyFileSync(src+'/ui.json',fixture+'/ui.json')
+        for(const [name,file] of files(src+'/godot',p=>/^(.godot|framework|addons|packages)(\/|$)/.test(p)))
+            if(name.endsWith('.tscn')) write(fixture+'/godot/'+name,fs.readFileSync(file))
+    }
     if(exists(src+'/bin/config')) {
         const input=src+'/bin/config'
         for(const [name,file] of files(input)) {
@@ -61,7 +66,7 @@ function prepare() {
     if (baselineOnly) {
         assert(plan,'Provide tests/first_update.json for this game or use a three-version test setup')
         assert.match(plan.module,/^game_[a-z_]+$/)
-        const base=read(fixture+'/fixed/game_rules_base/'+plan.module+'.lin')
+        const base=read(fixture+'/game/rules/'+plan.module+'.lin')
         assert.equal(base.split(plan.expression).length,2,'Update the test expression to match the current rule')
         assert.equal(plan.versions.length,2)
         const original = json(fixture+config(0))
@@ -83,7 +88,7 @@ function prepare() {
 }
 function patch(version,onlyData=false) {
     run('bin/tools/workspace.exe',['fixture-patch'],{env:{...process.env,LIN_ARGS:id,LIN_SUITE:cmd,
-        LIN_TEMPLATE_TEST:template?dir.split('/')[2]:'',LIN_FIXTURE:path.basename(tmp.dir),
+        LIN_BLANK_TEST:blank?src.split('/')[2]:'',LIN_FIXTURE:path.basename(tmp.dir),
         LIN_PROFILE:String(version),LIN_ONLY_DATA:onlyData?'1':'0'}})
     const key = json(product+'/feed/current.json').release
     return product+'/feed/updates/'+key
