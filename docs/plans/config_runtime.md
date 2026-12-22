@@ -22,11 +22,11 @@
 
 | 工作簿与数据页 | Lin 入口 | 验证方式 |
 |---|---|---|
-| `items.xlsx#Item` | [背包与详情](../../examples/tower/game/ui/bag.lin)通过 `tables.items.Get(1002)` 读名称和价格 | 在背包打开铁剑详情，改名并保存。新名称生效时，物品数量与金币保持不变 |
-| `towers.xlsx#Tower` | [配置校验与战斗参数](../../examples/tower/game/bootstrap/config_bridge.lin)通过 `tables.towers.Get(kind)` 读基础伤害 | 风塔伤害改动后查看 `TOWER_CONFIG` 日志。非法值会被拒绝 |
+| `items.xlsx#Item` | [背包与详情](../../examples/tower/game/features/bag/ui_bag.lin)通过 `tables.items.Get(1002)` 读名称和价格 | 在背包打开铁剑详情，改名并保存。新名称生效时，物品数量与金币保持不变 |
+| `towers.xlsx#Tower` | [配置校验与战斗参数](../../examples/tower/game/features/battle/controller.lin)通过 `tables.towers.Get(kind)` 读基础伤害 | 风塔伤害改动后查看 `TOWER_CONFIG` 日志。非法值会被拒绝 |
 | `upgrades.xlsx#Upgrade` | 生成的 `cfg.Load` 校验 `row.towerId` 引用的塔是否存在 | 若外键缺失，导出或加载失败。提交成功前，战斗继续用原配置 |
 
-[库存结算](../../examples/tower/game/bootstrap/inventory.lin)在使用物品时重新读取生效中的价格，提交库存和金币后通知界面刷新。运行 `just dev tower --check` 可在临时副本中验证名称刷新、错误价格拒绝和伤害回退。工作簿与原始导出不变。
+[库存结算](../../examples/tower/game/features/bag/controller.lin)在使用物品时重新读取生效中的价格，提交库存和金币后通知界面刷新。运行 `just dev tower --check` 可在临时副本中验证名称刷新、错误价格拒绝和伤害回退。工作簿与原始导出不变。
 
 ```text
 comm/xlsx/                   策划工作簿，每个数据页一张逻辑表
@@ -36,8 +36,10 @@ comm/xlsx/                   策划工作簿，每个数据页一张逻辑表
 godot-lin/examples/tower/    client 指向 game.json 所在目录
   game.json
   game/
-    bootstrap/config_bridge.lin
-    gameplay/battle/round.lin
+    bootstrap/main.lin
+    features/bag/controller.lin
+    features/battle/controller.lin
+    features/battle/model.lin
   resources/config/          原有规则档位和主题 JSON
   bin/config/                导出工具管理，忽略提交
     lin.toml
@@ -80,11 +82,11 @@ lin-xlsx-config/bin/server/
 |---|---|
 | `game/state/state.lin` | 用 `tables: ^cfg.Tables` 持有本局快照，随游戏会话释放 |
 | `game/bootstrap/main.lin` | `NewGame(root, tables)` 保存传入的表，`OnReady` 可以直接查表 |
-| `game/bootstrap/config_bridge.lin` | `ValidateTables(tables)` 默认通过。可加入必需键、价格范围、外键等约束 |
+| `game/bootstrap/main.lin` | `ValidateTables(tables)` 默认通过。可加入必需键、价格范围、外键等约束 |
 | `OnConfigChanged` | 只在提交新版本后调用。订阅 `config` 的页面可在 `UI_REFRESH` 中重新按主键读表。Tower 在这里重算战斗参数，背包页重新读取生效中的物品表 |
 | `ValidateProfile`、`OnProfile` | 在 `main.lin` 校验并应用档位 JSON。更新失败回退时会重新应用原档位 |
 
-已有工程将原来的档位校验函数改名为 `ValidateProfile`，移除 `game.json` 中旧的 `config.load` 设置。使用 Excel 的生成类型替换旧 JSON 数据表和手动建索引的调用。示例见 [Tower 的业务校验与派生值](../../examples/tower/game/bootstrap/config_bridge.lin)。
+已有工程将原来的档位校验函数改名为 `ValidateProfile`，移除 `game.json` 中旧的 `config.load` 设置。使用 Excel 的生成类型替换旧 JSON 数据表和手动建索引的调用。示例见 [Tower 的校验入口](../../examples/tower/game/bootstrap/main.lin)、[战斗参数](../../examples/tower/game/features/battle/controller.lin)和[背包校验](../../examples/tower/game/features/bag/controller.lin)。
 
 ### 日常业务同步查表
 
@@ -99,7 +101,7 @@ if let .Some(tower) = game.tables.towers.Get(0) {
 
 - 类型和方法按 Lin 规范写成 `TowerTable`、`Get`、`Has`、`Count`、`All`。字段和参数使用 `camelCase`，例如 `game.tables.upgrades` 和 `row.towerId`。常量使用大写下划线。
 - `Get` 返回可选的只读行，`.None` 只表示记录不存在。整数主键与字符串主键在编译时区分。`Has` 和 `Count` 直接读内存。`All` 复制列表，避免在每帧调用。
-- 单行查询不会读盘、解析 JSON、调用 Godot 或等待网络。无需选同步或异步查询。游戏只在进入战斗、档位切换、重开或换表时构造 [Tuning](../../examples/tower/game/gameplay/battle/round.lin)。每次开火读取已计算的伤害。
+- 单行查询不会读盘、解析 JSON、调用 Godot 或等待网络。无需选同步或异步查询。游戏只在进入战斗、档位切换、重开或换表时构造 [Tuning](../../examples/tower/game/features/battle/model.lin)。每次开火读取已计算的伤害。
 
 ### 多个 Sheet 和注释
 
@@ -128,7 +130,7 @@ Tower 当前使用普通主键和外键。需要更复杂的字段时，可在�
 | P2 构建 | [配置输入检查](../../tools/workspace/src/config.lin) 校验清单、代码和数据的摘要。[Stage](../../tools/workspace/src/pipeline.lin) 引入 `cfg`。代码纳入固定包摘要。数据映射为 `config/generated/<id>`，单独进入签名资源包 |
 | P2 启动 | [会话宿主](../../framework/host/config.lin) 在挂载后读取已验签资产。每张表检查编码、结构、边界和主键，全部建好索引再验引用，最后执行 `ValidateTables`。失败不向业务发布半成品 |
 
-`catalog.json` 是表清单，包含本端配置组合 `release`、生成包摘要 `reader_hash` 和共享数据标识 `shared_hash`。各表记录文件名、主键与类型、结构摘要、字节数、内容摘要及依赖。现有 `res://packages/manifest.json` 和签名负责保护整个发行包。内置文件由打包流程追加 `.bin` 包装，读取器通过资源服务访问。
+`catalog.json` 是表清单，包含本端配置组合 `release`、生成包摘要 `reader_hash` 和共享数据标识 `shared_hash`。各表记录文件名、主键与类型、结构摘要、字节数、内容摘要及依赖。现有 `res://addons/godot_lin/packages/manifest.json` 和签名负责保护整个发行包。内置文件由打包流程追加 `.bin` 包装，读取器通过资源服务访问。
 
 ## 4. P3 重载与回退
 

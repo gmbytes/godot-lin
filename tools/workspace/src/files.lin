@@ -386,10 +386,12 @@ fun Clean(p: String) {
 	Dir(p)
 }
 
+const ADDON_DIR = "addons/godot_lin"
+const ADDON_RES = "res://addons/godot_lin/"
 const GENERATED_MARKER = "Auto-generated. Edit the framework or game sources instead."
 
 fun ManagedGameDirs() -> List[String] {
-	["framework","packages","addons/godot_lin"]
+	[ADDON_DIR]
 }
 
 fun Generated(root: String, name: String) -> String {
@@ -398,7 +400,8 @@ fun Generated(root: String, name: String) -> String {
 	SafePath(p)
 	let mark = p + "/.lin_generated"
 	if fs.Exists(Disk(p)) {
-		Require(fs.Exists(Disk(mark)) && !fs.IsDirectory(Disk(mark)), "Refusing to replace unmarked project files: " + p)
+		CheckLink(mark)
+		Require(ReadOptional(mark).Trim() == GENERATED_MARKER, "Refusing to replace unmarked project files: " + p)
 		RemoveTree(p)
 	}
 	Write(mark, GENERATED_MARKER + "\n")

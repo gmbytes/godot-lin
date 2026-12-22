@@ -207,7 +207,7 @@ fun ShowPaths(id: String, platform: String) {
 		if platform == "wechat" {
 			Println("微信开发者工具 → 小游戏 → 导入 " + Absolute(DistPath(id, platform)))
 		}
-		for part in ["game.json", "ui.json", "game", "hot", "resources", "godot/project.godot", "godot/main.tscn"] {
+		for part in ["game.json", "game", "hot", "resources", "godot/project.godot", "godot/main.tscn"] {
 			paths.Push(g.path + "/" + part)
 		}
 		for p in [g.keys, g.root, g.packages + "/fixed", g.root + "/feed", DIST] {

@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
-[ext_resource type="PackedScene" path="res://view/battlefield.tscn" id="field"]
-[ext_resource type="PackedScene" path="res://ui/hud.tscn" id="hud"]
+[ext_resource type="PackedScene" path="res://features/battle/battlefield.tscn" id="field"]
+[ext_resource type="PackedScene" path="res://features/battle/ui_hud.tscn" id="hud"]
 
 [node name="Tower" type="Node2D"]
 

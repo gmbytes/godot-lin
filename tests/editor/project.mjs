@@ -9,6 +9,6 @@ export const base=roots[0]
 export const cfg=json(base+'/game.json')
 const specFile=base+'/tests/editor.json'
 export const recipe=exists(specFile)?json(specFile):{}
-export const source=base+'/game/bootstrap/'+(recipe.source ?? 'screen.lin')
-assert.match(source.slice(base.length),/^\/game\/bootstrap\/[a-z0-9_]+\.lin$/)
+export const source=base+'/game/'+(recipe.source ?? 'bootstrap/main.lin')
+assert.match(source.slice(base.length),/^\/game\/(?:bootstrap|features\/[a-z0-9_]+)\/[a-z0-9_]+\.lin$/)
 export const file=read(source)

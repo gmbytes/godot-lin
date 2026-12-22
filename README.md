@@ -57,7 +57,7 @@ just --justfile ../lin-xlsx-config/justfile watch --client ../godot-lin/examples
 
 打开背包中 ID 为 `1002` 的物品详情，修改 `items.xlsx` 的 `Item` 页中该行的 `name` 并保存。导出成功后，打开的详情页应显示新名字，库存保持不变。试完后还原原值并保存。也可运行 `just dev tower --check`，在隔离副本检查改表、刷新及错误回退。
 
-参见 [Tower 读表与校验](examples/tower/game/bootstrap/config_bridge.lin)、[背包刷新](examples/tower/game/ui/bag.lin)和[配置接入指南](docs/plans/config_runtime.md)。`just new` 创建的空工程可直接启动，接入自己的表时将 `--client` 指向游戏的 `game.json` 所在目录。
+参见 [战斗表校验](examples/tower/game/features/battle/controller.lin)、[背包表校验](examples/tower/game/features/bag/controller.lin)、[背包刷新](examples/tower/game/features/bag/ui_bag.lin)和[配置接入指南](docs/plans/config_runtime.md)。`just new` 创建的空工程可直接启动，接入自己的表时将 `--client` 指向游戏的 `game.json` 所在目录。
 
 <details>
 <summary>查看 Windows 和 Android 运行截图</summary>
@@ -136,7 +136,7 @@ just test
 just run
 ```
 
-`--output` 指定独立工程的根目录。相对路径以框架仓库根目录为准，也可指定本地盘符绝对路径。请使用尚不存在的目录，含空格的路径加双引号。工程自带 `justfile`、`framework.lock.json` 和 `vendor/` 下的 SDK 快照。游戏源码在新工程的 `games/my_game/`，在其中编辑 `godot/`、`game/` 和 `ui.json`。原仓库不会新增游戏。详见[独立仓库与升级](docs/framework.md#独立仓库)。
+`--output` 指定独立工程的根目录。相对路径以框架仓库根目录为准，也可指定本地盘符绝对路径。请使用尚不存在的目录，含空格的路径加双引号。工程自带 `justfile`、`framework.lock.json` 和 `vendor/` 下的 SDK 快照。游戏源码在新工程的 `games/my_game/`，在其中编辑 `godot/` 和 `game/`。原仓库不会新增游戏。详见[独立仓库与升级](docs/framework.md#独立仓库)。
 
 目录名可以与游戏 ID 不同。例如 `just new my_game --orientation portrait --output "../我的游戏/client app"`。从框架目录运行 `just update-framework "../我的游戏/client app"` 可用当前框架隔离试跑，保留游戏代码和原有版本锁。平时从游戏自己的目录执行 `just run`，使用锁定的版本。
 
@@ -153,11 +153,11 @@ just run my_game
 
 **新建项目默认是空场景。** 首次执行 `just run` 后看到深色背景是预期结果。打开游戏的 `godot/main.tscn`，在 `SceneRoot` 下编辑世界。场景中的 `UIRoot` 直接实例化[框架根场景](framework/game/ui/assets/mount/ui_root.tscn)。`Runtime` 连接 Lin 宿主。启动逻辑写在 `game/bootstrap/main.lin`，玩法、状态和界面代码由游戏自己添加。无需复制框架源码或维护起步游戏。
 
-**添加界面**　先在 Godot 创建场景，再在游戏根目录的 `ui.json` 声明页、控件与信号。构建、预览和编辑器索引都会自动生成 NoGC 绑定。用 `just gen-view my_game` 查看生成结果，独立工程直接运行 `just gen-view`。从 Lin 导入 `src.ui` 后，调用 `ui.Open(ui.SettingsPage())` 即可打开框架设置页。详见[从空项目接入第一个弹窗](docs/ui.md)。
+**添加界面**　先在 `godot/features/<模块>/` 创建场景，再在 `game/features/<模块>/ui.json` 声明页、控件与信号。构建、预览和编辑器索引都会自动生成 NoGC 绑定。用 `just gen-view my_game` 查看生成结果，独立工程直接运行 `just gen-view`。从 Lin 导入 `src.ui` 后，调用 `ui.Open(ui.SettingsPage())` 即可打开框架设置页。详见[从空项目接入第一个弹窗](docs/ui.md)。
 
-**查看可玩的示例**　用 `just run tower`，点击右上角的“背包”，选择道具并使用。参考[页面声明](examples/tower/ui.json)、[原生场景](examples/tower/godot/ui/bag/)、[库存结算](examples/tower/game/gameplay/bag/inventory.lin)和[页面接入指南](docs/framework.md#添加-hud-按钮)。
+**查看可玩的示例**　用 `just run tower`，点击右上角的“背包”，选择道具并使用。参考[页面声明](examples/tower/game/features/bag/ui.json)、[原生场景](examples/tower/godot/features/bag/)、[库存结算](examples/tower/game/features/bag/model.lin)和[页面接入指南](docs/framework.md#添加-hud-按钮)。
 
-游戏写入 `games/<id>/`，业务放到 `game/gameplay/`，界面放到 `game/ui/`，场景放到 `godot/`。初始版本为 v0，六个 `hot/` 目录仅有占位文件。已有游戏先运行 `just migrate <id>` 查看差异，保留原工程与存档。
+游戏写入 `games/<id>/`，每个功能的模型、控制器和 UI 代码放在 `game/features/<模块>/`，场景和专属美术放在 `godot/features/<模块>/`。初始版本为 v0，六个 `hot/` 目录仅有占位文件。已有游戏先运行 `just migrate <id>` 查看差异，保留原工程与存档。
 
 Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置、弹窗、输入、事件、存档、资源和网络。修改共享源码后重新构建即可同步。游戏自己的主题、页面和规则保留在项目内。独立仓库可以[锁定版本并验证升级](docs/framework.md#独立仓库)。
 
@@ -199,10 +199,10 @@ Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置�
 
 | 要改的内容 | 打开的位置 |
 |---|---|
-| 状态栏、卡片、设置按钮、战报 | [HUD](examples/tower/godot/ui/hud.tscn)、[战报](examples/tower/godot/ui/report.tscn) 和 [主题](examples/tower/godot/ui/themes/meadow.tres) |
-| 道路、建造位、战场可见范围 | 编辑[默认战场](examples/tower/godot/view/battlefield.tscn)的 `Road`、`Plots`、`WorldBounds`，或从 [Lin 存档](examples/tower/game/state/map.lin)加载整张地图 |
-| 敌人、投射物、飘字动画 | [敌人](examples/tower/godot/view/enemy.tscn)、[投射物](examples/tower/godot/view/projectile.tscn)、[飘字](examples/tower/godot/view/effect.tscn) |
-| 伤害、弹道、建造费用 | [战斗](examples/tower/game/gameplay/battle/) 和 [建造](examples/tower/game/gameplay/building/) 中的纯 Lin 规则 |
+| 状态栏、卡片、设置按钮、战报 | [HUD](examples/tower/godot/features/battle/ui_hud.tscn)、[战报](examples/tower/godot/features/battle/ui_report.tscn) 和 [主题](examples/tower/godot/common/themes/meadow.tres) |
+| 道路、建造位、战场可见范围 | 编辑[默认战场](examples/tower/godot/features/battle/battlefield.tscn)的 `Road`、`Plots`、`WorldBounds`，或从 [Lin 存档](examples/tower/game/state/map.lin)加载整张地图 |
+| 敌人、投射物、飘字动画 | [敌人](examples/tower/godot/features/battle/enemy.tscn)、[投射物](examples/tower/godot/features/battle/projectile.tscn)、[飘字](examples/tower/godot/features/battle/effects/hit.tscn) |
+| 伤害、弹道、建造费用 | [战斗](examples/tower/game/features/battle/) 和 [建造](examples/tower/game/features/battle/model_tower.lin) 中的纯 Lin 规则 |
 
 Tower 默认优先读取已保存的地图，没有有效存档时使用场景。`SaveMap` 保存关卡，`OpenSavedMap` 在运行中换图并开始新局，沿用同一套 Godot 节点。详见[地图编辑器输出约定和验收命令](docs/tower_maps.md)。
 
@@ -218,7 +218,7 @@ Tower 默认优先读取已保存的地图，没有有效存档时使用场景�
 
 `just check --api` 会核对 985 个运行时类、15,214 个固定签名方法。15,211 个可走类型化路径，3 个不透明指针接口保留 Variant 入口。具体功能取决于目标模板。生成的 Lin 胶水使用 `@file:NoGC`，按需生成的接口可借用已有字符串。`just binding-all` 单独验证基础场景绑定可脱离 Lin 托管运行时链接。离线生成器、游戏状态、Godot 和 JS 宿主有各自的内存管理。详见[绑定使用说明](plugins/godot-lin-binding/README.md)。
 
-[Tower 的原生按钮](examples/tower/ui.json)由生成器连接 `pressed` 信号。[战场表现](examples/tower/game/bootstrap/view/actors.lin)从场景池租借敌人和投射物，用 `SetPosition` 同步坐标，离场时归还节点。[场景测试](tests/runtime/bindings.lin)涵盖节点与信号、资源管理、数学类型和频繁调用。
+[Tower 的原生按钮](examples/tower/game/features/battle/ui.json)由生成器连接 `pressed` 信号。[战场表现](examples/tower/game/features/battle/view_actor.lin)从场景池租借敌人和投射物，用 `SetPosition` 同步坐标，离场时归还节点。[场景测试](tests/runtime/bindings.lin)涵盖节点与信号、资源管理、数学类型和频繁调用。
 
 ```text
 just binding                 # 检查绑定包，编译 Windows 和 WASM 验证程序

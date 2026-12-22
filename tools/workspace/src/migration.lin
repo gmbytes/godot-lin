@@ -75,9 +75,9 @@ fun PreviewMigration(id: String,requested: String) {
 		let scene = Field(spec.Get(key),"scene")
 		if scene == "" { continue }
 		IncludeAsset(scene,assets,active)
-		Println("  " + key + " -> res://framework/" + scene)
+		Println("  " + key + " -> res://addons/godot_lin/" + scene)
 	}
-	let managed = path + "/godot/framework/"
+	let managed = path + "/godot/addons/godot_lin/"
 	if fs.Exists(managed) && !fs.Exists(managed + ".lin_generated") {
 		conflicts = true
 		Println("! Unmanaged folder at " + managed)
@@ -93,15 +93,15 @@ fun PreviewMigration(id: String,requested: String) {
 	let project = path + "/godot/project.godot"
 	let diff = DisplayDiff(Read(project),orientation)
 	if diff != "" { changed = true; Println(project + " [display]\n" + diff) }
-	if !fs.Exists(path + "/game/gameplay") {
+	if !fs.Exists(path + "/game/features") {
 		changed = true
-		Println("+ game/gameplay/ for rules independent of Godot and services")
+		Println("+ game/features/<feature>/model.lin for logic independent of Godot and services")
 	}
 	if !changed && !conflicts {
 		Println("No configuration changes required. Check game-owned entry points with just validate " + id + " and just test " + id)
 		return
 	}
-	Println("Review game/ui/ and input. Use ui.Open(ui.SettingsPage()) at the game's entry point.")
+	Println("Review game/features/<feature>/ui.json and input. Use ui.Open(ui.SettingsPage()) at the game's entry point.")
 	Println("Review game/bootstrap/ for layout and input before enabling display. Keep existing game/state/ data and profiles.")
 	Println("After manual edits run just validate " + id + " and just test " + id)
 }

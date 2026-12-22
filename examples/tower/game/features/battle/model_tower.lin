@@ -1,0 +1,94 @@
+//! A failed command never mutates the guard or its owner's balance.
+@file:NoGC
+
+pub struct Guard {
+	pub kind: I64 = 0
+	pub rank: I64 = 0
+	pub pop: I64 = 0
+	pub face: F64 = 0.0
+	pub reload: I64 = 0
+	pub paid: I64 = 0
+}
+
+pub struct Change {
+    pub accepted: Bool = false
+    pub balance: I64 = 0
+    pub guard: Guard = Guard{}
+}
+
+pub fun Cost(kind: I64) -> I64 {
+	60 + 15 * kind
+}
+
+pub fun UpgradeCost(g: Guard) -> I64 {
+	Cost(g.kind) + (g.rank - 1) * 40
+}
+
+pub fun Refund(g: Guard) -> I64 {
+	g.paid * 3 / 4
+}
+
+pub fun Buy(current: Guard,coins: I64,kind: I64) -> Change {
+    if kind < 0 || kind > 2 || current.rank != 0 { return Change{} }
+    let price = Cost(kind)
+    if coins < price { return Change{} }
+    Change{accepted:true;balance:coins-price;guard:Guard{kind:kind;rank:1;paid:price;pop:12}}
+}
+
+fun SellGuard(current: Guard,coins: I64) -> Change {
+    if current.rank == 0 { return Change{} }
+    Change{accepted:true;balance:coins+Refund(current)}
+}
+
+
+fun UpgradeGuard(current: Guard,coins: I64) -> Change {
+    if current.rank < 1 || current.rank >= 3 { return Change{} }
+    let price = UpgradeCost(current)
+    if coins < price { return Change{} }
+    var next = current
+    next.paid += price
+    next.rank += 1
+    next.pop = 12
+    Change{accepted:true;balance:coins-price;guard:next}
+}
+
+@NoGC
+fun Commit(b: ^Battle,slot: I64,order: Change) -> Bool {
+	if !order.accepted { return false }
+	b.guards[slot] = order.guard
+	b.coins = order.balance
+	true
+}
+
+@NoGC
+pub fun Build(b: ^Battle,slot: I64,kind: I64) -> Bool {
+	if Finished(b) || slot < 0 || slot >= PLOTS { return false }
+	Commit(b,slot,Buy(b.guards[slot],b.coins,kind))
+}
+
+@NoGC
+pub fun Upgrade(b: ^Battle,slot: I64) -> Bool {
+	if Finished(b) || slot < 0 || slot >= PLOTS { return false }
+	Commit(b,slot,UpgradeGuard(b.guards[slot],b.coins))
+}
+
+@NoGC
+pub fun Sell(b: ^Battle,slot: I64) -> Bool {
+	if Finished(b) || slot < 0 || slot >= PLOTS { return false }
+	Commit(b,slot,SellGuard(b.guards[slot],b.coins))
+}
+
+// Spread the first investments around bends, then alternate upgrades by rank.
+@NoGC
+pub fun Invest(b: ^Battle) -> Bool {
+	let order: Array[I64,8] = [0, 3, 5, 4, 6, 2, 1, 7]
+	let cards: Array[I64,8] = [0, 0, 0, 1, 2, 2, 1, 0]
+	for rank in 0..3 {
+		for slot in order {
+			if b.guards[slot].rank != rank { continue }
+			if rank == 0 { return Build(b, slot, cards[slot]) }
+			return Upgrade(b, slot)
+		}
+	}
+	false
+}

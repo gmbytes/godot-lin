@@ -1,20 +1,21 @@
 import cfg
 import godot
 import services
-import src.gameplay.session
+import src.gameplay.battle
 import src.gameplay.bag
-import src.view
-import src.ui
+import src.view_battle
+import src.ui_battle
+import src.ui_bag
 
 struct Game {
     tables: ^cfg.Tables
     inventory: bag.Inventory = bag.Inventory{}
-    bagSession: ui.BagSession = ui.BagSession{}
-    play: ^session.Session
+    bagSession: ui_bag.BagSession = ui_bag.BagSession{}
+    play: ^battle.Session
     layout: services.LayoutSnapshot = services.LayoutSnapshot{}
     world: services.CanvasTransform = services.CanvasTransform{}
     report: godot.Node
-    marker: ui.PlotMarker = ui.PlotMarker{}
+    marker: ui_battle.PlotMarker = ui_battle.PlotMarker{}
     selection: services.WorldAnchor = services.WorldAnchor{}
     mapGeneration: I64 = 1
     selectionGeneration: I64 = 0
@@ -42,10 +43,7 @@ struct Game {
     lastSave: I64 = 0
     battlePreview: Bool = false
     previewDetail: Bool = false
-    roster: ^view.Roster
+    roster: ^view_battle.Roster
     frame: List[I32]
-    shownCoins: I64 = -1
-    shownLife: I64 = -1
-    shownWave: I64 = -1
-    shownKills: I64 = -1
+    shown: ui_battle.HudCounters = ui_battle.EmptyCounters()
 }

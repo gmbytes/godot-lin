@@ -86,7 +86,7 @@ function activate(context) {
     // Data-only exports must not invalidate the language server's source tree.
     const tables='{games,examples}/*/bin/config/src/*.lin'
     const runtime='framework/{bindings,game,host}/**/*.lin'
-    for (const pattern of ['{games,examples}/*/{game,hot}/**/*.lin',tables,'{games,examples}/*/{game,ui}.json','{games,examples}/*/godot/**/*.tscn',runtime,'framework/features.json']) {
+    for (const pattern of ['{games,examples}/*/{game,hot}/**/*.lin','{games,examples}/*/tests/host/*.lin',tables,'{games,examples}/*/game.json','{games,examples}/*/game/features/*/ui.json','{games,examples}/*/godot/**/*.tscn',runtime,'framework/features.json']) {
         const namesOnly=pattern.endsWith('.lin') && pattern!==tables
         const watcher=workspace.createFileSystemWatcher(new RelativePattern(folder,pattern),false,namesOnly,false)
         use(watcher)

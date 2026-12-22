@@ -371,7 +371,7 @@ Windows 实际窗口另在 240 × 220、300 × 240、360 × 260、960 × 540、1
 
 ## 示例字体
 
-游戏附带裁剪过的字体。改动游戏文本后运行 `just font`。[Lin 字体工具](../examples/tower/tools/font.lin)提取源码和本地化文本，使用已校验的 HarfBuzz `hb-subset` 裁剪 Noto Sans SC，写入 `examples/tower/godot/fonts/meadow.ttf`。可用 `LIN_GAME_HB_SUBSET` 指定本地可执行文件。运行 `just unit` 检查字形覆盖。
+游戏附带裁剪过的字体。改动游戏文本后运行 `just font`。[Lin 字体工具](../examples/tower/tools/font.lin)提取源码和本地化文本，使用已校验的 HarfBuzz `hb-subset` 裁剪 Noto Sans SC，写入 `examples/tower/godot/common/fonts/meadow.ttf`。可用 `LIN_GAME_HB_SUBSET` 指定本地可执行文件。运行 `just unit` 检查字形覆盖。
 
 ## 可选平台
 

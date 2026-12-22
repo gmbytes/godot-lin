@@ -3,10 +3,8 @@
 import godot
 import services
 import std.time
-import src.gameplay.session
 import src.gameplay.battle
-import src.gameplay.field
-import src.view
+import src.view_battle
 
 fun EngineBytes() -> I64 {
     let top = godot.Mark()
@@ -32,16 +30,16 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
     // both outside the timed sections and leave the original in the scene.
     let original = g.play.b.lane
     let other = OtherMap(original)
-    let readback = box field.Lane{}
+    let readback = box battle.Lane{}
     var read: I64 = 0
     var apply: I64 = 0
     let road = g.roster.fieldNode.GetNode("Road").id
     for i in 0..16 {
         let lane = if i%2 == 0 { other } else { original }
         let start = time.NowNanos()
-        let written = view.ApplyMap(g.roster,lane)
+        let written = view_battle.ApplyMap(g.roster,lane)
         let split = time.NowNanos()
-        let loaded = view.ReadMap(g.roster,readback)
+        let loaded = view_battle.ReadMap(g.roster,readback)
         let finish = time.NowNanos()
         apply += split-start
         read += finish-split
@@ -65,9 +63,9 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
     let top = godot.Mark()
     for frame in 0..7726 {
         let begin = time.NowNanos()
-        let result = session.Dispatch(g.play,11,0,0)
+        let result = battle.Dispatch(g.play,11,0,0)
         let middle = time.NowNanos()
-        let ok = Present(g) && view.Present(g.roster,b,g.play.slot,g.play.card,g.profile,g.radius,g.accent)
+        let ok = Present(g) && view_battle.Present(g.roster,b,g.play.slot,g.play.card,g.profile,g.radius,g.accent)
         godot.ReleaseTo(top)
         let end = time.NowNanos()
         if result < 0 || !ok || b.tick != frame+1 || b.mobCount != g.roster.enemies.count ||

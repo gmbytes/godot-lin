@@ -76,6 +76,15 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 }
 
 fun EditorSkip(folder: String) -> List[String] {
+	// An older local build may still contain a second signed catalog. Never
+	// package it, and never delete a directory that might contain user edits.
+	for name in ["framework","packages"] {
+		let path = folder+"/"+name
+		CheckLink(path)
+		let marker = path+"/.lin_generated"
+		CheckLink(marker)
+		Require(ReadOptional(marker).Trim() != GENERATED_MARKER,"Move obsolete generated directory outside godot/ before building: "+path)
+	}
 	let skip = [".godot", ".lin", "export_credentials.cfg", "export_presets.cfg"]
 	for name in ManagedGameDirs() { skip.Push(folder + "/" + name) }
 	skip
@@ -98,7 +107,9 @@ fun FixedDigest(g: Game, work: String) -> String {
 		state.Append(LinkerDigest() + Digest("tools/workspace/src/host_link.lin") + Digest("tools/workspace/src/apple.lin") + "\0")
 	}
 	state.Append(GameOptimization(g.target) + "\0")
-	if fs.Exists(g.path + "/ui.json") { state.Append("ui.json\0" + Digest(g.path + "/ui.json")) }
+	for file in FeatureViews(g.path) {
+		state.Append(file.Slice(g.path.Len()+1,file.Len())+"\0"+Digest(file))
+	}
 	for name in ["src/schema.json"] {
 		state.Append(name + "\0" + Digest(BINDING + "/" + name))
 	}
@@ -196,10 +207,9 @@ fun Materialize(g: Game, editor: Bool) -> String {
 		Tree(g.editor, project, EditorSkip(g.editor))
 	}
 	let features = Features(g.path)
-	let shared = Generated(project,"framework")
-	for file in features.assets { Copy(SharedAsset(file),shared + "/" + file) }
-	let addon = Generated(project, "addons/godot_lin")
-	let packages = Generated(project, "packages")
+	let addon = Generated(project, ADDON_DIR)
+	for file in features.assets { Copy(SharedAsset(file),addon + "/" + file) }
+	let packages = addon + "/packages"
 	for file in ["public.txt", "identity.json"] {
 		Copy(g.root + "/" + file, addon + "/" + file)
 	}

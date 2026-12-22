@@ -71,7 +71,7 @@ try {
     if (recipe.gameplay) {
         const link=await send('textDocument/definition',{textDocument,position:find(file,recipe.gameplay.slice(0,-1))})
         const defined=slash(path.relative(root,fileURLToPath((Array.isArray(link)?link[0]:link).uri)))
-        assert(defined.startsWith(base+'/game/gameplay/'),defined)
+        assert(defined.startsWith(base+'/game/features/') && /\/model(?:_\w+)?\.lin$/.test(defined),defined)
         console.log('PASS gameplay definition',defined)
     }
     const member = recipe.completion ?? 'services.Host'

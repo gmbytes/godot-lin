@@ -185,7 +185,7 @@ fun OriginalFont(source: String) {
 }
 
 fun BuildFont() {
-	let dest = "examples/tower/godot/fonts/meadow.ttf"
+	let dest = "examples/tower/godot/common/fonts/meadow.ttf"
 	let tool = "bin/tools/tower_font.exe"
 	let source = DEPS + "/downloads/noto.ttf"
 	OriginalFont(source)

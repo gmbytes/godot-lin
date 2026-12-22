@@ -23,7 +23,7 @@ fun ViewFlag(page: ^json.JsonValue, key: String, fallback: Bool) -> Bool {
 fun SceneFile(folder: String, scene: String) -> String {
     Require(scene.StartsWith("res://") && scene.EndsWith(".tscn"),"Invalid UI scene: " + scene)
     let name = scene.Slice(6,scene.Len())
-    let path = if name.StartsWith("framework/") { SharedAsset(name.Slice(10,name.Len())) } else { folder + "/godot/" + name }
+    let path = if scene.StartsWith(ADDON_RES) { SharedAsset(scene.Slice(ADDON_RES.Len(),scene.Len())) } else { folder + "/godot/" + name }
     SafePath(path)
     Require(IsExact(path),"Missing UI scene: " + path)
     path
@@ -134,10 +134,17 @@ fun ViewSpecs(folder: String, features: FeaturePlan) -> List[viewgen.Page] {
         let path = Field(shared.Get(key),"scene")
         if path == "" { continue }
         names.Add(viewgen.Pascal(key))
-        out.Push(viewgen.Page{name:key;scene:"res://framework/"+path;layer:"Shared";modal:true;cache:true})
+        out.Push(viewgen.Page{name:key;scene:ADDON_RES+path;layer:"Shared";modal:true;cache:true})
     }
-    let file = folder+"/ui.json"
-    if !fs.Exists(file) { return out }
+    let mounts: Set[String] = Set.New()
+    for file in FeatureViews(folder) {
+        ReadFeaturePages(folder,file,features,names,mounts,out)
+    }
+    out
+}
+
+fun ReadFeaturePages(folder: String, file: String, features: FeaturePlan, names: Set[String], mounts: Set[String], out: List[viewgen.Page]) {
+    let owner = Base(Parent(file))
     SafePath(file)
     let raw = Read(file)
     let data = json.JsonValue.Parse(raw)
@@ -145,10 +152,9 @@ fun ViewSpecs(folder: String, features: FeaturePlan) -> List[viewgen.Page] {
     Require(Members(data).Len() == 1 && data.Get("pages").Stringify().StartsWith("{"),"Expected pages in "+file)
     let pages = data.Get("pages")
     ViewKeys(pages,file)
-    let mounts: Set[String] = Set.New()
     for entry in Members(pages) {
         let name = entry.key
-        Require(ValidID(name) && !names.Has(viewgen.Pascal(name)),"Duplicate or invalid UI page: "+name)
+        Require(ValidID(name) && !names.Has(viewgen.Pascal(name)),file+": duplicate or invalid UI page: "+name)
         names.Add(viewgen.Pascal(name))
         let page = pages.Get(name)
         ViewKeys(page,file+" "+name)
@@ -163,10 +169,11 @@ fun ViewSpecs(folder: String, features: FeaturePlan) -> List[viewgen.Page] {
         }
         let layer = Field(page,"layer")
         let scene = Field(page,"scene")
+        Require(scene.StartsWith("res://features/"+owner+"/") && !scene.Contains("..") && !scene.Contains("\\"),file+": scene must belong to feature "+owner+" "+scene)
         Require(Has(features.order,"ui_mount") && Has(["Main","Page","Modal","Popup"],layer),
             name + ": UI pages require ui_mount and a supported layer")
         Require(ViewFlag(page,"singleton",true),name+": only singleton pages are supported")
-        var spec = viewgen.Page{name:name;layer:layer;scene:scene;content:Field(page,"content");focus:Field(page,"focus");mount:Field(page,"mount")
+        var spec = viewgen.Page{owner:owner;name:name;layer:layer;scene:scene;content:Field(page,"content");focus:Field(page,"focus");mount:Field(page,"mount")
             modal:ViewFlag(page,"modal",layer=="Modal");cache:ViewFlag(page,"cache",layer=="Main")
             event:Field(page,"events");back:Field(page,"onBack")}
         Require((layer != "Modal" || spec.modal) && (!spec.modal || layer == "Page" || layer == "Modal"),name+": inconsistent modal policy")
@@ -199,12 +206,11 @@ fun ViewSpecs(folder: String, features: FeaturePlan) -> List[viewgen.Page] {
         spec.fields = ViewFields(folder,spec,page,tree)
         out.Push(spec)
     }
-    out
 }
 
 fun CompileViews(folder: String, features: FeaturePlan) -> viewgen.GeneratedViews {
     let result = viewgen.Generate(ViewSpecs(folder,features))
-    Require(result.error == "",folder + "/ui.json " + result.error)
+    Require(result.error == "",folder + "/game/features/ " + result.error)
     result
 }
 
@@ -212,6 +218,9 @@ fun StageViews(folder: String, features: FeaturePlan, work: String) {
     let generated = CompileViews(folder,features)
     Write(work+"/services/_views.lin",generated.service)
     Write(work+"/src/ui/_views.lin",generated.client)
+    for owner in generated.bindings.Keys() {
+        Write(work+"/src/ui_"+owner+"/_views.lin",generated.bindings.GetOr(owner,""))
+    }
 }
 
 fun GenerateViews(id: String) {
@@ -221,6 +230,7 @@ fun GenerateViews(id: String) {
     SafePath(work)
     let marker = work+"/.lin_generated"
     if fs.Exists(work) {
+        CheckLink(marker)
         Require(ReadOptional(marker).Trim()==GENERATED_MARKER,"Refusing to replace unmanaged views: "+work)
         RemoveTree(work)
     }

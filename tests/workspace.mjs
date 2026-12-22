@@ -65,7 +65,7 @@ test('external updates refuse unowned directories, links and unsafe key paths',
     {skip:process.env.LIN_TEST_SOURCE==='standalone'},t=>{
     const tmp=sandbox(t), game=tmp+'/client with spaces'
     save(game+'/game.json',{product:'detached_game'})
-    write(game+'/godot/framework/mine.txt','unmanaged')
+    write(game+'/godot/addons/godot_lin/mine.txt','unmanaged')
     const before=fingerprints(game)
     updateExternal(game,['--apply'],/Unmanaged editor files/)
     updateExternal(game,['--apply','--key-dir','keys/../other'],/under keys/)
@@ -92,7 +92,7 @@ test('standalone root rehearsal requires one unambiguous game and never rewrites
 test('a moved game can rehearse, update and keep its identity without leaking private files',
     {skip:process.env.LIN_TEST_SOURCE==='standalone'||!exists(engine)},t=>{
     const tmp=sandbox(t),game=tmp+'/目录/client & game',id='detached_game'
-    const editor=game+'/godot',addon=editor+'/addons/godot_lin',pkg=editor+'/packages'
+    const editor=game+'/godot',addon=editor+'/addons/godot_lin',pkg=addon+'/packages'
     const sdk=tmp+'/目录/client project', relocated=tmp+'/新位置/renamed game'
     const created=spawnSync('just',['new',id,'--output',path.relative(root,sdk)],{cwd:root,windowsHide:true,encoding:'utf8',timeout:90000})
     if(created.error) throw created.error
@@ -138,7 +138,7 @@ test('a moved game can rehearse, update and keep its identity without leaking pr
     const backups=game+'/bin/framework_updates'
     for(const batch of fs.readdirSync(backups)) assert.equal(read(backups+'/'+batch+'/.gitignore').trim(),'*')
     assert(fs.readdirSync(backups).some(name=>{
-        const file=backups+'/'+name+'/previous/packages/manifest.json'
+        const file=backups+'/'+name+'/previous/addons/godot_lin/packages/manifest.json'
         return exists(file)&&digest(file)===previous
     }))
     // Simulate a valid local build signed outside this workspace. No private key on disk.
@@ -163,8 +163,8 @@ function mounted(game) {
     assert.match(main,/name="SceneRoot" type="Node2D" parent="\."/)
     assert.match(main,/name="UIRoot" parent="\." instance=ExtResource/)
     assert.match(main,/name="Runtime" type="LinHost" parent="\."/)
-    const hud=read(game+'/godot/ui/hud.tscn')
-    assert.match(hud,/path="res:\/\/framework\/ui\/mount\/ui_root\.tscn"/)
+    const hud=read(game+'/godot/features/battle/ui_hud.tscn')
+    assert.match(hud,/path="res:\/\/addons\/godot_lin\/ui\/mount\/ui_root\.tscn"/)
     assert.match(hud,/name="UIRoot" instance=ExtResource/)
     return hud
 }
@@ -180,12 +180,13 @@ function checkHostPackage(entries) {
 function independentGame(game) {
     assert.equal(json(game+'/game.json').require_tables,false)
     assert(!exists(game+'/bin/config'))
-    assert.match(read(game+'/game/bootstrap/config_bridge.lin'),/ValidateTables\(tables: \^cfg\.Tables\) -> Bool \{ true \}/)
+    assert.match(read(game+'/game/bootstrap/main.lin'),/ValidateTables\(tables: \^cfg\.Tables\) -> Bool \{ true \}/)
     const scene=read(game+'/godot/main.tscn')
-    assert.match(scene,/res:\/\/framework\/ui\/mount\/ui_root\.tscn/)
+    assert.match(scene,/res:\/\/addons\/godot_lin\/ui\/mount\/ui_root\.tscn/)
     assert.deepEqual([...scene.matchAll(/\[node name="([^"]+)"/g)].map(m=>m[1]),['Game','SceneRoot','UIRoot','Runtime'])
-    assert.deepEqual(json(game+'/ui.json'),{pages:{}})
-    for (const file of ['godot/ui/hud.tscn','godot/view/target.tscn','game/gameplay/aim','game/ui/home.lin','resources/textures/star.png','resources/audio/point.wav'])
+    assert(!exists(game+'/ui.json'))
+    for (const dir of ['game/common','game/features','godot/common','godot/features']) assert.deepEqual(fs.readdirSync(game+'/'+dir),['.keep'])
+    for (const file of ['godot/features/battle/ui_hud.tscn','godot/view/target.tscn','game/gameplay/aim','game/ui/home.lin','resources/textures/star.png','resources/audio/point.wav'])
         assert(!exists(game+'/'+file),file)
     for(const dir of [game+'/game',game+'/godot',game+'/resources']) {
         for(const [name,file] of files(dir,p=>p.split('/').includes('.lin'))) {
@@ -231,9 +232,9 @@ test('just new --output creates an isolated, locked game without overwriting a d
     const git=(args)=>spawnSync('git',args,{cwd:game,windowsHide:true,encoding:'utf8'})
     const init=git(['init','--quiet','--initial-branch=main'])
     assert.equal(init.status,0,init.stderr)
-    const tracked=['games/my_game/game.json','games/my_game/ui.json','games/my_game/game/bootstrap/main.lin',
+    const tracked=['games/my_game/game.json','games/my_game/game/features/info/ui.json','games/my_game/game/bootstrap/main.lin',
         'games/my_game/godot/main.tscn','games/my_game/hot/game_logic/.keep','vendor/framework-1.2.3.zip']
-    const ignored=['games/my_game/godot/framework/ui/mount/ui_root.tscn','games/my_game/godot/packages/manifest.json',
+    const ignored=['games/my_game/godot/addons/godot_lin/ui/mount/ui_root.tscn','games/my_game/godot/addons/godot_lin/packages/manifest.json',
         'games/my_game/bin/config/data/catalog.json','bin/cache/a','keys/games/my_game/secret','framework/lin.toml']
     const result=git(['check-ignore','--no-index','--',...tracked,...ignored])
     assert.equal(result.status,0,result.stderr)
@@ -481,7 +482,7 @@ test('Tower routes UI through editable Godot scenes',()=>{
             if (!name.endsWith('.lin')) continue
             const code=read(file)
             assert.doesNotMatch(code,/\bgodot\.(?:Painter|Layer)\b|\b(?:draw_rect|draw_texture|draw_string|draw_circle)\b/,file)
-            if (name.startsWith('gameplay/')) assert.doesNotMatch(code,/^import (?:godot|services)\b/m,file)
+            if (/^features\/\w+\/model(?:_\w+)?\.lin$/.test(name)) assert.doesNotMatch(code,/^import (?:godot|services)\b/m,file)
         }
     }
 })
@@ -516,7 +517,7 @@ test('Tower Lin and Godot scene labels have glyphs without a system font',{skip:
     function towerText() {
         let text = '−×＋。！？【】「」·，…　'
         for (let i=32;i<127;i++) text+=String.fromCharCode(i)
-        for (const dir of ['game','hot','godot/ui']) {
+        for (const dir of ['game','hot','godot/features','godot/common']) {
             for (const [name,file] of files('examples/tower/'+dir,p=>p.split('/').includes('.lin'))) {
                 if (!name.endsWith('.lin') && !name.endsWith('.tscn')) continue
                 for (const match of read(file).matchAll(/"((?:[^"\\\n]|\\.)*)"/gu)) text+=match[1]
@@ -527,7 +528,7 @@ test('Tower Lin and Godot scene labels have glyphs without a system font',{skip:
         }
         return [...new Set(text)].sort().join('')
     }
-    const font=fs.readFileSync('examples/tower/godot/fonts/meadow.ttf')
+    const font=fs.readFileSync('examples/tower/godot/common/fonts/meadow.ttf')
     const u16=p=>font.readUInt16BE(p), u32=p=>font.readUInt32BE(p)
     let cmap
     for (let i=0;i<u16(4);i++) {

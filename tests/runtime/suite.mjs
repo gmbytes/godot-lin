@@ -50,11 +50,7 @@ async function verify(session,marker) {
 }
 function prepare() {
     for (const part of ['game','hot','resources','game.json','godot/project.godot']) fs.cpSync(src+'/'+part,fixture+'/'+part,{recursive:true})
-    if(exists(src+'/ui.json')) {
-        fs.copyFileSync(src+'/ui.json',fixture+'/ui.json')
-        for(const [name,file] of files(src+'/godot',p=>/^(.godot|framework|addons|packages)(\/|$)/.test(p)))
-            if(name.endsWith('.tscn')) write(fixture+'/godot/'+name,fs.readFileSync(file))
-    }
+    if(exists(src+'/tests/host')) fs.cpSync(src+'/tests/host',fixture+'/tests/host',{recursive:true})
     if(exists(src+'/bin/config')) {
         const input=src+'/bin/config'
         for(const [name,file] of files(input)) {

@@ -1,0 +1,77 @@
+//! Enemy simulation and hit resolution for a single fixed tick.
+@file:NoGC
+
+pub struct Mob {
+	pub pos: Point
+	pub id: I64
+	pub kind: I64
+	pub hp: I64
+	pub maxHp: I64
+	pub slow: I64 = 0
+	pub flash: I64 = 0
+	distance: I64 = 0
+}
+
+fun EffectAt(b: ^Battle,value: Effect) {
+    if b.fxCount >= b.fx.Len() { b.droppedEffects += 1; return }
+    b.fx[b.fxCount] = value
+    b.fxCount += 1
+    if b.fxCount > b.peakEffects { b.peakEffects = b.fxCount }
+}
+
+fun Spawn(b: ^Battle) {
+	if b.remaining == 0 { return }
+	if b.delay > 0 {
+		b.delay -= 1
+		return
+	}
+	if b.mobCount >= b.mobs.Len() { b.fault = 1; return }
+	b.serial += 1
+	b.remaining -= 1
+	b.delay = 48 - b.wave * 3
+	var kind = SLIME
+	if b.remaining == 0 && b.wave % 4 == 0 {
+		kind = 3
+	} else if b.wave >= 3 && b.serial % 4 == 0 {
+		kind = 2
+	} else if b.wave >= 2 && b.serial % 3 == 0 {
+		kind = 1
+	}
+	let weights: Array[I64,4] = [10, 7, 16, 48]
+	let hp = (29 + 5 * b.wave * b.wave) * weights[kind] / 10
+	b.mobs[b.mobCount] = Mob{
+		id: b.serial
+		kind: kind
+		hp: hp
+		maxHp: hp
+		pos: At(b.lane, 0)
+	}
+	b.mobCount += 1
+	if b.mobCount > b.peakMobs { b.peakMobs = b.mobCount }
+}
+
+fun Hit(b: ^Battle, index: I64, damage: I64, kind: I64) {
+	if b.mobs[index].hp <= 0 { return }
+	b.mobs[index].hp -= damage
+	b.mobs[index].flash = 6
+	b.lastHit = damage
+	if kind == 1 {
+		b.mobs[index].slow = 68
+	}
+	EffectAt(b,Effect{ pos: b.mobs[index].pos; amount: damage; kind: kind })
+	if b.mobs[index].hp <= 0 {
+		b.kills += 1
+		b.lastPay = b.tuning.reward[b.mobs[index].kind]
+		b.coins += b.lastPay
+		EffectAt(b,Effect{ pos: b.mobs[index].pos; amount: b.lastPay; kind: 4 })
+	}
+}
+
+pub fun Starfall(b: ^Battle) -> Bool {
+	if b.state != RUNNING || b.mobCount == 0 || b.skill != 0 { return false }
+	b.skill = 600
+	for i in 0..b.mobCount {
+		Hit(b, i, 32 + 10 * b.wave, 3)
+	}
+	true
+}

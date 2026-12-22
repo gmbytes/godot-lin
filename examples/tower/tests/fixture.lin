@@ -1,12 +1,12 @@
 //! 仅在隔离测试工程中编译。导出已校验的整数快照，离线检查不链接引擎。
 import services
 import godot
-import src.gameplay.field
-import src.view
+import src.gameplay.battle
+import src.view_battle
 import std.strings
 
-fun PointLiteral(p: field.Point) -> String {
-    "field.Point{x:"+N(p.x)+";y:"+N(p.y)+"}"
+fun PointLiteral(p: battle.Point) -> String {
+    "battle.Point{x:"+N(p.x)+";y:"+N(p.y)+"}"
 }
 
 fun Rejected(data: godot.V) -> Bool {
@@ -14,7 +14,7 @@ fun Rejected(data: godot.V) -> Bool {
     true
 }
 
-fun CheckFormat(t: ^Suite,lane: ^field.Lane) {
+fun CheckFormat(t: ^Suite,lane: ^battle.Lane) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let data = MapData(lane)
@@ -46,19 +46,19 @@ fun CheckFormat(t: ^Suite,lane: ^field.Lane) {
 fun CheckParentTransforms(t: ^Suite,g: ^Game) {
     let root = g.roster.fieldNode
     let lane = g.play.b.lane
-    let a = view.World(lane)
-    let dx = if a.x+a.w+7.0 > field.LIMIT as F64 { -7.0 } else { 7.0 }
+    let a = view_battle.World(lane)
+    let dx = if a.x+a.w+7.0 > battle.LIMIT as F64 { -7.0 } else { 7.0 }
     for path in ["Road","Plots"] {
         let node = godot.Obj(root.GetNode(path).id)
         let origin = node.Call("get_position").Position()
         _ = node.Call("set_position",godot.XY(origin.x as F64+dx,origin.y as F64))
     }
-    let moved = box field.Lane{}
+    let moved = box battle.Lane{}
     let b = services.BoxAt(a.x+dx,a.y,a.w,a.h)
-    Probe(t,services.PlaceControl(root.GetNode("WorldBounds"),b) && view.ReadMap(g.roster,moved) &&
+    Probe(t,services.PlaceControl(root.GetNode("WorldBounds"),b) && view_battle.ReadMap(g.roster,moved) &&
         moved.bounds.x == b.x as I64 && moved.points[0].x == lane.points[0].x+dx as I64 &&
         moved.plots[0].x == lane.plots[0].x+dx as I64,"scene transforms use Battlefield coordinates")
-    Probe(t,view.ApplyMap(g.roster,lane) && MatchesMap(g.roster,lane),"reposition under translated parents")
+    Probe(t,view_battle.ApplyMap(g.roster,lane) && MatchesMap(g.roster,lane),"reposition under translated parents")
 }
 
 fun SuiteStep(t: ^Suite,g: ^Game) {
@@ -67,10 +67,10 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
     let lane = g.play.b.lane
     let b = lane.bounds
     let src = StringBuilder.New()
-    src.Append("@file:NoGC\nimport src.gameplay.field\nfun FixtureMap() -> field.Lane {\n")
-    src.Append("    var m = field.Lane{count:"+N(lane.count)+"}\n")
-    src.Append("    m.bounds = field.Frame{x:"+N(b.x)+";y:"+N(b.y)+";w:"+N(b.w)+";h:"+N(b.h)+"}\n")
-    for i in 0..field.PLOTS { src.Append("    m.plots["+N(i)+"] = "+PointLiteral(lane.plots[i])+"\n") }
+    src.Append("@file:NoGC\nimport src.gameplay.battle\nfun FixtureMap() -> battle.Lane {\n")
+    src.Append("    var m = battle.Lane{count:"+N(lane.count)+"}\n")
+    src.Append("    m.bounds = battle.Frame{x:"+N(b.x)+";y:"+N(b.y)+";w:"+N(b.w)+";h:"+N(b.h)+"}\n")
+    for i in 0..battle.PLOTS { src.Append("    m.plots["+N(i)+"] = "+PointLiteral(lane.plots[i])+"\n") }
     for i in 0..lane.count { src.Append("    m.points["+N(i)+"] = "+PointLiteral(lane.points[i])+"\n") }
     src.Append("    m\n}\n")
     let damage: List[String] = []
@@ -79,6 +79,6 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
     }
     src.Append("fun FixtureDamage() -> Array[I64,3] { ["+String.Join(damage,",")+"] }\n")
     let bytes = godot.Str(src.Build()).Call("to_utf8_buffer")
-    Probe(t,field.Valid(lane) && services.WriteChecked(godot.Str("res://_fixture.lin"),bytes),"export scene fixture")
+    Probe(t,battle.Valid(lane) && services.WriteChecked(godot.Str("res://_fixture.lin"),bytes),"export scene fixture")
     TestDone(t,"FIXTURE")
 }

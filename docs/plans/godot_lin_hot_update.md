@@ -141,7 +141,7 @@ _ = button.SetDisabled(false)
 
 `framework/game/services/services.lin` 持有每个游戏实例的服务，统一初始化、更新和释放。参考本机 `data/GameFramework/GameFramework` 的职责划分和事件驱动设计，独立实现 Godot 版，未引入 C# 运行库。UI、事件、调试、网络、下载等服务的入口见[移植指南](../porting.md)。
 
-[建项工具](../../tools/workspace/src/new_game.lin) 生成空工程，入口直接引用框架。Tower 的业务在 `examples/tower/game/gameplay/`，游戏入口在 `game/bootstrap/`。详见[目录说明](framework_directories.md#游戏逻辑放在哪里)。游戏逻辑编入首包，规则模块按平台更新。微信导出器使用独立的 `godot-lin-for-mini-game` 子模块。
+[建项工具](../../tools/workspace/src/new_game.lin) 生成空工程，入口直接引用框架。Tower 的业务在 `examples/tower/game/features/`，游戏入口在 `game/bootstrap/`。详见[目录说明](framework_directories.md#游戏逻辑放在哪里)。游戏逻辑编入首包，规则模块按平台更新。微信导出器使用独立的 `godot-lin-for-mini-game` 子模块。
 
 ## 5. 发布、激活与回退
 

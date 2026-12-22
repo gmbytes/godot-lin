@@ -8,7 +8,7 @@
 | Lin 0.19.4 | 编译工具和游戏。[宿主链接工具](../tools/linker/host.lin) 使用同一固定提交的后端模块 | [发布包](https://github.com/linlang-dev/lin/releases/tag/0.19.4) 与 [Apache License 2.0](https://github.com/linlang-dev/lin/blob/0.19.4/LICENSE) |
 | godot-lin-binding | 全平台共用的无 GC 绑定和 Lin 生成器 | [独立仓库](https://github.com/gmbytes/godot-lin-binding) 与 [许可](../plugins/godot-lin-binding/LICENSE) |
 | godot-lin-for-mini-game | 可选微信小游戏导出插件，Lin 编译，包含宿主 JS | [独立仓库](https://github.com/gmbytes/godot-lin-for-mini-game) 与 [许可](https://github.com/gmbytes/godot-lin-for-mini-game/blob/main/LICENSE) |
-| Noto Sans SC | [Tower 示例](../examples/tower/)中内置的中文字体子集 | [原始字体](https://github.com/google/fonts/tree/main/ofl/notosanssc) 与[随附 SIL Open Font License](../examples/tower/godot/fonts/ofl.txt) |
+| Noto Sans SC | [Tower 示例](../examples/tower/)中内置的中文字体子集 | [原始字体](https://github.com/google/fonts/tree/main/ofl/notosanssc) 与[随附 SIL Open Font License](../examples/tower/godot/common/fonts/ofl.txt) |
 
 工具版本与摘要见[依赖清单](../plugins/third-party/dependencies.json)。Web 引擎使用 [Emscripten](https://github.com/emscripten-core/emscripten)、[uv](https://github.com/astral-sh/uv) 和 Godot 上游的 [SCons](https://github.com/SCons/scons)。微信导出使用 [Brotli](https://github.com/google/brotli) 和 [WABT](https://github.com/WebAssembly/wabt)。字体裁剪使用 [HarfBuzz](https://github.com/harfbuzz/harfbuzz)。这些工具留在构建机。
 

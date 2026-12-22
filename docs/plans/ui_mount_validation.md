@@ -110,7 +110,7 @@ just run tower --skip-build -- --preview --scene-map --preview-size=320x240 --me
 | R02 | 1 倍与 2 倍底板得到相同的逻辑伸缩区 208 × 40 和内容区 200 × 36。2 倍采样 96 × 96，打包预留 104 × 104。拒绝裁切、旋转和非法边框 | 未纳入实际图集编码、透明边缘、全语言资源回退和峰值测量 |
 | R03 | 原生和 WASM 验证同一 Godot 场景，纯 Lin 测试对照两端布局和回放 | 不代表第二种渲染引擎的验证 |
 
-核心用例在[运行时服务](../../tests/runtime/services.lin)、[纯布局](../../tests/layout/mount.lin)、[战斗检查](../../examples/tower/game/bootstrap/smoke.lin)、[空工程检查](../../framework/host/controls.lin)与[建项隔离](../../tests/workspace.mjs)。SDK 的版本样本由[独立验收](../../tests/sdk/upgrade.mjs)在临时目录中生成，不发布到远端。
+核心用例在[运行时服务](../../tests/runtime/services.lin)、[纯布局](../../tests/layout/mount.lin)、[战斗检查](../../examples/tower/tests/host/smoke.lin)、[空工程检查](../../framework/host/controls.lin)与[建项隔离](../../tests/workspace.mjs)。SDK 的版本样本由[独立验收](../../tests/sdk/upgrade.mjs)在临时目录中生成，不发布到远端。
 
 ## 5. 设备复查
 

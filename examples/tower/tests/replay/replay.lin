@@ -1,8 +1,6 @@
 //! This test links rules, session and battle only. No engine, I/O, timer or presentation dependency.
 @file:Unsafe
 import src.gameplay.battle
-import src.gameplay.session
-import src.gameplay.field
 
 unsafe var history: Array[I64,40] = Array.Zero()
 
@@ -15,19 +13,19 @@ pub fun ReadCheckpoint(i:I32) -> I64 {
 @Export("replay")
 pub fun Replay() -> I32 {
     let lane = box FixtureMap()
-    if !field.Valid(lane) { return 9 }
+    if !battle.Valid(lane) { return 9 }
     let b = battle.NewBattle(lane,battle.ReadTuning(FixtureDamage()))
-    let t = box session.Session{b:b}
-    if session.Dispatch(t,20,0,0) < 0 || session.Dispatch(t,30,0,0) != 120 { return 1 }
-    if session.Dispatch(t,40,0,0) != 60 || session.Dispatch(t,40,0,0) != -7 || b.coins != 60 { return 2 }
-    if session.Dispatch(t,44,0,0) < 0 || session.Dispatch(t,46,0,0) < 0 { return 3 }
-    _ = session.Dispatch(t,11,0,0)
+    let t = box battle.Session{b:b}
+    if battle.Dispatch(t,20,0,0) < 0 || battle.Dispatch(t,30,0,0) != 120 { return 1 }
+    if battle.Dispatch(t,40,0,0) != 60 || battle.Dispatch(t,40,0,0) != -7 || b.coins != 60 { return 2 }
+    if battle.Dispatch(t,44,0,0) < 0 || battle.Dispatch(t,46,0,0) < 0 { return 3 }
+    _ = battle.Dispatch(t,11,0,0)
     if b.tick != 0 { return 4 }
     let stress = battle.Stress(b)
     if stress != 0 { return stress }
-    let play = box session.Session{b:battle.NewBattle(lane,battle.ReadTuning(FixtureDamage()))}
+    let play = box battle.Session{b:battle.NewBattle(lane,battle.ReadTuning(FixtureDamage()))}
     for i in 0..8 {
-        if session.Dispatch(play,51,0,0) < 0 { return 5 }
+        if battle.Dispatch(play,51,0,0) < 0 { return 5 }
         let state = play.b
         if state.wave != i+1 { return 6 }
         history[i*5] = state.tick
@@ -36,7 +34,7 @@ pub fun Replay() -> I32 {
         history[i*5+3] = state.kills
         history[i*5+4] = state.leaks
     }
-    if session.Dispatch(play,61,0,0) != 1 || session.Dispatch(play,61,0,0) != 0 || play.wins != 1 { return 7 }
+    if battle.Dispatch(play,61,0,0) != 1 || battle.Dispatch(play,61,0,0) != 0 || play.wins != 1 { return 7 }
     if play.b.fault != 0 || play.b.droppedEffects != 0 { return 8 }
     0
 }

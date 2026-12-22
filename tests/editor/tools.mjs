@@ -12,7 +12,7 @@ assert(blank,'Run the test suite with just unit')
 test('literal validator reports original files and lines; no extra game needed',()=>{
     const entries=projectFiles(blank)
     assert.deepEqual(validate(entries),[])
-    entries.set('game/gameplay/bad.lin','// skipped\nservices.Text("bad_key","")\nservices.Language("bad_locale")\ngodot.Load("res://MAIN.tscn")')
+    entries.set('game/features/demo/model_bad.lin','// skipped\nservices.Text("bad_key","")\nservices.Language("bad_locale")\ngodot.Load("res://MAIN.tscn")')
     const cfg=JSON.parse(entries.get('game.json'))
     entries.set('resources/localization/en.json','{}')
     entries.set('resources/localization/zh_cn.json','{}')
@@ -61,12 +61,12 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
         if (pattern) assert.match(log,pattern)
     }
     run()
-    const panel='games/blank/godot/ui/panel.tscn'
+    const panel='games/blank/godot/features/shop/panel.tscn'
     const scene='[gd_scene format=3]\n[node name="Panel" type="Control"]\n'+
         '[node name="Accept" type="Button" parent="."]\nunique_name_in_owner = true\n'
     put(panel,scene)
-    const ui='games/blank/ui.json'
-    const page={scene:'res://ui/panel.tscn',layer:'Modal',args:{itemId:'I64'},watch:['coins'],
+    const ui='games/blank/game/features/shop/ui.json'
+    const page={scene:'res://features/shop/panel.tscn',layer:'Modal',args:{itemId:'I64'},watch:['coins'],
         nodes:{Accept:'Button'},signals:{'%Accept.pressed':'AcceptPurchase'},focus:'%Accept'}
     const declaration=(overrides={})=>put(ui,JSON.stringify({pages:{purchase:{...page,...overrides}}}))
     declaration()
@@ -74,16 +74,19 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
     run(null,'gen-view')
     const output=tmp.dir+'/bin/games/blank/generated/ui/'
     const api=output+'src/ui/_views.lin', glue=output+'services/_views.lin'
-    const first=[read(api),read(glue)]
+    const nodes=output+'src/ui_shop/_views.lin'
+    const first=[read(api),read(glue),read(nodes)]
     for(const source of first) assert.match(source,/^@file:NoGC$/m)
     assert.match(first[0],/PurchasePage\(itemId: I64\)/)
-    assert.match(first[0],/pub accept: godot\.Button/)
+    assert.doesNotMatch(first[0],/godot\.Button/)
+    assert.match(first[0],/IsShopCommand\(op: I64\) -> Bool \{ op > 2100000000 && op <= 2100000001 \}/)
+    assert.match(first[2],/pub accept: godot\.Button/)
     assert.match(first[1],/BindField\(id,root,0,"%Accept","Button",/)
     run(null,'gen-view')
-    assert.deepEqual([read(api),read(glue)],first)
+    assert.deepEqual([read(api),read(glue),read(nodes)],first)
     put(panel,scene.replace('Accept','Renamed'))
     run(/missing unique node %Accept/,'gen-view')
-    assert(!fs.existsSync(api)&&!fs.existsSync(glue),'invalid scenes left stale bindings')
+    assert(!fs.existsSync(api)&&!fs.existsSync(glue)&&!fs.existsSync(nodes),'invalid scenes left stale bindings')
     put(panel,scene+scene.slice(scene.indexOf('[node name="Accept"')))
     run(/duplicate unique node/)
     put(panel,scene)
@@ -91,6 +94,7 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
         [{nodes:{Accept:'Label'}},/expected Label, got Button/],
         [{signals:{'%Accept.down':'Go'}},/unsupported signal/],
         [{signals:{'%Accept.pressed':'Open'}},/Duplicate generated UI symbol/],
+        [{events:'IsShopCommand'},/Duplicate generated UI symbol/],
         [{args:{itemId:'String'}},/one I64/],
         [{args:{let:'I64'}},/one I64/],
         [{watch:'coins'},/expected array/],
@@ -99,7 +103,8 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
         [{content:'%Accept'},/invalid content/],
         [{cache:null},/expected bool/],
         [{modal:false},/inconsistent modal/],
-        [{scene:'res://../panel.tscn'},/Invalid path/],
+        [{scene:'res://../panel.tscn'},/scene must belong/],
+        [{scene:'res://features/mail/panel.tscn'},/scene must belong/],
     ]) {
         declaration(change)
         run(error,'gen-view')
@@ -108,21 +113,51 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
     run(/duplicate key scene|Invalid JSON structure/,'gen-view')
     put(ui,'{"pages":{}} trailing')
     run(/Invalid JSON structure/,'gen-view')
-    const container='[gd_scene format=3]\n[ext_resource type="PackedScene" path="res://ui/panel.tscn" id="p"]\n'
-    put('games/blank/godot/ui/outer.tscn',container+
+    const container='[gd_scene format=3]\n[ext_resource type="PackedScene" path="res://features/shop/panel.tscn" id="p"]\n'
+    put('games/blank/godot/features/shop/outer.tscn',container+
         '[node name="Outer" type="Control"]\n[node name="Card" parent="." instance=ExtResource("p")]\n')
-    declaration({scene:'res://ui/outer.tscn',nodes:{Buy:{type:'Button',path:'Card/%Accept'}},
+    declaration({scene:'res://features/shop/outer.tscn',nodes:{Buy:{type:'Button',path:'Card/%Accept'}},
         focus:'Card/%Accept',signals:{'Card/%Accept.pressed':'Buy'}})
     run(null,'gen-view')
     assert.match(read(glue),/"Card\/%Accept"/)
     put(panel,scene+'[connection signal="pressed" from="Accept" to="." method="hide"]\n')
     run(/pressed is already connected/,'gen-view')
     put(panel,scene)
-    put('games/blank/godot/ui/outer.tscn',container+'[node name="Outer" instance=ExtResource("p")]\n')
-    declaration({scene:'res://ui/outer.tscn'})
+    put('games/blank/godot/features/shop/outer.tscn',container+'[node name="Outer" instance=ExtResource("p")]\n')
+    declaration({scene:'res://features/shop/outer.tscn'})
     run(null,'gen-view')
     assert.deepEqual(read(api),first[0])
-    put(ui,read(blank+'/ui.json'))
+    // Adjacent modules can use the same local control names. The navigation
+    // API is shared, while each set of generated node handles is scoped.
+    const mail='games/blank/game/features/mail/ui.json'
+    put('games/blank/godot/features/mail/panel.tscn',scene)
+    const letter={...page,scene:'res://features/mail/panel.tscn',signals:{'%Accept.pressed':'ReadLetter'}}
+    put(mail,JSON.stringify({pages:{letter}}))
+    run(null,'gen-view')
+    assert.match(read(api),/LetterPage\(/)
+    assert.match(read(api),/PurchasePage\(/)
+    assert.match(read(api),/IsMailCommand\(op: I64\) -> Bool \{ op > 2100000000 && op <= 2100000001 \}/)
+    assert.match(read(api),/IsShopCommand\(op: I64\) -> Bool \{ op > 2100000001 && op <= 2100000002 \}/)
+    assert.equal(read(api).match(/pub const WATCH_COINS:/g).length,1)
+    assert.doesNotMatch(read(nodes),/LetterNodes/)
+    const other=output+'src/ui_mail/_views.lin'
+    assert.match(read(other),/^@file:NoGC$/m)
+    assert.match(read(other),/LetterNodes/)
+    assert.doesNotMatch(read(other),/PurchaseNodes/)
+    put(mail,JSON.stringify({pages:{purchase:letter}}))
+    run(/duplicate or invalid UI page/,'gen-view')
+    put(mail,JSON.stringify({pages:{letter:{...letter,signals:page.signals}}}))
+    run(/Duplicate generated UI symbol/,'gen-view')
+    declaration({mount:'UIModal/Existing'})
+    put(mail,JSON.stringify({pages:{letter:{...letter,mount:'UIModal/Existing'}}}))
+    run(/duplicate mount/,'gen-view')
+    put(mail,'{"pages":{}}')
+    put(ui,'{"pages":{}}')
+    run(null,'gen-view')
+    assert(!fs.existsSync(nodes)&&!fs.existsSync(other))
+    put('games/blank/ui.json','{"pages":{}}')
+    run(/Move page declarations/)
+    fs.unlinkSync(tmp.dir+'/games/blank/ui.json')
     const descriptor='games/blank/game.json'
     put(descriptor,JSON.stringify({...json(blank+'/game.json'),require_tables:'true'}))
     run(/require_tables must be a boolean/)
@@ -154,7 +189,7 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
     run(/Undeclared shared scene/)
     put(spec,JSON.stringify(original))
     const shell='framework/game/ui/assets/mount/ui_root.tscn'
-    put(shell,read(shell)+'\n[ext_resource type="PackedScene" path="res://ui/hud.tscn" id="app"]\n')
+    put(shell,read(shell)+'\n[ext_resource type="PackedScene" path="res://features/shop/hud.tscn" id="app"]\n')
     run(/Shared resource depends on game/)
     put(shell,read(shell))
     const source='framework/game/ui/internal/pages.lin'
@@ -163,12 +198,21 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
     put(source,read(source))
     const base='games/blank/game/'
     for (const pkg of ['godot','services','std.fs','std.time','std.net','std.ffi','src.ui']) {
-        put(base+'gameplay/invalid.lin','import '+pkg+'\n')
+        put(base+'features/shop/model.lin','import '+pkg+'\n')
         run(/Gameplay depends on host/)
     }
-    put(base+'gameplay/invalid.lin','@Extern("clock")\n')
+    put(base+'features/shop/model.lin','@Extern("clock")\n')
     run(/Native call in gameplay/)
-    put(base+'gameplay/invalid.lin','')
+    put(base+'features/shop/model.lin','')
+    put(base+'features/shop/util.lin','')
+    run(/Unknown feature file/)
+    fs.unlinkSync(tmp.dir+'/'+base+'features/shop/util.lin')
+    put(base+'features/shop/ui_buy.lin','import src.ui_mail\n')
+    run(/another feature's presentation/)
+    put(base+'features/shop/ui_buy.lin','import src.gameplay.shop\n')
+    put(base+'features/shop/controller.lin','import src.ui_shop\n')
+    put(base+'features/mail/controller.lin','import src.ui_mail\n')
+    run()
     const config='games/blank/bin/config/'
     put(config+'src/items.lin','')
     run(/Missing .*catalog\.json.*just export/)
@@ -187,9 +231,9 @@ test('preview discovers the first export, keeps the active profile for table edi
     save(game+'/game.json',settings)
     const empty=inputs(game)
     assert.equal(empty.tableRelease,undefined)
-    save(game+'/ui.json',{pages:{}})
+    save(game+'/game/features/info/ui.json',{pages:{}})
     assert.throws(()=>choose(inputs(game),empty),/Press r/)
-    fs.unlinkSync(game+'/ui.json')
+    fs.unlinkSync(game+'/game/features/info/ui.json')
     const base=game+'/bin/config/'
     write(base+'lin.toml','[package]')
     assert.throws(()=>inputs(game),/Missing .*catalog\.json.*just export/)
@@ -217,8 +261,8 @@ test('preview selects changed configuration, keeps authored input immutable and 
     assert.deepEqual(choose({...modified,hot:'c'},active),{version:1,dataOnly:false})
     assert.throws(()=>choose({...active,fixed:'c'},active),/Press r/)
     assert.throws(()=>choose(modified,active,42),/Missing profile/)
-    assert(generated('godot/framework/ui/pages/dialog.tscn'))
-    assert(!generated('godot/ui/themes/default.tres'))
+    assert(generated('godot/addons/godot_lin/ui/pages/dialog.tscn'))
+    assert(!generated('godot/common/themes/default.tres'))
 })
 test('stale or corrupt save cannot replace the pointer visible to a running game',t=>{
     const tmp=temporary('bin/cache','save_')

@@ -1,0 +1,96 @@
+//! Targets use generation IDs. ShotPosition is shared by the scene and replay snapshots.
+@file:NoGC
+
+pub struct Shot {
+	pub id: I64
+	pub from: Point
+	pub target: I64
+	pub aim: Point
+	pub age: I64 = 0
+	pub kind: I64
+	pub duration: I64
+	damage: I64
+}
+
+fun Fire(b: ^Battle) {
+	let reloads: Array[I64,3] = [24, 38, 54]
+	for slot in 0..PLOTS {
+		var guard = b.guards[slot]
+		if guard.rank == 0 { continue }
+		if guard.pop > 0 {
+			guard.pop -= 1
+		}
+		if guard.reload > 0 {
+			guard.reload -= 1
+			b.guards[slot] = guard
+			continue
+		}
+		let origin = b.lane.plots[slot]
+		var best = -1
+		var farthest = -1
+		for index in 0..b.mobCount {
+			let mob = b.mobs[index]
+			if mob.hp > 0 && mob.distance > farthest && Near(origin, mob.pos, Radius(guard.kind, guard.rank)) {
+				best = index
+				farthest = mob.distance
+			}
+		}
+		if best < 0 { b.guards[slot] = guard; continue }
+		if b.shotCount >= b.shots.Len() { b.fault = 2; return }
+		let target = b.mobs[best]
+		guard.face = if target.pos.x > origin.x { 1.0 } else { -1.0 }
+		guard.reload = reloads[guard.kind] - guard.rank
+		guard.pop = 10
+		// Capture damage when firing. A rule switch cannot alter a shot mid-flight.
+		b.guards[slot] = guard
+		b.shotSerial += 1
+		b.shots[b.shotCount] = Shot{
+			id: b.shotSerial
+			kind: guard.kind
+			from: origin
+			target: target.id
+			aim: target.pos
+			duration: 10 + 2 * guard.kind
+			damage: b.tuning.damage[guard.kind*4+guard.rank]
+		}
+		b.shotCount += 1
+		if b.shotCount > b.peakShots { b.peakShots = b.shotCount }
+	}
+}
+
+// 同一条弹道供场景同步和调试快照使用。飞行时追踪目标，命中仍按固定步长结算。
+pub fun ShotPosition(shot: Shot) -> Point {
+	Mix(shot.from,shot.aim,shot.age as F64 / shot.duration as F64)
+}
+
+pub fun TargetIndex(b: ^Battle,id: I64) -> I64 {
+	for index in 0..b.mobCount {
+		if b.mobs[index].id == id { return index }
+	}
+	-1
+}
+
+fun ResolveShots(b: ^Battle) {
+	var pending: I64 = 0
+	for read in 0..b.shotCount {
+		var shot = b.shots[read]
+		let index = TargetIndex(b,shot.target)
+		if index < 0 || b.mobs[index].hp <= 0 { continue }
+		shot.age += 1
+		shot.aim = b.mobs[index].pos
+		if shot.age < shot.duration {
+			b.shots[pending] = shot
+			pending += 1
+			continue
+		}
+		Hit(b,index,shot.damage,shot.kind)
+		if shot.kind == 2 {
+			for other in 0..b.mobCount {
+				if other != index && Near(b.mobs[other].pos,shot.aim,98) {
+					Hit(b,other,shot.damage / 2,2)
+				}
+			}
+		}
+	}
+	b.shotCount = pending
+}

@@ -47,10 +47,10 @@ godot-lin/
 
 | 工作 | 源码位置 | 修改后怎么检查 |
 |---|---|---|
-| 改玩法和局内状态 | `game/gameplay/` 写纯 Lin 业务，`game/state/` 定义状态和存档，`game/rules/` 放初始可替换规则 | `just test <id>`，有检查点时运行 `just replay <id>` |
+| 改玩法和局内状态 | `game/features/<模块>/model.lin` 和 `model_*.lin` 写纯 Lin 业务，`game/state/` 定义状态和存档，`game/rules/` 放初始可替换规则 | `just test <id>`，有检查点时运行 `just replay <id>` |
 | 替换游戏规则 | 游戏的 `game/rules/` 定义基线，`hot/<模块>/vNNNN.lin` 放该模块的完整替代源码，版本在 `game.json` 声明 | `just live tower`，详见[版本和发布](porting.md) |
 | 更新配置、文案或贴图 | 游戏的 `resources/` 或导表工具生成的 `bin/config/data/` | [签发资源与验证恢复](updates.md) |
-| 改一个游戏的界面 | `godot/ui/` 编辑原生场景，`ui.json` 声明控件及信号，`game/ui/` 刷新控件，`game/bootstrap/` 连接业务 | `just gen-view <id>`、`just test <id>` |
+| 改一个游戏的界面 | `godot/features/<模块>/` 编辑原生场景，在对应的 `game/features/<模块>/` 中用 `ui.json` 声明控件、`ui_*.lin` 刷新控件、`controller.lin` 处理操作 | `just gen-view <id>`、`just test <id>` |
 | 改通用 UI、日志、事件、网络和下载 | [共享 UI](../framework/game/ui/) · [游戏服务](../framework/game/services/) | `just services tower`、`just check --blank` |
 | 改启动、版本、资源或存档 | [game/bootstrap/](../framework/game/bootstrap/) · [game/resources/](../framework/game/resources/) · [game/state/](../framework/game/state/) | `just live <id>` 和 `just updates <id>` |
 | 添加 Godot API | [生成配置](../plugins/godot-lin-binding/tools/bindgen/profile.lin)、[按需接口](../plugins/godot-lin-binding/tools/bindgen/host_api.lin)、[原生调用](../framework/bindings/ptrcall_native.lin)、[WASM 绑定生成](../plugins/godot-lin-binding/tools/bindgen/host_web.lin)与[宿主协议](../framework/platforms/web/lin_host.js) | `just generate`、`just check --api`、`just binding-all`、`just binding-scenes` |
@@ -61,7 +61,7 @@ godot-lin/
 
 ### UI 哪些部分可以热更
 
-以 Tower 为例，[页面控制器](../examples/tower/game/bootstrap/screen.lin)调用 `rules.TouchRadius(61)`。[首版函数](../examples/tower/game/rules/game_ui.lin)返回 61，[版本 1](../examples/tower/hot/game_ui/v0001.lin) 返回 65。调整函数实现可以沿用原有场景和节点。新增按钮、改变节点绑定或修改函数签名都需要重新构建固定包。
+以 Tower 为例，[页面控制器](../examples/tower/game/features/battle/controller.lin)调用 `rules.TouchRadius(61)`。[首版函数](../examples/tower/game/rules/game_ui.lin)返回 61，[版本 1](../examples/tower/hot/game_ui/v0001.lin) 返回 65。调整函数实现可以沿用原有场景和节点。新增按钮、改变节点绑定或修改函数签名都需要重新构建固定包。
 
 框架的 [updates/](../framework/game/resources/updates/) 负责选择和校验发布版本，[游戏宿主](../framework/host/session.lin)协调规则和资源切换。补丁源码归各游戏的 `hot/` 管理。支持字节码的目标从同一基线生成累计 `game.lbc`。Web、微信与当前 Apple 目标只能切换包内已有规则和更新允许的资源。详见[平台与更新边界](updates.md)。
 
@@ -69,7 +69,11 @@ godot-lin/
 
 [host/](../framework/host/) 随游戏编译，直接引用该游戏的 `Game` 类型与回调。构建时选择一个原生或 Web 入口，一个字节码或预置规则实现，再加上会话、配置与控制入口。[GameModuleSources](../tools/workspace/src/sources.lin) 为编译、诊断和编辑器提供同一份源码映射。结果放到 `bin/games/<游戏>/<目标>/source/src/`，不会复制到每个游戏的源码目录。
 
-`just new` 写入空场景、入口、状态、基线规则和清单。场景直接引用框架 `UIRoot`。共享页面和主题来自 `framework/game/ui/assets/`，生成的 `godot/framework/` 目录由工具维护。独立项目用 `framework.lock.json` 选定同一套框架，游戏目录里不维护框架副本。
+`just new` 写入空场景、入口、状态、基线规则和清单。场景直接引用框架 `UIRoot`。共享页面和主题来自 `framework/game/ui/assets/`，生成的 `godot/addons/godot_lin/` 目录由工具维护。独立项目用 `framework.lock.json` 选定同一套框架，游戏目录里不维护框架副本。
+
+从旧版升级时，将游戏根目录的页面声明按模块拆到 `game/features/<模块>/ui.json`，同步修改场景的 `res://features/<模块>/` 路径。若构建提示旧生成目录仍在，先确认 `godot/framework/` 与 `godot/packages/` 中的 `.lin_generated` 标记和本地修改，再把标记过的旧目录移出 Godot 工程保留备份。新生成的共享场景在 `addons/godot_lin/ui/`，运行资源在 `addons/godot_lin/packages/`。
+
+日常修改运行 `just test-editor tower`，验证语言服务、源码跳转和 Godot 调试断点。独立工程省略游戏名。游戏的 `tests/host/` 只放需要跟随宿主编译的检查回调，回放、布局和独立用例放在该目录之外。
 
 ## 构建过程
 

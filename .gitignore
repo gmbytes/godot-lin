@@ -10,11 +10,7 @@
 /screenshots/
 
 # Synchronized Godot projects and local imports.
-/examples/*/godot/framework/
-/examples/*/godot/packages/
 /examples/*/godot/addons/godot_lin/
-/games/*/godot/framework/
-/games/*/godot/packages/
 /games/*/godot/addons/godot_lin/
 **/.godot/
 **/.lin/

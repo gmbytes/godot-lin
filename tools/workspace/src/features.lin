@@ -45,8 +45,8 @@ fun IncludeAsset(relative: String,files: List[String],seen: Set[String]) {
 	seen.Add(relative)
 	for ref in Read(path).Split("\"") {
 		if !ref.StartsWith("res://") { continue }
-		Require(ref.StartsWith("res://framework/"),"Shared resource depends on game: " + path + " -> " + ref)
-		IncludeAsset(ref.Slice(16,ref.Len()),files,seen)
+		Require(ref.StartsWith(ADDON_RES),"Shared resource depends on game: " + path + " -> " + ref)
+		IncludeAsset(ref.Slice(ADDON_RES.Len(),ref.Len()),files,seen)
 	}
 	_ = seen.Delete(relative)
 	files.Push(relative)
@@ -111,11 +111,11 @@ fun StageFeatures(work: String,plan: FeaturePlan,preview: Bool) {
 	for name in plan.order {
 		let scene = Field(spec.Get(name),"scene")
 		if scene != "" {
-			source.Append("    if !RegisterPage(" + Quote(name) + "," + Quote("res://framework/" + scene) + ") { return false }\n")
+			source.Append("    if !RegisterPage(" + Quote(name) + "," + Quote(ADDON_RES + scene) + ") { return false }\n")
 		}
 	}
 	if preview && Has(plan.assets,"ui/pages/dialog.tscn") {
-		source.Append("    if !RegisterPage(\"network_probe\",\"res://framework/ui/pages/dialog.tscn\") { return false }\n")
+		source.Append("    if !RegisterPage(\"network_probe\",\"res://addons/godot_lin/ui/pages/dialog.tscn\") { return false }\n")
 	}
 	source.Append("    InitializeViews()\n}\n")
 	Write(work + "/services/_features.lin",source.Build())

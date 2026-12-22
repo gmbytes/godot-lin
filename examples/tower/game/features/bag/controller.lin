@@ -1,0 +1,81 @@
+import cfg
+import godot
+import services
+import src.gameplay.bag
+import src.ui
+import src.ui_bag
+
+@NoGC
+fun ValidateBagTables(tables: ^cfg.Tables) -> Bool {
+    // Missing optional entries are shown as unavailable. Reject corrupt
+    // definitions before the old immutable snapshot can be replaced.
+    for index in 0..tables.items.Count() {
+        if let .Some(row) = tables.items.At(index) {
+            if (row.id == bag.IRON || row.id == bag.SILVER) && (row.name.Len() == 0 || bag.Reward(row.price) == 0) { return false }
+        }
+    }
+    true
+}
+
+// The active detail page supplies the ID. Neither its text nor its visibility
+// authorizes a reward. Re-read the current table after every config change.
+fun UseInventory(g: ^Game) -> Bool {
+    let page = ui.Page(ui.ITEM_DETAIL)
+    if !page.visible || page.Owner() == 0 || ui.Top() != ui.ITEM_DETAIL { return false }
+    let id = page.arg
+    if let .Some(row) = g.tables.items.Get(id) {
+        if let .Some(next) = g.inventory.Use(id,row.price,g.play.b.coins) {
+            g.inventory = next.inventory
+            g.play.b.coins = next.coins
+            g.dirty = true
+            ui.Invalidate(ui.WATCH_INVENTORY | ui.WATCH_COINS)
+            if !services.IsTesting() { Trace("TOWER_BAG used="+N(id)+" stock="+N(g.inventory.Count(id))+" gold="+N(next.coins)) }
+            return true
+        }
+    }
+    false
+}
+
+fun InventoryAction(g: ^Game, op: I64, phase: I64, id: I64) -> I64 {
+    let stock = g.inventory
+    if !services.IsTesting() && (op == ui.BagLifecycle || op == ui.DetailLifecycle) && phase == services.UI_SHOW {
+        g.traces = 1
+        _ = services.Host().AsNode2D().QueueRedraw()
+    }
+    if op == ui.BagLifecycle {
+        if phase == services.UI_OPEN {
+            g.bagSession = ui_bag.BagSession{}
+            _ = ui_bag.BagView().items.ScrollTo(0)
+        }
+        if phase == services.UI_CLOSE {
+            g.bagSession = ui_bag.BagSession{}
+            if !services.IsTesting() { Trace("TOWER_BAG closed") }
+        }
+        if phase == services.UI_REFRESH { ui_bag.RefreshBag(g.tables,stock,g.play.b.coins,g.bagSession) }
+    } else if op == ui.DetailLifecycle {
+        if phase == services.UI_REFRESH {
+            ui_bag.RefreshDetail(g.tables,stock,g.play.b.coins,id)
+            if services.HasArg("--preview-detail") {
+                let label = godot.LabelApi.GetText(godot.Obj(ui_bag.ItemDetailView().itemTitle.id))
+                Trace("TOWER_DETAIL release="+g.tables.release+" stock="+N(stock.Count(id))+" name="+VmString(label))
+            }
+        }
+    } else if op == ui.UseItem {
+        if !UseInventory(g) { return -1 }
+    } else if op == ui.SelectIron || op == ui.SelectSilver {
+        let item = if op == ui.SelectIron { bag.IRON } else { bag.SILVER }
+        if ui.Top() != ui.BAG || !g.tables.items.Has(item) || !ui.Open(ui.ItemDetailPage(item)) { return -1 }
+        g.bagSession.selected = item
+        ui.Invalidate(ui.WATCH_INVENTORY)
+    } else { return -1 }
+    0
+}
+
+fun ResetInventory(g: ^Game) {
+    g.inventory = bag.Inventory{}
+    ui.Invalidate(ui.WATCH_INVENTORY)
+}
+
+fun PreviewInventory() {
+    _ = ui.Open(ui.BagPage()) && ui.Open(ui.ItemDetailPage(bag.IRON))
+}

@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="PackedScene" path="res://framework/ui/pages/dialog.tscn" id="1_dialog"]
+[ext_resource type="PackedScene" path="res://addons/godot_lin/ui/pages/dialog.tscn" id="1_dialog"]
 
 [node name="Confirm" instance=ExtResource("1_dialog")]
 

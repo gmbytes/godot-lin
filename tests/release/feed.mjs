@@ -53,7 +53,7 @@ export function checkManifest(folder,identity,pem,limit=Infinity) {
     }
     checkAssets(assets)
     const payloads=new Map([['manifest.json',raw],['manifest.sig',sig]])
-    const expected={'packages/manifest.json':raw,'packages/manifest.sig':sig}
+    const expected={'addons/godot_lin/packages/manifest.json':raw,'addons/godot_lin/packages/manifest.sig':sig}
     let size=0
     for (const [table,code] of [[assets,false],[patches,true]]) for(const [name,row] of Object.entries(table)) {
         if (code) {
@@ -75,7 +75,7 @@ export function checkManifest(folder,identity,pem,limit=Infinity) {
         assert(body.length===row.size && hex.test(row.sha256) && sha(body)===row.sha256,'Damaged payload: '+rel)
         size+=body.length
         payloads.set(rel,body)
-        expected['packages/'+rel+(code?'':'.bin')]=body
+        expected['addons/godot_lin/packages/'+rel+(code?'':'.bin')]=body
     }
     assert.deepEqual([...files(folder+'/hot')].map(([n])=>'hot/'+n).filter(n=>n.endsWith('.lbc')).sort(),
         [...payloads.keys()].filter(n=>n.endsWith('.lbc')).sort())

@@ -40,7 +40,7 @@ fun ProjectSettings(id: String, orientation: String) -> String {
 fun EmptyScene() -> String {
     "[gd_scene format=3]\n" +
         "\n" +
-        "[ext_resource type=\"PackedScene\" path=\"res://framework/ui/mount/ui_root.tscn\" id=\"root\"]\n" +
+        "[ext_resource type=\"PackedScene\" path=\"res://addons/godot_lin/ui/mount/ui_root.tscn\" id=\"root\"]\n" +
         "\n" +
         "[node name=\"Game\" type=\"Node2D\"]\n" +
         "\n" +
@@ -74,6 +74,7 @@ fun GameEntry() -> String {
         "fun OnDraw(g: ^Game) {}\n" +
         "fun Restart(g: ^Game) {}\n" +
         "\n" +
+        "@NoGC\nfun ValidateTables(tables: ^cfg.Tables) -> Bool { true }\n" +
         "fun ValidateProfile(data: godot.V) -> Bool { data.Type() == 27 }\n" +
         "fun OnProfile(g: ^Game, id: I64, data: godot.V) {}\n" +
         "fun OnConfigChanged(g: ^Game, previous: String, current: String) {}\n" +
@@ -87,14 +88,12 @@ fun GameEntry() -> String {
 fun InitGame(folder: String,id: String,orientation: String) {
     Require(ValidID(id),"Invalid game ID: "+id)
     Write(folder+"/game.json",EmptyManifest(id,orientation))
-    Write(folder+"/ui.json","{\n  \"pages\": {}\n}\n")
     Write(folder+"/godot/project.godot",ProjectSettings(id,orientation))
     Write(folder+"/godot/main.tscn",EmptyScene())
     Write(folder+"/game/bootstrap/main.lin",GameEntry())
-    Write(folder+"/game/bootstrap/config_bridge.lin","import cfg\n\n@NoGC\nfun ValidateTables(tables: ^cfg.Tables) -> Bool { true }\n")
     Write(folder+"/game/state/state.lin","import cfg\n\nstruct Game {\n    tables: ^cfg.Tables\n}\n")
     Write(folder+"/game/rules/game_logic.lin","pub fun Revision() -> I64 { 0 }\n")
-    for part in ["game/gameplay","game/ui","godot/ui"] { Write(folder+"/"+part+"/.keep","") }
+    for part in ["game/common","game/features","godot/common","godot/features"] { Write(folder+"/"+part+"/.keep","") }
     for group in Groups() { Write(folder+"/resources/"+group+"/.keep","") }
     for module in ModuleNames() { Write(folder+"/hot/"+module+"/.keep","") }
     Write(folder+"/resources/config/plain.json","{\"version\":0}\n")

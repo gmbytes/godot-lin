@@ -6,10 +6,11 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {root,inside,files,slash,json,write,sha,digest} from '../shared/host.mjs'
 
-export const generated = name => /(^|\/)(\.lin|\.godot|\.git)(\/|$)|^godot\/(framework|packages|addons\/godot_lin)(\/|$)|^godot\/export_(credentials|presets)\.cfg$|\.(uid|import|tmp|swp)$/.test(name)
+export const generated = name => /(^|\/)(\.lin|\.godot|\.git)(\/|$)|^godot\/addons\/godot_lin(\/|$)|^godot\/export_(credentials|presets)\.cfg$|\.(uid|import|tmp|swp)$/.test(name)
 
 // Keep the preview hash and file watchers on the same runtime inputs.
 // The host is compiled into the game. Platform export files do not enter live preview.
+export const gameInputs=['game','godot','hot','resources','tests/host']
 export const previewRoots=['framework','plugins/godot-lin-binding/src']
 export function ignorePreviewInput(dir,name) {
     return generated(name) || dir==='framework' && /^platforms(?:\/|$)/.test(name)
@@ -25,12 +26,7 @@ export function inputs(game) {
     hot.update(JSON.stringify(profiles))
     const config=new Map()
     source.push(['game.json',game+'/game.json'])
-    const views=inside(game,game+'/ui.json')
-    if(fs.existsSync(views)) {
-        fixed.update('ui.json\0'+digest(views))
-        source.push(['ui.json',views])
-    }
-    for (const dir of ['game','godot','hot','resources']) {
+    for (const dir of gameInputs) {
         const hash=dir==='hot'?hot:dir==='resources'?data:fixed
         for (const [name,file] of files(inside(game,game+'/'+dir),n=>generated(dir+'/'+n))) {
             const sum=digest(file)

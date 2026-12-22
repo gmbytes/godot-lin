@@ -39,14 +39,14 @@ just run my_game
 | 顺序 | 相对于 `games/<id>/` 的位置 | 需要提供的内容 |
 |---|---|---|
 | 1 | `game.json`、`godot/project.godot` | 保持 ID 不变，填写标题、唯一 Android 包名、画布尺寸和预置版本。需要联网的 Android 项目在 `game.json` 设置 `"internet": true` 后重新导出。 |
-| 2 | `godot/main.tscn`、`godot/ui/`、`ui.json` | 在 Godot 编辑场景，用[页面声明](ui.md)生成节点引用、信号与参数。 |
+| 2 | `godot/main.tscn`、`godot/features/<模块>/`、`game/features/<模块>/ui.json` | 在 Godot 编辑场景，用[页面声明](ui.md)生成节点引用、信号与参数。 |
 | 3 | `game/state/state.lin` | 定义 `Game`、长期不变的状态结构和 Godot 节点句柄。场景中存在的对象只保留运行时引用，落盘时写业务 ID。 |
-| 4 | `game/bootstrap/main.lin` | 初始化、操作码和快照。纯业务放在 `game/gameplay/`，页面显示逻辑放在 `game/ui/`。`game/bootstrap/` 和 `game/state/` 组装后共享源码根，相对路径不能重复。 |
+| 4 | `game/bootstrap/main.lin` | 初始化、操作码和快照。纯业务放在 `game/features/<模块>/model.lin`，页面显示逻辑放在 `game/features/<模块>/ui_*.lin`。`game/bootstrap/` 和 `game/state/` 组装后共享源码根，相对路径不能重复。 |
 | 5 | `game/rules/`、`hot/` | 初始规则和各版本覆盖。公共规则函数的名称、参数、类型、返回值在一个基线内保持兼容。 |
 | 6 | `resources/` | 配置、纹理、音频、语言。档位 JSON 交给 `ValidateProfile`。Excel 配置由工具导出到游戏的 `bin/config`。 |
 | 7 | `game/bootstrap/main.lin` 的 `RunSmoke`、`tests/` | 默认调用共享的 `CheckFramework`。新增玩法后补充自己的断言、控件触控、WASM 操作和更新用例。 |
 
-`godot/framework`、`godot/packages` 与 `godot/addons/godot_lin` 是构建工具同步的目录。修改源文件应在 `framework/`、游戏源码目录和 `framework/platforms/` 进行。工具只替换带 `.lin_generated` 标记的同步目录，避免覆盖手工内容。先关闭使用该游戏 DLL 的 Godot 编辑器，再重建固定包。
+`godot/addons/godot_lin/` 是构建工具同步的目录。修改源文件应在 `framework/`、游戏源码目录和 `framework/platforms/` 进行。工具只替换带 `.lin_generated` 标记的同步目录，避免覆盖手工内容。先关闭使用该游戏 DLL 的 Godot 编辑器，再重建固定包。
 
 ## 更新外部游戏
 
@@ -71,13 +71,13 @@ just update-framework "D:/games/client" --apply
 ```
 
 - 已有本地包需要原开发密钥，默认路径为框架工作区的 `keys/games/<id>/dev_signing_key.pem`。如果原密钥已单独保存在工作区的 `keys/` 下，可加 `--key-dir keys/clients/my_game` 指定目录。密钥不匹配时停止，保留原包。不要为绕过检查删除原公钥或改写签名。首次构建尚无生成目录的游戏时，可按普通构建规则创建本地开发密钥。
-- 命令重新编译和自测，只替换 `godot/framework/`、`godot/packages/`、`godot/addons/godot_lin/`。不改游戏源码、场景、资源、存档和 SDK 版本锁。原有生成目录要有 `.lin_generated` 标记。遇到目录链接、构建期间的输入变更、签名或自测失败时停止。
-- 原生成包备份在游戏目录的 `bin/framework_updates/<批次>/previous/`。每个批次带独立的 `.gitignore`，避免误提交备份。目录切换失败时尝试恢复原包。若需手动回退，请关闭编辑器，保留现有文件，将该批次的三份目录成组恢复至 `godot/` 下，避免混用不同版本的 DLL 与资源清单。
+- 命令重新编译和自测，只替换 `godot/addons/godot_lin/`。不改游戏源码、场景、资源、存档和 SDK 版本锁。原有生成目录要有 `.lin_generated` 标记。遇到目录链接、构建期间的输入变更、签名或自测失败时停止。
+- 原生成包备份在游戏目录的 `bin/framework_updates/<批次>/previous/`。每个批次带独立的 `.gitignore`，避免误提交备份。目录切换失败时尝试恢复原包。若需手动回退，请关闭编辑器，保留现有文件，将该批次的 `previous/addons/godot_lin/` 完整恢复至 `godot/addons/godot_lin/`，避免混用不同版本的 DLL 与资源清单。
 
 ## 已有游戏的画布和输入迁移
 
 1. 运行 `just migrate my_game` 查看差异，在 `project.godot` 的 `[display]` 中设置 `window/stretch/mode="canvas_items"`、`window/stretch/aspect="expand"`。已声明 `display.orientation` 的游戏构建时会核对配置。缺少整个 `display` 字段的旧工程保留自身的项目设置。
-2. 在 `game.json` 的 `features` 中加入 `ui_mount`。直接实例化 `res://framework/ui/mount/ui_root.tscn`，或像 [Tower HUD](../examples/tower/godot/ui/hud.tscn) 那样继承这个场景。保留[六层名称与顺序](framework.md#挂载位置)。
+2. 在 `game.json` 的 `features` 中加入 `ui_mount`。直接实例化 `res://addons/godot_lin/ui/mount/ui_root.tscn`，或像 [Tower HUD](../examples/tower/godot/features/battle/ui_hud.tscn) 那样继承这个场景。保留[六层名称与顺序](framework.md#挂载位置)。
 3. 移除手工根缩放。`Input.px/py` 已转换为设计坐标，禁止重复除以 `Screen().scale`。用 `SceneInputAllowed()` 保护场景信号和未处理输入，按同一份 `FitWorld` 结果反算局部位置。参见[适配说明](plans/adaptive_ui.md)。
 4. 旧 Web 与微信自编译模板需要更新 LinHost 的输入回调。按使用的引擎配置执行 `just web-engine full` 或 `just web-engine compact_2d`，再重新导出。Windows 和 Android 重新构建游戏库即可。
 5. 运行 `just validate my_game`、`just test my_game`。自有测试应从实际控件读取坐标，覆盖窗口变化、弹窗拦截和拖动取消。
@@ -92,11 +92,11 @@ fun OnCommand(g: ^Game, op: I64, a: I64, b: I64) -> I64
 fun ReadView(g: ^Game, kind: I64) -> List[I32]
 ```
 
-- `NewGame` 接收 `LinHost` 和当前会话已校验的 `cfg.Tables`，默认将快照保存到 `Game.tables`。用 `game/bootstrap/config_bridge.lin` 中的 `ValidateTables` 添加业务约束。
+- `NewGame` 接收 `LinHost` 和当前会话已校验的 `cfg.Tables`，默认将快照保存到 `Game.tables`。用 `game/bootstrap/main.lin` 中的 `ValidateTables` 添加业务约束。
 - `OnCommand` 接受操作码和两个整数参数。启动时 `op=0` 要求返回非负数。页面使用生成的命名常量。框架保留 2100000000 以上的命令编号。
 - `ReadView` 返回按 `kind` 区分的快照。空项目先提供当前档位和规则版本，添加玩法后同步更新 `game.json` 的 `debug_view` 和测试断言。
-- 在 `ui.json` 描述按钮和事件，`just gen-view my_game` 可直接检查生成结果。[Tower](../examples/tower/ui.json) 示范普通点击和详情传参。按下与松开分开的拖动手势见 [BindDrag](../examples/tower/game/ui/battle_hud.lin)。
-- [Tower 场景同步](../examples/tower/game/bootstrap/view/actors.lin)用 `services.RentScene` 租借敌人和投射物，通过 `lease.Node()` 获取节点，离场时调用 `lease.Return()`。自行加载的资源需要配对释放引用。树上的节点可调用 `QueueFree()`，立即回收时先 `RemoveChild` 再 `FreeDetached`。
+- 在 `game/features/<模块>/ui.json` 描述按钮和事件，`just gen-view my_game` 可直接检查生成结果。[Tower](../examples/tower/game/features/bag/ui.json) 示范普通点击和详情传参。按下与松开分开的拖动手势见 [BindDrag](../examples/tower/game/features/battle/ui_hud.lin)。
+- [Tower 场景同步](../examples/tower/game/features/battle/view_actor.lin)用 `services.RentScene` 租借敌人和投射物，通过 `lease.Node()` 获取节点，离场时调用 `lease.Return()`。自行加载的资源需要配对释放引用。树上的节点可调用 `QueueFree()`，立即回收时先 `RemoveChild` 再 `FreeDetached`。
 - 原生端使用 GDExtension C API，Web 和微信通过 Godot 模块调用 Lin WASM。强类型方法与动态调用共享节点 ID。`godot.V` 只在本次回调内借用。需要跨帧保存时调用 `Keep()`，用完后对返回的 `godot.Retained` 调用一次 `Release()`。
 
 **旧项目迁移**　保留节点操作的 `import godot`，在使用服务的 Lin 文件中添加 `import services`。把 `godot.Log`、`godot.Emit`、`godot.PlaySound`、`godot.ReplyBytes` 等[服务方法](../framework/game/services/services.lin)的前缀改为 `services.`。绑定层独立使用无 GC 包，服务和热更新继续由宿主管理。运行 `just build <id>` 重建固定包，再生成匹配的新补丁。
@@ -154,4 +154,4 @@ just patch tower --version 0
 
 ## 用 Tower 作为可选参考
 
-[战斗代码](../examples/tower/game/gameplay/battle/)与[地图](../examples/tower/game/gameplay/field/)直接保存在示例中。游戏的 `game/gameplay/` 保持纯 Lin。输入、UI 和场景表现各有独立的 `game/bootstrap/` 子目录。[地图编辑器约定](tower_maps.md)说明如何用 Godot 场景或 Lin 保存的数据提供关卡。`just verify-tower` 校验本地所有已存在的八波演示记录。需要单独复核本次验证的平台时，可运行 `just verify-tower -p windows,web,web-2d,wechat`。指定平台必须有日志，缺少日志、结果不完整或逐波数值不符都会失败。
+[战斗代码](../examples/tower/game/features/battle/)与[地图](../examples/tower/game/features/battle/model_map.lin)直接保存在示例中。同一模块中的 `model.lin` 和 `model_*.lin` 保持纯 Lin。`controller.lin` 协调操作，`ui_*.lin` 和 `view_*.lin` 负责页面和场景。[地图编辑器约定](tower_maps.md)说明如何用 Godot 场景或 Lin 保存的数据提供关卡。`just verify-tower` 校验本地所有已存在的八波演示记录。需要单独复核本次验证的平台时，可运行 `just verify-tower -p windows,web,web-2d,wechat`。指定平台必须有日志，缺少日志、结果不完整或逐波数值不符都会失败。

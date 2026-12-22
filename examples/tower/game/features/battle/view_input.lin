@@ -1,0 +1,49 @@
+@file:NoGC
+import services
+import src.gameplay.battle
+
+// Only this game decides when the side controls may collapse into a menu.
+pub fun ExpandBattle(a: services.LayoutSnapshot,reference:services.Bounds,plots:Array[battle.Point,8]) -> Bool {
+    if a.mode != services.DOCK_GRID || !a.ready { return false }
+    if a.grid.collapsed || a.grid.centerOnly { return true }
+    let compact = services.FitWorld(services.SlotRect(a,services.CENTER),reference)
+    if compact.scale <= 0.0 { return false }
+    for i in 0..battle.PLOTS {
+        if NeedsAssist(a,compact,plots,i) { return true }
+    }
+    false
+}
+
+pub fun PlotHit(a: services.LayoutSnapshot,world: services.CanvasTransform,plots: Array[battle.Point,8],x: F64,y: F64,radius: I64) -> I64 {
+    if !a.ready || !a.field.HasPoint(x,y) || world.scale <= 0.0 { return -1 }
+    let u = world.LocalX(x)
+    let v = world.LocalY(y)
+    if !world.reference.HasPoint(u,v) { return -1 }
+    let reach = services.Larger(radius as F64,a.touch*0.5/world.scale)
+    var found: I64 = -1
+    for i in 0..battle.PLOTS {
+        let p = plots[i]
+        let dx = u-p.x as F64
+        let dy = v-p.y as F64
+        if dx*dx+dy*dy <= reach*reach {
+            if found >= 0 { return -2 }
+            found = i
+        }
+    }
+    if found >= 0 && NeedsAssist(a,world,plots,found) { return -2 }
+    found
+}
+
+pub fun NeedsAssist(a: services.LayoutSnapshot,world: services.CanvasTransform,plots: Array[battle.Point,8],index: I64) -> Bool {
+    let center = plots[index]
+    let gap = a.touch/world.scale
+    if !world.reference.Inset(gap*0.5).HasPoint(center.x as F64,center.y as F64) { return true }
+    for i in 0..battle.PLOTS {
+        if i == index { continue }
+        let other = plots[i]
+        let dx = (center.x-other.x) as F64
+        let dy = (center.y-other.y) as F64
+        if dx*dx+dy*dy < gap*gap { return true }
+    }
+    false
+}

@@ -2,78 +2,53 @@
 import cfg
 import godot
 import services
-import src.gameplay.session
-import src.view
-import src.ui
-import src.gameplay.building
 import src.gameplay.battle
+import src.view_battle
+import src.ui
 import rules
-import src.gameplay.field
+import src.ui_battle
+
+fun N(i: I64) -> String { I64ToString(i) }
+
+@NoGC
+fun ValidateTables(tables: ^cfg.Tables) -> Bool {
+    ValidateBattleTables(tables) && ValidateBagTables(tables)
+}
+
+fun OnConfigChanged(game: ^Game, oldRelease: String, newRelease: String) {
+    game.play.b.tuning = TableTuning(game.tables)
+    game.dirty = true
+    Trace("TOWER_CONFIG damage="+I64ToString(game.play.b.tuning.damage[1])+" old="+oldRelease+" new="+newRelease)
+}
 
 fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game {
     let data: List[I32] = []
     let hud = services.UILayer(services.UI_MAIN)
     let report = services.UILayer(services.UI_MODAL).GetNode("Report")
-    let roster = view.Prepare(services.SceneRoot())
+    let roster = view_battle.Prepare(services.SceneRoot())
     let useSave = !services.IsTesting() && !services.HasArg("--scene-map")
-    let lane = if view.BindMap(roster) { LoadMap(roster,useSave) ?? box field.Lane{} } else { box field.Lane{} }
-    let mapped = field.Valid(lane)
-    let bound = mapped && ui.BindDrag(hud)
+    let lane = if view_battle.BindMap(roster) { LoadMap(roster,useSave) ?? box battle.Lane{} } else { box battle.Lane{} }
+    let mapped = battle.Valid(lane)
+    let bound = mapped && ui_battle.BindDrag(hud)
     if !mapped { Trace("TOWER_SCENE_INVALID SceneRoot/Battlefield") } else if !bound { Trace("TOWER_SCENE_INVALID UIRoot/UIMain or UIModal/Report") }
     box Game{
         tables: tables
-        play: box session.Session{b:battle.NewBattle(lane,TableTuning(tables))}
+        play: box battle.Session{b:battle.NewBattle(lane,TableTuning(tables))}
         roster: roster
         hud: hud; report: report; bound:bound
         frame: data
     }
 }
 
-fun RefreshStats(t: ^Game) -> Bool {
-    let hud = ui.HudView()
-    let b = t.play.b
-    if t.shownCoins != b.coins && !hud.coins.SetText(I64ToString(b.coins)) { return false }
-    if t.shownLife != b.life && !hud.life.SetText(I64ToString(b.life)) { return false }
-    if t.shownWave != b.wave && !hud.wave.SetText(I64ToString(b.wave) + " / " + I64ToString(battle.WAVES)) { return false }
-    if t.shownKills != b.kills && !hud.kills.SetText(I64ToString(b.kills)) { return false }
-    if !ui.RefreshSummary(hud,b,t.layout.grid.stacked) { return false }
-    t.shownCoins = b.coins
-    t.shownLife = b.life
-    t.shownWave = b.wave
-    t.shownKills = b.kills
-    true
-}
-
 fun OnCommand(t: ^Game, op: I64, param1: I64, param2: I64) -> I64 {
     if !t.bound { return -2 }
-    if op == ui.HudLifecycle {
-        if param1 == services.UI_REFRESH && !RefreshStats(t) { return -2 }
-        return 0
-    }
-    if op == ui.BagLifecycle || op == ui.DetailLifecycle || op == ui.SelectIron || op == ui.SelectSilver || op == ui.UseItem {
-        return InventoryAction(t,op,param1,param2)
-    }
-    if op == ui.ReportLifecycle {
-        if param1 == services.UI_REFRESH { ui.Report(t.report,UIStatus(t,"")) }
-        if param1 == services.UI_FAILED { t.modal = 0; t.dirty = true }
-        return 0
-    }
-    if op == ui.ReturnReport { Dismiss(t); return 1 }
-    if ui.IsUICommand(op) || (op >= ui.CARD && op < ui.DROP+3) { return HudAction(t,op) }
-    if DebugBuild() { EditorCommand(op) }
-    let result = session.Dispatch(t.play,op,param1,param2)
-    if result < 0 || op == 6 || op == 7 || op == 60 || op == 61 { return result }
-    if op != 11 { t.dirty = true }
-    let b = t.play.b
-    if b.coins != t.shownCoins { ui.Invalidate(ui.WATCH_COINS) }
-    if b.life != t.shownLife || b.wave != t.shownWave || b.kills != t.shownKills { ui.Invalidate(ui.WATCH_STATS) }
-    if !view.Present(t.roster,t.play.b,t.play.slot,t.play.card,t.profile,t.radius,t.accent) { return -2 }
-    result
+    if ui.IsBagCommand(op) { return InventoryAction(t,op,param1,param2) }
+    BattleAction(t,op,param1,param2)
 }
 
 fun Layout(t: ^Game) {
     let out = t.frame
-    for i in 0..field.PLOTS {
+    for i in 0..battle.PLOTS {
         let v = t.play.b.lane.plots[i]
         out.Push(v.x as I32)
         out.Push(v.y as I32)
@@ -129,8 +104,8 @@ fun ReadView(t: ^Game, kind: I64) -> List[I32] {
         out.Push(g.pop as I32)
         out.Push((g.face * 100.0) as I32)
         out.Push(battle.Radius(g.kind, g.rank) as I32)
-        out.Push(building.UpgradeCost(g) as I32)
-        out.Push(building.Refund(g) as I32)
+        out.Push(battle.UpgradeCost(g) as I32)
+        out.Push(battle.Refund(g) as I32)
     }
     for idx in 0..b.mobCount {
         let m = b.mobs[idx]
@@ -161,6 +136,6 @@ fun ReadView(t: ^Game, kind: I64) -> List[I32] {
         out.Push(fx.age as I32)
         out.Push(fx.duration as I32)
     }
-    for i in 0..3 { out.Push(building.Cost(i) as I32) }
+    for i in 0..3 { out.Push(battle.Cost(i) as I32) }
     out
 }

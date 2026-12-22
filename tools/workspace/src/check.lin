@@ -221,12 +221,35 @@ fun LogicChecks(cmd: String,id: String) {
 	Require(ValidID(id) || (id == "" && cmd == "test-layout"), "just replay <game> | just test-layout [game]")
 	let script = if cmd == "replay" { "tests/gameplay/replay.mjs" } else { "tests/layout/run.mjs" }
 	let args = [script,Compiler()]
-	if id == "" || !fs.Exists(GamePath(id)+"/tests/fixture.lin") {
-		Run("node",args,"","")
-		return
-	}
+	if id == "" { Run("node",args,"",""); return }
 	let tmp = Temp("bin/games/"+id)
 	defer { RemoveTree(tmp) }
+	let folder = GamePath(id)
+	let logic = tmp+"/logic"
+	Dir(logic)
+	// The offline probes receive the compiler's actual package paths, never
+	// an independently inferred model tree or a copy of the entire game.
+	let selected: Set[String] = Set.New()
+	if cmd == "test-layout" {
+		for item in Items(Json(folder+"/tests/layout.json").Get("sources")) {
+			let file = Text(item)
+			Require(!selected.Has(file),"Duplicate layout input: "+file)
+			selected.Add(file)
+		}
+	}
+	let gameRoot = folder+"/game/"
+	for item in GameSources(folder) {
+		if cmd == "replay" {
+			if !item.relative.StartsWith("gameplay/") { continue }
+		} else {
+			if !item.source.StartsWith(gameRoot) || !selected.Delete(item.source.Slice(gameRoot.Len(),item.source.Len())) { continue }
+			Require(item.relative.StartsWith("gameplay/") || item.relative.StartsWith("view_"),"Invalid layout source: "+item.source)
+		}
+		Copy(item.source,logic+"/"+item.relative)
+	}
+	Require(selected.Len()==0,"Unknown feature source in "+folder+"/tests/layout.json")
+	process.Set("LIN_LOGIC_SOURCES",logic)
+	if !fs.Exists(folder+"/tests/fixture.lin") { Run("node",args,"",""); return }
 	process.Set("APPDATA",Absolute(tmp+"/appdata"))
 	var g = LoadGame(id,GamePath(id),tmp+"/out","keys/tests/"+id,"windows")
 	g.suite = "fixture"
@@ -340,8 +363,8 @@ fun CheckGameLayout(folder: String) {
 	}
 	for name in ManagedGameDirs() {
 		let dir = folder + "/godot/" + name
-		SafePath(dir)
-		Require(!fs.Exists(dir) || fs.Exists(dir + "/.lin_generated"), "Unmanaged editor files: " + dir)
+		SafePath(dir + "/.lin_generated")
+		Require(!fs.Exists(dir) || ReadOptional(dir + "/.lin_generated").Trim() == GENERATED_MARKER, "Unmanaged editor files: " + dir)
 	}
 	let editor = folder + "/godot"
 	for file in Files(editor, EditorSkip(editor)) {
@@ -353,10 +376,10 @@ fun CheckGameLayout(folder: String) {
 				continue
 			}
 			let ref = item.Slice(6, item.Len())
-			if ref.StartsWith("framework/") {
-				Require(Has(features.assets,ref.Slice(10,ref.Len())),"Undeclared shared scene: " + ref)
+			if item.StartsWith(ADDON_RES) {
+				Require(Has(features.assets,item.Slice(ADDON_RES.Len(),item.Len())),"Undeclared shared scene: " + ref)
 			}
-			let dest = if ref.StartsWith("framework/") { SharedAsset(ref.Slice(10,ref.Len())) } else { editor + "/" + ref }
+			let dest = if item.StartsWith(ADDON_RES) { SharedAsset(item.Slice(ADDON_RES.Len(),item.Len())) } else { editor + "/" + ref }
 			Require(IsExact(dest), "Case or path mismatch: " + file + " -> " + item)
 		}
 	}

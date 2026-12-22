@@ -3,7 +3,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {paths} from '../../tools/editor/preview.mjs'
-import {read,write,save,run,temporary,inside,json,digest,spec} from '../../tools/shared/host.mjs'
+import {files,read,write,save,run,temporary,inside,json,digest,spec} from '../../tools/shared/host.mjs'
 import {pressDuration,resolveTap} from '../platforms/touch.mjs'
 
 const id=(process.env.LIN_ARGS||'').trim()
@@ -30,10 +30,7 @@ try {
         const game=paths(id)
         if(process.argv[3]) source(process.argv[3],'src/_fixture.lin')
         const recipe=json(inside(game,game+'/tests/layout.json'))
-        for (const file of recipe.sources) {
-            assert(/^(?:bootstrap|gameplay)\/(?:[a-z0-9_]+\/)*[a-z0-9_]+\.lin$/.test(file))
-            source(inside(game,game+'/game/'+file),'src/'+file.replace(/^bootstrap\//,''))
-        }
+        for (const [name,file] of files(process.env.LIN_LOGIC_SOURCES)) source(file,'src/'+name)
         source(inside(game,game+'/tests/layout/check.lin'),'src/game_check.lin')
         points=recipe.points; expected=recipe.assisted
         mountedAssisted=recipe.mount_assisted ?? null

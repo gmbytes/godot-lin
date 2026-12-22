@@ -1,0 +1,225 @@
+[gd_resource type="Theme" format=3]
+
+[ext_resource type="FontFile" path="res://common/fonts/meadow.ttf" id="font"]
+
+[sub_resource type="StyleBoxFlat" id="Card"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.078, 0.243, 0.212, 1)
+corner_radius_top_left = 24
+corner_radius_top_right = 24
+corner_radius_bottom_right = 24
+corner_radius_bottom_left = 24
+
+[sub_resource type="StyleBoxFlat" id="Bar"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.063, 0.231, 0.204, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="Chip"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.157, 0.333, 0.290, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="Hover"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.208, 0.420, 0.345, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="Pressed"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.843, 0.969, 0.706, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="Face"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.063, 0.239, 0.208, 0.94)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="Gold"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(1.000, 0.859, 0.490, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="Frost"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.620, 0.906, 0.996, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="Flame"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(1.000, 0.682, 0.471, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="Select"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(1.000, 0.918, 0.671, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 4
+border_color = Color(1.000, 0.992, 0.953, 1)
+
+[sub_resource type="StyleBoxFlat" id="Bright"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(1.000, 0.906, 0.584, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+
+[sub_resource type="StyleBoxFlat" id="Focus"]
+content_margin_left = 0.0
+content_margin_top = 0.0
+content_margin_right = 0.0
+content_margin_bottom = 0.0
+bg_color = Color(0.988, 1.000, 1.000, 0)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 4
+border_color = Color(1.000, 0.976, 0.859, 1)
+
+[resource]
+default_font = ExtResource("font")
+default_font_size = 28
+Panel/styles/panel = SubResource("Card")
+PanelContainer/styles/panel = SubResource("Bar")
+Label/colors/font_color = Color(0.843, 0.969, 0.706, 1)
+Button/styles/normal = SubResource("Chip")
+Button/styles/hover = SubResource("Hover")
+Button/styles/pressed = SubResource("Pressed")
+Button/styles/hover_pressed = SubResource("Pressed")
+Button/styles/focus = SubResource("Focus")
+Button/colors/font_color = Color(1.000, 0.976, 0.859, 1)
+Button/colors/font_hover_color = Color(1.000, 0.976, 0.859, 1)
+Button/colors/font_focus_color = Color(1.000, 0.976, 0.859, 1)
+Button/colors/font_pressed_color = Color(0.063, 0.239, 0.208, 1)
+Button/colors/font_hover_pressed_color = Color(0.063, 0.239, 0.208, 1)
+StatusBar/base_type = &"Button"
+StatusBar/styles/normal = SubResource("Bar")
+StatusBar/styles/hover = SubResource("Chip")
+StatusBar/styles/pressed = SubResource("Chip")
+StatusBar/styles/hover_pressed = SubResource("Chip")
+StatusBar/styles/focus = SubResource("Focus")
+StatusBar/colors/font_color = Color(1.000, 0.976, 0.859, 1)
+StatusBar/colors/font_hover_color = Color(1.000, 0.976, 0.859, 1)
+StatusBar/colors/font_focus_color = Color(1.000, 0.976, 0.859, 1)
+StatusBar/colors/font_pressed_color = Color(1.000, 0.976, 0.859, 1)
+StatusBar/colors/font_hover_pressed_color = Color(1.000, 0.976, 0.859, 1)
+Wind/base_type = &"Button"
+Wind/styles/normal = SubResource("Gold")
+Wind/styles/hover = SubResource("Bright")
+Wind/styles/pressed = SubResource("Select")
+Wind/styles/hover_pressed = SubResource("Select")
+Wind/styles/focus = SubResource("Focus")
+Wind/colors/font_color = Color(0.063, 0.239, 0.208, 1)
+Wind/colors/font_hover_color = Color(0.063, 0.239, 0.208, 1)
+Wind/colors/font_focus_color = Color(0.063, 0.239, 0.208, 1)
+Wind/colors/font_pressed_color = Color(0.063, 0.239, 0.208, 1)
+Wind/colors/font_hover_pressed_color = Color(0.063, 0.239, 0.208, 1)
+Ice/base_type = &"Button"
+Ice/styles/normal = SubResource("Frost")
+Ice/styles/hover = SubResource("Bright")
+Ice/styles/pressed = SubResource("Select")
+Ice/styles/hover_pressed = SubResource("Select")
+Ice/styles/focus = SubResource("Focus")
+Ice/colors/font_color = Color(0.063, 0.239, 0.208, 1)
+Ice/colors/font_hover_color = Color(0.063, 0.239, 0.208, 1)
+Ice/colors/font_focus_color = Color(0.063, 0.239, 0.208, 1)
+Ice/colors/font_pressed_color = Color(0.063, 0.239, 0.208, 1)
+Ice/colors/font_hover_pressed_color = Color(0.063, 0.239, 0.208, 1)
+Fire/base_type = &"Button"
+Fire/styles/normal = SubResource("Flame")
+Fire/styles/hover = SubResource("Bright")
+Fire/styles/pressed = SubResource("Select")
+Fire/styles/hover_pressed = SubResource("Select")
+Fire/styles/focus = SubResource("Focus")
+Fire/colors/font_color = Color(0.063, 0.239, 0.208, 1)
+Fire/colors/font_hover_color = Color(0.063, 0.239, 0.208, 1)
+Fire/colors/font_focus_color = Color(0.063, 0.239, 0.208, 1)
+Fire/colors/font_pressed_color = Color(0.063, 0.239, 0.208, 1)
+Fire/colors/font_hover_pressed_color = Color(0.063, 0.239, 0.208, 1)
+Primary/base_type = &"Button"
+Primary/styles/normal = SubResource("Gold")
+Primary/styles/hover = SubResource("Bright")
+Primary/styles/pressed = SubResource("Pressed")
+Primary/styles/hover_pressed = SubResource("Pressed")
+Primary/styles/focus = SubResource("Focus")
+Primary/colors/font_color = Color(0.063, 0.239, 0.208, 1)
+Primary/colors/font_hover_color = Color(0.063, 0.239, 0.208, 1)
+Primary/colors/font_focus_color = Color(0.063, 0.239, 0.208, 1)
+Primary/colors/font_pressed_color = Color(0.063, 0.239, 0.208, 1)
+Primary/colors/font_hover_pressed_color = Color(0.063, 0.239, 0.208, 1)
+
+Selected/base_type = &"Button"
+Selected/styles/normal = SubResource("Select")
+Selected/styles/hover = SubResource("Select")
+Selected/styles/pressed = SubResource("Select")
+Selected/colors/font_color = Color(0.06, 0.24, 0.21, 1)
+Selected/colors/font_hover_color = Color(0.06, 0.24, 0.21, 1)
+Selected/colors/font_focus_color = Color(0.06, 0.24, 0.21, 1)

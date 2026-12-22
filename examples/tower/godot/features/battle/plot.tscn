@@ -1,0 +1,26 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://features/battle/textures/platform.svg" id="platform"]
+[ext_resource type="Texture2D" path="res://features/battle/textures/add.svg" id="add"]
+[ext_resource type="Texture2D" path="res://features/battle/textures/selection.svg" id="selection"]
+[ext_resource type="Texture2D" path="res://features/battle/textures/range.svg" id="range"]
+[ext_resource type="PackedScene" path="res://features/battle/tower.tscn" id="tower"]
+
+[node name="Plot" type="Node2D"]
+
+[node name="Range" type="Sprite2D" parent="."]
+texture = ExtResource("range")
+visible = false
+z_index = -1
+
+[node name="Selection" type="Sprite2D" parent="."]
+texture = ExtResource("selection")
+visible = false
+
+[node name="Platform" type="Sprite2D" parent="."]
+texture = ExtResource("platform")
+
+[node name="Add" type="Sprite2D" parent="."]
+texture = ExtResource("add")
+
+[node name="Guard" parent="." instance=ExtResource("tower")]

@@ -36,18 +36,24 @@ framework/host/            按平台编入游戏的宿主源码
 examples/tower/            仓库示例
 games/<game_id>/           自建游戏，结构与示例相同
   game.json                标题、包名、版本和配置映射
-  ui.json                  业务页面声明和信号
   game/
-    bootstrap/main.lin     游戏入口，按需添加输入和场景同步
-    gameplay/              纯 Lin 业务，按领域细分
+    bootstrap/main.lin     游戏入口、命令分派
+    common/                可选的模块间通用能力
+    features/<模块>/       按业务命名，目录内按文件名区分职责
+      model.lin            纯 Lin 规则与数据，可拆为 model_*.lin
+      controller.lin       操作分派、数据提交与通知
+      view_*.lin           场景同步
+      ui_*.lin             页面呈现
+      ui.json              当前模块页面、信号和订阅
     state/state.lin        会话数据
     rules/game_logic.lin   规则基线
-    ui/                    游戏页面与显示数据
   hot/game_battle/          首版只有 .keep，首次更新再增加 v0001.lin
   resources/
     config/  textures/  audio/  localization/
   godot/
     project.godot  main.tscn
+    features/<模块>/       页面、场景及其专属美术
+    common/                游戏的公共字体和主题
   tests/                   该游戏专用的输入和验证数据
 tools/                     按工具划分目录，根目录保留 readme.md
   workspace/               Lin 构建工具，源码在 src/
@@ -60,7 +66,7 @@ tools/                     按工具划分目录，根目录保留 readme.md
 tests/                     通用测试运行器
 ```
 
-六个 `hot/` 目录一律保留。首版以 `.keep` 保留空目录。`game/rules/` 只放实际使用的初始函数。Tower 的战斗与地图在示例自己的 `game/gameplay/` 中。背包域统一用 `bag`，如 `game/gameplay/bag/` 与 `game/ui/bag.lin`。
+六个 `hot/` 目录一律保留。首版以 `.keep` 保留空目录。`game/rules/` 只放实际使用的初始函数。Tower 的战斗与地图在示例自己的 `game/features/` 中。背包域统一用 `bag`，如 `game/features/bag/` 与 `godot/features/bag/`。
 
 ## 日常检查
 
@@ -71,4 +77,4 @@ just check --api
 
 第一条检查自有路径、大小写冲突、必需目录、入口文件、热更版本文件名、常见 Godot 资源引用、包名冲突、文档本地链接，以及编辑器同步目录的生成标记。第二条还会用本机引擎核对生成的 ABI 和场景接口。修改生成器后执行 `just generate` 重新生成。
 
-不要在游戏目录下的 `godot/framework/`、`godot/packages/`、`godot/addons/godot_lin/` 编辑源码。构建时会按 `.lin_generated` 标记重新同步。未标记且同名的目录会触发保护性报错。
+不要在游戏目录下的 `godot/addons/godot_lin/` 编辑源码。构建时会按 `.lin_generated` 标记重新同步。未标记且同名的目录会触发保护性报错。

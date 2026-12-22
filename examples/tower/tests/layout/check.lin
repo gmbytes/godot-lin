@@ -1,20 +1,20 @@
 //! 纯逻辑检查仅覆盖场景地块。HUD 和弹窗由运行中的 Godot 检查。
 @file:NoGC
 import services
-import src.input
-import src.gameplay.field
+import src.gameplay.battle
+import src.view_battle
 
 fun GameLayout(layout:services.LayoutSnapshot,portrait:Bool) -> I64 {
     let lane = FixtureMap()
     let b = lane.bounds
     var a = layout
     let reference = services.BoxAt(b.x as F64,b.y as F64,b.w as F64,b.h as F64)
-    if input.ExpandBattle(a,reference,lane.plots) { a.field = services.SlotRow(a,services.CENTER) }
+    if view_battle.ExpandBattle(a,reference,lane.plots) { a.field = services.SlotRow(a,services.CENTER) }
     let world = services.FitWorld(a.field,reference)
     if world.scale <= 0.0 { return -8 }
     let plots = lane.plots
     var assisted: I64 = 0
-    for i in 0..field.PLOTS {
+    for i in 0..battle.PLOTS {
         let p = plots[i]
         let dx = world.X(p.x as F64)*a.scale
         let dy = world.Y(p.y as F64)*a.scaleY
@@ -22,7 +22,7 @@ fun GameLayout(layout:services.LayoutSnapshot,portrait:Bool) -> I64 {
         let y = ((dy+0.5) as I64) as F64/a.scaleY
         if !a.field.HasPoint(x,y) || Abs(world.LocalX(x)-p.x as F64)*a.scale*world.scale > 0.501 ||
            Abs(world.LocalY(y)-p.y as F64)*a.scaleY*world.scale > 0.501 { return -9 }
-        let hit = input.PlotHit(a,world,plots,x,y,61)
+        let hit = view_battle.PlotHit(a,world,plots,x,y,61)
         if hit == -2 { assisted = 1 } else if hit != i { return -10 }
     }
     assisted

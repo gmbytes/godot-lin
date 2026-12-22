@@ -26,16 +26,16 @@ window/stretch/aspect="expand"
 
 ## 在 Godot 中排版
 
-- 建项生成的根场景直接实例化 [UIRoot](../../framework/game/ui/assets/mount/ui_root.tscn)。需要常驻 HUD 时可参考 [Tower HUD](../../examples/tower/godot/ui/hud.tscn) 继承它。控件放在 `UIMain/SafeArea` 下的九个槽位中。`Full` 给全屏装饰，`Projected` 给世界对象的只读标记。
+- 建项生成的根场景直接实例化 [UIRoot](../../framework/game/ui/assets/mount/ui_root.tscn)。需要常驻 HUD 时可参考 [Tower HUD](../../examples/tower/godot/features/battle/ui_hud.tscn) 继承它。控件放在 `UIMain/SafeArea` 下的九个槽位中。`Full` 给全屏装饰，`Projected` 给世界对象的只读标记。
 - 五个叠加层从后到前为 `UIPanel` 普通面板、`UIPopup` 高级浮层、`UIModal` 模态弹窗、`UIFeedback` 透传提示、`UIExclusive` 独占界面。它们都与 `UIMain` 平级。层根放行点击，模态页用遮罩拦截其他操作。
 - [九槽算法](../../framework/game/ui/internal/tracks.lin)以安全区的逻辑宽高选择轨道。先处理系统边距、键盘和铰链，再避开相交的微信胶囊。用 `SlotRect` 读全局设计坐标，在槽内按局部坐标和锚点排版。可操作控件按 44 dp 最小热区规划。
-- [Tower 排版](../../examples/tower/game/ui/arrange.lin)在竖屏时把侧栏改成战场上、下的横排，卡片与开波按钮分行。紧凑窗口可缩短顶栏文字、合并中行，把两侧操作移入“更多”。显示区域太小时暂停交互，保留对局。
+- [Tower 排版](../../examples/tower/game/features/battle/ui_layout.lin)在竖屏时把侧栏改成战场上、下的横排，卡片与开波按钮分行。紧凑窗口可缩短顶栏文字、合并中行，把两侧操作移入“更多”。显示区域太小时暂停交互，保留对局。
 
 ## 战场与输入
 
-1. 在 [battlefield.tscn](../../examples/tower/godot/view/battlefield.tscn) 中用直接子节点 `WorldBounds` 框出要完整显示的范围。它是仅编辑器显示的 `ReferenceRect`，保持左上锚点、无旋转和缩放。装饰可以延伸到框外。起步模板的 `Field` 使用相同约定。
+1. 在 [battlefield.tscn](../../examples/tower/godot/features/battle/battlefield.tscn) 中用直接子节点 `WorldBounds` 框出要完整显示的范围。它是仅编辑器显示的 `ReferenceRect`，保持左上锚点、无旋转和缩放。装饰可以延伸到框外。起步模板的 `Field` 使用相同约定。
 2. `WorldBounds`、`FitWorld` 和 `PlaceWorld` 负责将关卡等比居中到 `field`。只移动和缩放战场根节点。敌人和子弹直接使用 Lin 的关卡局部坐标，HUD 保持独立。
-3. Tower 的[地图适配层](../../examples/tower/game/bootstrap/view/map.lin)读取 Godot 场景或写入 Lin 保存的完整地图，统一使用 `Battlefield` 局部坐标。运行中换图会重新适配屏幕并撤销手势。布局和回放测试从实际场景导出临时快照，八波期望独立校验。节点、采样、存档格式见[地图编辑器约定](../tower_maps.md)。
+3. Tower 的[地图适配层](../../examples/tower/game/features/battle/view_map.lin)读取 Godot 场景或写入 Lin 保存的完整地图，统一使用 `Battlefield` 局部坐标。运行中换图会重新适配屏幕并撤销手势。布局和回放测试从实际场景导出临时快照，八波期望独立校验。节点、采样、存档格式见[地图编辑器约定](../tower_maps.md)。
 4. LinHost 的 `_input` 在 GUI 之前记录主指并拦截第二指。按钮用 `pressed`、`button_down` 和 `button_up` 触发命令。只有剩余事件经 `_unhandled_input` 进入游戏 `OnInput`。输入的 `px`、`py` 是带小数的设计坐标。不要再次除以屏幕比例。
 5. 选择地块时用 `world.LocalX` 和 `world.LocalY` 转回关卡坐标。卡片拖放用 Godot 的按钮捕获和释放快照，检查指针编号、取消状态和布局版本。地块过密时由原生候选按钮消歧。
 

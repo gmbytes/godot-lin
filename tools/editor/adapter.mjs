@@ -42,9 +42,13 @@ function project(args) {
     const engine = path.join(root,'bin/deps/godot','Godot_v'+version+'_win64_console.exe')
     assert(fs.existsSync(dir+'/project.godot') && fs.existsSync(dir+'/.godot') && fs.existsSync(engine),'Run just debug '+id+' before starting the debugger')
     for (const file of [dir+'/.godot',engine]) assert.equal(fs.realpathSync.native(file).toLowerCase(),path.resolve(file).toLowerCase(),'Unexpected link in debug build')
-    const folder = path.join(game,'game/bootstrap')
-    for (const name of fs.readdirSync(folder).filter(n=>n.endsWith('.lin'))) {
-        const file = path.join(folder,name)
+    const folder = path.join(game,'game')
+    const mapping=get(path.join(dir,'..','source_map.json'))
+    for (const [compiled,source] of mapping) {
+        if (!/^src\/[^/]+\.lin$/.test(compiled)) continue
+        const file=path.resolve(root,source)
+        if (!file.startsWith(folder+path.sep)) continue
+        assert.equal(fs.realpathSync.native(file).toLowerCase(),file.toLowerCase(),'Unexpected link in source map')
         const line = fs.readFileSync(file,'utf8').split('\n').findIndex(l=>/^\s*fun\s+OnTick\s*\(/.test(l))+1
         if (line>0) return {root,id,file,line,dir,engine,op,control:dir+'/.godot/lin_control',
             labels:get(game+'/game.json').debug_view ?? [],headless:args.headless===true,entry:args.stopOnEntry!==false}

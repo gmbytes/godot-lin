@@ -282,9 +282,8 @@ fun TestExternalGameSwap(t: ^testing.Test) {
 	Dir(stage + "/previous/addons")
 	for name in ManagedGameDirs() {
 		Write(editor + "/" + name + "/item","old")
-		if name != "addons/godot_lin" { Write(stage + "/next/" + name + "/item","new") }
 	}
-	// The last install fails after all three previous directories have moved.
+	// Missing staged addon must restore the complete old runtime, including its manifest.
 	t.Assert(!InstallGameDirs(Absolute(editor),Absolute(stage),true),"missing final directory")
 	for name in ManagedGameDirs() { t.Equal(Read(editor + "/" + name + "/item"),"old") }
 	Write(stage + "/next/addons/godot_lin/item","new")
@@ -467,4 +466,26 @@ fun TestBuildPolicy(t: ^testing.Test) {
 	}
 	for version in [Version(),"0.1.0-rc1","12.0.42"] { t.Assert(SdkVersion(version),version) }
 	for version in ["../1.2.3","1..3","1.2.3-","1.2","a.b.c","1.2.3-abc-xyz"] { t.Assert(!SdkVersion(version),version) }
+}
+
+@Test
+fun TestFeaturePackages(t: ^testing.Test) {
+	t.Equal(FeatureSource("bag","model.lin"),"gameplay/bag/model.lin")
+	t.Equal(FeatureSource("battle","model_tower.lin"),"gameplay/battle/model_tower.lin")
+	t.Equal(FeatureSource("battle","view_actor.lin"),"view_battle/view_actor.lin")
+	t.Equal(FeatureSource("bag","ui_detail.lin"),"ui_bag/ui_detail.lin")
+	t.Equal(FeatureSource("shop","ui_detail.lin"),"ui_shop/ui_detail.lin")
+	t.Equal(FeatureSource("bag","controller.lin"),"feature_bag_controller.lin")
+	for bad in ["view.lin","ui.lin","screen.lin","model__a.lin","foo/model.lin","../model.lin","model.lin.txt"] {
+		t.Equal(FeatureSource("bag",bad),"")
+	}
+	let model = FeatureSource("bag","model.lin")
+	for pkg in ["godot","std.ffi","services","src","src.ui","src.ui_bag","src.view_bag","src.common"] {
+		t.Assert(!FeatureImport("bag",model,pkg),"unexpected host dependency "+pkg)
+	}
+	t.Assert(FeatureImport("bag",model,"rules"),"allow deterministic rule functions")
+	let controller = FeatureSource("bag","controller.lin")
+	t.Assert(FeatureImport("bag",controller,"src.ui_bag"),"own controls")
+	t.Assert(!FeatureImport("bag",controller,"src.view_battle"),"no foreign scene adapters")
+	t.Assert(!FeatureImport("bag",controller,"src.ui_battle"),"no foreign controls")
 }

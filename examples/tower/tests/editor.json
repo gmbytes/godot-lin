@@ -1,5 +1,5 @@
 {
-  "source": "screen.lin",
+  "source": "features/battle/controller.lin",
   "gameplay": "battle.Payout",
   "preview_table": true,
   "preview_args": ["--preview-detail"],

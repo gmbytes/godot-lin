@@ -4,12 +4,12 @@ import {fileURLToPath} from 'node:url'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {root,read,files,inside,slash} from '../shared/host.mjs'
-import {generated} from './preview.mjs'
+import {generated,gameInputs} from './preview.mjs'
 
 export function projectFiles(folder) {
     const dir=inside(root,folder)
     const records=new Map([['game.json',read(inside(dir,dir+'/game.json'))]])
-    for (const section of ['game','godot','resources','hot']) {
+    for (const section of gameInputs) {
         for (const [file,src] of files(inside(dir,dir+'/'+section),n=>generated(section+'/'+n))) {
             const k=section+'/'+file
             records.set(k,/\.(lin|godot|tscn|tres|json)$/.test(file)?read(src):'')
@@ -76,7 +76,7 @@ export function validate(records) {
             const line=i+1
             const refs=lin?/(\b(?:godot\.Load|services\.RentScene))\(\s*"res:\/\/([^"]+)"/g:/\b(path|run\/main_scene)\s*=\s*"res:\/\/([^"]+)"/g
             for (const [,tag,key] of text.matchAll(refs)) {
-                if (!key.startsWith('framework/') && !records.has('godot/'+key))
+                if (!key.startsWith('addons/godot_lin/ui/') && !records.has('godot/'+key))
                     error(file,line,tag+' refers to missing or incorrectly cased res://'+key)
             }
             if (!lin) continue

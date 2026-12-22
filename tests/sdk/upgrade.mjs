@@ -80,7 +80,15 @@ try {
     run(['validate'])
     run(['gen-view'])
     const views=dir+'/bin/games/'+id+'/generated/ui/'
-    for(const file of ['src/ui/_views.lin','services/_views.lin'])
+    const viewFiles=[...files(views)].map(([name])=>name).filter(name=>name.endsWith('/_views.lin'))
+    assert(viewFiles.includes('src/ui/_views.lin')&&viewFiles.includes('services/_views.lin'))
+    const featureRoot=src+'/game/features'
+    for (const feature of fs.existsSync(featureRoot)?fs.readdirSync(featureRoot):[]) {
+        const spec=featureRoot+'/'+feature+'/ui.json'
+        if (fs.existsSync(spec)&&Object.values(json(spec).pages).some(page=>Object.keys(page.nodes??{}).length))
+            assert(viewFiles.includes('src/ui_'+feature+'/_views.lin'),feature)
+    }
+    for(const file of viewFiles)
         assert.match(read(views+file),/^@file:NoGC$/m)
     run(['index',id])
     run(['editor'])
@@ -89,7 +97,7 @@ try {
     assert(!fs.existsSync(compilerSource),'Windows unexpectedly compiled a custom Lin toolchain')
     const packageRoot=dir+'/bin/games/'+id+'/windows_x86_64/source'
     assert(fs.existsSync(packageRoot+'/lin.toml'),'expected generated package')
-    for(const file of ['src/ui/_views.lin','services/_views.lin'])
+    for(const file of viewFiles)
         assert.equal(digest(views+file),digest(packageRoot+'/'+file),'SDK build used stale UI code')
     for (const [file,absolute] of files(packageRoot)) {
         if (path.basename(file)!=='lin.toml') continue
@@ -148,12 +156,12 @@ try {
     // Upgrade a real shared page along with a service. The game-owned theme and
     // text controller must survive both switches, and the old scene returns on rollback.
     const page='ui/pages/settings/settings.tscn'
-    const shared='framework/game/ui/assets/'+page.slice(3), generatedPage=src+'/godot/framework/'+page
+    const shared='framework/game/ui/assets/'+page.slice(3), generatedPage=src+'/godot/addons/godot_lin/'+page
     const features=json(src+'/game.json').features || []
     const hasSettings=features.includes('settings')
     const hasMount=features.includes('ui_mount')
     const shell='framework/game/ui/assets/mount/ui_root.tscn'
-    const generatedRoot=src+'/godot/framework/ui/mount/ui_root.tscn'
+    const generatedRoot=src+'/godot/addons/godot_lin/ui/mount/ui_root.tscn'
     const initialRoot=read(dir+'/'+shell)
     const updatedRoot=initialRoot.replace('layer = 10','layer = 10\nmetadata/sdk_revision = 2')
     assert.notEqual(initialRoot,updatedRoot)

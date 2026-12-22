@@ -1,0 +1,112 @@
+//! 持有 Godot 的战场节点，按战斗状态同步塔位、敌人、投射物和特效。
+import godot
+import services
+import src.gameplay.battle
+
+pub struct Roster {
+    pub fieldNode: godot.Node
+    reference: services.Bounds
+    road: godot.Line2D
+    pub enemies: ^Actors
+    pub shots: ^Actors
+    pub effects: godot.Node
+    slots: Array[Plot,8] = Array.Zero()
+    labels: Array[EffectLabel,64] = Array.Zero()
+    shown: I64 = 0
+}
+
+struct Plot {
+    node: godot.Node2D
+    guard: godot.Node2D
+    body: godot.Sprite2D
+    rank: godot.Sprite2D
+    crown: godot.Sprite2D
+    add: godot.Sprite2D
+    selection: godot.Sprite2D
+    reach: godot.Sprite2D
+    style: I64 = -1
+    glow: I64 = -1
+    selected: Bool = false
+}
+
+pub fun Prepare(root: godot.Node) -> ^Roster {
+    let scene = root.GetNode("Battlefield")
+    box Roster{
+        fieldNode:scene
+        reference:services.WorldBounds(scene)
+        road:scene.GetNode("Road").AsLine2D()
+        enemies:box Actors{layer:scene.GetNode("Enemies")}
+        shots:box Actors{layer:scene.GetNode("Projectiles")}
+        effects:scene.GetNode("Effects")
+    }
+}
+
+fun Sprite(root: godot.Node,path: String) -> godot.Sprite2D { root.GetNode(path).AsSprite2D() }
+
+pub fun BindMap(t: ^Roster) -> Bool {
+    if t.reference.w <= 0.0 || t.reference.h <= 0.0 || !t.road.IsValid() ||
+        (t.fieldNode.GetNode("Plots").GetChildCount() ?? -1) != battle.PLOTS { return false }
+    for i in 0..battle.PLOTS {
+        let plot = t.fieldNode.GetNode("Plots/Plot"+I64ToString(i))
+        if !plot.AsNode2D().IsValid() { return false }
+        t.slots[i] = Plot{
+            node:plot.AsNode2D()
+            guard:plot.GetNode2D("Guard"); body:Sprite(plot,"Guard/Idle/Body")
+            rank:Sprite(plot,"Guard/Rank"); crown:Sprite(plot,"Guard/Idle/Crown")
+            add:Sprite(plot,"Add"); selection:Sprite(plot,"Selection"); reach:Sprite(plot,"Range")
+        }
+    }
+    true
+}
+
+fun SetRadius(sprite: godot.Sprite2D,radius: I64) -> Bool {
+    let size = sprite.GetRect() ?? godot.Rect2{}
+    if size.size.x <= 0.0 as F32 { return false }
+    let s = (2.0*radius as F64/size.size.x as F64) as F32
+    sprite.SetScale(godot.Vector2{x:s;y:s})
+}
+
+fun SyncPlots(t: ^Roster,b: ^battle.Battle,slot: I64,card: I64,profile: I64,radius: I64,accent: I64) -> Bool {
+    for i in 0..battle.PLOTS {
+        var plot = t.slots[i]
+        let unit = b.guards[i]
+        let style = unit.kind*10+unit.rank
+        let active = unit.rank > 0
+        let selected = slot == i && active
+        if plot.style != style || selected != plot.selected {
+            if !plot.guard.SetVisible(active) || !plot.add.SetVisible(!active) || !plot.reach.SetVisible(selected) { return false }
+            if active && (!plot.body.SetFrame(unit.kind) || !plot.rank.SetFrame(unit.rank-1) || !plot.crown.SetVisible(unit.rank >= 2)) { return false }
+            if selected && !SetRadius(plot.reach,battle.Radius(unit.kind,unit.rank)) { return false }
+            plot.style = style
+            plot.selected = selected
+        }
+        let glow = if card >= 0 || selected || profile != 0 { accent*1000+radius } else { 0 }
+        if glow != plot.glow {
+            if !plot.selection.SetVisible(glow != 0) { return false }
+            if glow != 0 {
+                let tint = godot.Color.New(((accent>>16)&255) as F32/255.0 as F32,((accent>>8)&255) as F32/255.0 as F32,(accent&255) as F32/255.0 as F32,1.0 as F32)
+                if !SetRadius(plot.selection,radius) || !plot.selection.SetModulate(tint) { return false }
+            }
+            plot.glow = glow
+        }
+        t.slots[i] = plot
+    }
+    true
+}
+
+// Runtime 可以在战场节点仍然存在时退出，只清理本会话租借和创建的实例。
+pub fun Retire(t: ^Roster) {
+    for i in 0..t.enemies.count { _ = t.enemies.items[i].lease.Return() }
+    for i in 0..t.shots.count { _ = t.shots.items[i].lease.Return() }
+    t.enemies.count = 0
+    t.shots.count = 0
+    for effect in t.labels {
+        if effect.node.id == 0 { break }
+        let child = effect.node.AsNode()
+        if child.IsValid() && child.GetParent().id == t.effects.id { _ = child.QueueFree() }
+    }
+}
+
+pub fun Present(t: ^Roster,b: ^battle.Battle,slot: I64,card: I64,profile: I64,radius: I64,accent: I64) -> Bool {
+    SyncPlots(t,b,slot,card,profile,radius,accent) && SyncActors(t.enemies,b,false) && SyncActors(t.shots,b,true) && SyncEffects(t,b)
+}

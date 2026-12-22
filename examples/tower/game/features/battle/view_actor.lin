@@ -1,0 +1,70 @@
+//! 按战斗编号复用场景实例。相同目标的多发子弹各自持有独立租约。
+@file:NoGC
+import godot
+import services
+import src.gameplay.battle
+
+pub struct Actor {
+    pub serial: I64 = 0
+    pub node: godot.Node2D = godot.Node2D{}
+    pub lease: services.Entity = services.EmptyEntity()
+    body: godot.Sprite2D = godot.Sprite2D{}
+    hp: godot.ProgressBar = godot.ProgressBar{}
+    frame: I64 = -1
+    health: I64 = -1
+}
+
+pub struct Actors {
+    pub layer: godot.Node
+    pub items: Array[Actor,32] = Array.Zero()
+    pub count: I64 = 0
+}
+
+// 数组按生成顺序紧凑存储。回收已消失的编号，保留仍在飞行或移动的同一个节点。
+pub fun SyncActors(list: ^Actors,b: ^battle.Battle,shots: Bool) -> Bool {
+    if list.layer.id == 0 { return false }
+    let count = if shots { b.shotCount } else { b.mobCount }
+    var old = 0
+    for i in 0..count {
+        let serial = if shots { b.shots[i].id } else { b.mobs[i].id }
+        for old < list.count && list.items[old].serial < serial {
+            if !list.items[old].lease.Return() { return false }
+            old += 1
+        }
+        var actor = Actor{serial:serial}
+        if old < list.count {
+            actor = list.items[old]
+            if actor.serial != serial { return false }
+            old += 1
+        } else {
+            let path = if shots { "res://features/battle/projectile.tscn" } else { "res://features/battle/enemy.tscn" }
+            actor.lease = services.RentScene(path,list.layer)
+            let node = actor.lease.Node()
+            actor.node = node.AsNode2D()
+            actor.body = node.GetNode(if shots { "Light" } else { "Body" }).AsSprite2D()
+            if !shots { actor.hp = node.GetNode("Health").AsProgressBar() }
+        }
+        let p = if shots { battle.ShotPosition(b.shots[i]) } else { b.mobs[i].pos }
+        if !actor.node.SetPosition(p.x as I32,p.y as I32) { return false }
+        var frame = 0
+        if shots {
+            frame = b.shots[i].kind
+        } else {
+            let m = b.mobs[i]
+            frame = if m.flash > 0 { 5 } else if m.slow > 0 { 4 } else { m.kind }
+            if actor.health != m.hp {
+                if !actor.hp.SetValue(100.0*m.hp as F64/m.maxHp as F64) { return false }
+                actor.health = m.hp
+            }
+        }
+        if actor.frame != frame && !actor.body.SetFrame(frame) { return false }
+        actor.frame = frame
+        list.items[i] = actor
+    }
+    for old < list.count {
+        if !list.items[old].lease.Return() { return false }
+        old += 1
+    }
+    list.count = count
+    true
+}

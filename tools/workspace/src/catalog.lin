@@ -246,11 +246,8 @@ fun ProbeResourceUpdates(project: Game) {
 	for part in ["resources","game","hot"] {
 		Tree(project.path + "/" + part,fixture + "/" + part,[".lin"])
 	}
+	if fs.Exists(project.path+"/tests/host") { Tree(project.path+"/tests/host",fixture+"/tests/host",[".lin"]) }
 	Copy(project.path + "/game.json",fixture + "/game.json")
-    if fs.Exists(project.path+"/ui.json") {
-        Copy(project.path+"/ui.json",fixture+"/ui.json")
-        Tree(project.path+"/godot",fixture+"/godot",EditorSkip(project.path+"/godot"))
-    }
 	for code in [false,true] {
 		for file in ConfigFiles(project.path,code) {
 			Copy(project.path+"/bin/config/"+file,fixture+"/bin/config/"+file)

@@ -76,7 +76,7 @@ fun GameSources(games: List[String]) -> Map[String,String] {
 		SafePath(dir)
 		if !fs.Exists(dir+"/game.json") { continue }
 		games.Push(id)
-		let skip = [".lin",".git",".godot","export_credentials.cfg",dir+"/godot/framework",dir+"/godot/packages",dir+"/godot/addons/godot_lin"]
+		let skip = [".lin",".git",".godot","export_credentials.cfg",dir+"/godot/addons/godot_lin"]
 		for name in Files(dir,skip) { files.Set(name,Digest(name)) }
 	}
 	Require(games.Len() > 0,"No game to verify")

@@ -10,42 +10,27 @@
 
 | 能力 | 框架维护，升级时共享 | 游戏维护，升级时保留 |
 |---|---|---|
-| 游戏逻辑 | 提供时钟、输入和服务接口，框架不依赖具体玩法 | `game/gameplay/<玩法>/` 执行命令、校验条件、改变状态和结算。初始可替换规则放在 `game/rules/` |
-| UI 管理入口 | `game/ui/ui_manager.lin` 统一导航，`game/ui/internal/` 管理挂载、页面栈、返回、焦点和清理 | `ui.json` 声明页面，`game/ui/` 维护显示逻辑 |
-| 屏幕与输入 | `game/ui/internal/` 计算设计坐标和安全区，并转换对象标记，`game/services/input/` 管理触点捕获与取消 | `game.json` 声明方向，`game/bootstrap/input/` 将手势解释为玩法命令 |
-| 通用页面 | `game/ui/ui_*.lin` 提供设置、确认、加载、重试，`game/ui/assets/` 提供场景与主题 | `godot/ui/` 专属场景与主题，`game/ui/` 控制器 |
-| 事件与计时 | `game/services/events/` 排队、订阅、一次性监听、取消、计时器 | `game/bootstrap/events/` 业务事件、参数、处理函数 |
+| 游戏逻辑 | 提供时钟、输入和服务接口，框架不依赖具体玩法 | `game/features/<模块>/` 执行命令、校验条件、改变状态和结算。初始可替换规则放在 `game/rules/` |
+| UI 管理入口 | `game/ui/ui_manager.lin` 统一导航，`game/ui/internal/` 管理挂载、页面栈、返回、焦点和清理 | `game/features/<模块>/ui.json` 声明页面，`game/features/<模块>/ui_*.lin` 维护显示逻辑 |
+| 屏幕与输入 | `game/ui/internal/` 计算设计坐标和安全区，并转换对象标记，`game/services/input/` 管理触点捕获与取消 | `game.json` 声明方向，`game/features/battle/view_input.lin` 将手势解释为玩法命令 |
+| 通用页面 | `game/ui/ui_*.lin` 提供设置、确认、加载、重试，`game/ui/assets/` 提供场景与主题 | `godot/features/` 专属场景与主题，`game/features/<模块>/ui_*.lin` 控制器 |
+| 事件与计时 | `game/services/events/` 排队、订阅、一次性监听、取消、计时器 | 各模块 `controller.lin` 处理业务事件和参数 |
 | 存档与设置 | `game/state/` 读写、校验、备份、迁移执行、通用偏好 | `game/state/` 业务槽位、版本字段、迁移规则和保存时机 |
-| 网络与下载 | `game/services/network/` HTTP、WebSocket、超时及连接，`game/services/download/` 排队、校验、取消、原子写入 | `game/bootstrap/network/` 协议、登录和重试条件，`resources/config/` 非敏感服务配置 |
-| 流程与场景 | `game/services/scenes/` 流程转换、切换、失败恢复 | `game/bootstrap/flow/` 负责加载、进场和离场，`game/gameplay/` 决定回合推进和胜负，`godot/` 存放场景 |
+| 网络与下载 | `game/services/network/` HTTP、WebSocket、超时及连接，`game/services/download/` 排队、校验、取消、原子写入 | `game/common/` 放通用协议，各模块负责登录和重试条件，`resources/config/` 非敏感服务配置 |
+| 流程与场景 | `game/services/scenes/` 流程转换、切换、失败恢复 | `game/bootstrap/main.lin` 负责加载、进场和离场，`game/features/` 决定回合推进和胜负，`godot/` 存放场景 |
 | 资源与版本 | `game/resources/` 清单、依赖、缓存、签名验证、灰度选择、回退 | `resources/` 内容、`game.json` 版本映射、`game/rules/` 首版、`hot/` 后续变更 |
 | 日志与调试 | `game/services/diagnostics/` 日志、过滤、性能与服务状态 | `game.json` 的 `debug_view`、`tests/` 的操作与预期快照 |
 | 数据与本地化 | `game/services/data/` 配置索引和会话数据，`game/services/localization/` 语言选择与回退 | `resources/config/` 业务表、`resources/localization/` 文案 |
-| 对象池与音频 | `game/services/pool/` 租借、代次和回收，`game/services/audio/` 播放、分组、音量与恢复 | `game/bootstrap/view/` 节点重置与表现，`resources/audio/` 音效 |
-| 生命周期与平台 | `game/bootstrap/` 启动及暂停恢复，`game/services/ports/` 平台调用入口 | `game/bootstrap/main.lin` 和 `screen.lin` 接收回调，按游戏需求响应 |
+| 对象池与音频 | `game/services/pool/` 租借、代次和回收，`game/services/audio/` 播放、分组、音量与恢复 | `game/features/battle/view_*.lin` 节点重置与表现，`resources/audio/` 音效 |
+| 生命周期与平台 | `game/bootstrap/` 启动及暂停恢复，`game/services/ports/` 平台调用入口 | `game/bootstrap/main.lin` 和各模块 `controller.lin` 接收回调，按游戏需求响应 |
 
 **判断边界**　“关闭弹窗后恢复焦点”属于框架。“关闭设置后是否继续本局”属于游戏。“一次有效设置变化只通知一次”属于框架。“第八波结束后写入最高击杀数”属于 Tower。
 
 ### 游戏逻辑放在哪里
 
-**新的玩法从游戏自己的 `game/gameplay/<玩法>/` 开始写。** 它和 `game/bootstrap/` 同级，属于固定包内的 Lin 业务源码。按业务命名目录，例如建造用 `building/`，战斗用 `battle/`，背包用 `bag/`。一个功能从一个文件开始，职责增多时再拆分。不在各游戏预建相同的一组空目录。
+程序从 `game/features/<模块>/` 进入，场景和专属美术从 `godot/features/<模块>/` 进入。背包的[使用操作](../../examples/tower/game/features/bag/controller.lin)先查表、校验页面所有者，再调用[库存模型](../../examples/tower/game/features/bag/model.lin)。一次提交库存与金币后，通知所有订阅者。隐藏的页面等重新显示时才刷新。
 
-**背包模块**　`game/gameplay/bag/` 负责库存和结算，`game/ui/bag.lin` 显示物品，`godot/ui/bag/` 放场景。[完整流程](../ui.md)包含生成绑定、返回、缓存和变更通知。
-
-| 要实现的行为 | 目标位置，相对游戏根目录 |
-|---|---|
-| 点击升级、选择目标、读取输入 | `game/bootstrap/input/` 或 `ui/` 发出一次升级命令，参数使用业务 ID |
-| 检查等级和余额、扣费、提升等级、产生结果 | `game/gameplay/building/upgrade.lin`。校验失败保持原状态，成功只提交一次 |
-| 各等级的基础造价和时间 | `resources/config/`，加载校验后将所需数值传给玩法 |
-| 预期需要独立替换的费用算法 | `game/rules/game_logic.lin` 定义首版纯函数。玩法调用该函数取得费用，再决定能否执行 |
-| 当前等级和余额的保存、恢复及版本迁移 | `game/state/` 管理状态根、持久字段和存档适配。玩法修改同一份运行状态，UI 只读快照 |
-| 已发布后首次修改上述函数 | `hot/game_logic/v0001.lin` 保存该模块的完整变更版，并在 `game.json` 声明版本。没有补丁时保持空目录 |
-
-**一次操作的调用顺序**　界面或回放发送命令 → `main.lin` 的 `OnCommand` 分派 → 玩法读取状态、配置和版本规则 → 返回结果及业务事件 → 接入层按需存档、播放音效、刷新 UI。鼠标、触控和回放共用同一个业务入口。UI 不直接扣费，存档恢复不重新执行消费命令。
-
-**依赖和验证**　玩法只接收所需的业务数据、命令、步长和可重放的外部输入。状态根可以组合玩法模块定义的状态类型，玩法模块不反向引用宿主 `^Game`、Godot 节点、平台 API 或网络连接。固定层框架保持 Lin NoGC，新增玩法的高频计算单独验证分配情况。用同一条命令分别验证成功、资源不足、已达上限以及重复结算，在没有场景树时也能检查结果。
-
-**更新边界**　修改 `gameplay/`、状态布局或规则签名需要重建固定包。只调兼容数值表走资源更新。现有[规则收集器](../../tools/workspace/src/rules.lin)只接受六类已有基线模块的版本覆盖。兼容函数的 LBC 仅用于支持该能力的目标，Web、微信和 Apple 新增代码随新固定包交付。
+模型只接收计算需要的输入。[防御塔](../../examples/tower/game/features/battle/model_tower.lin)在校验余额、塔位和等级后返回结果。战斗接受合法结果才提交。金币不足时不扣款，已售出的塔不能再次返还金币。兼容表数据可以独立更新，修改模型布局或函数签名需重建客户端。
 
 ## 2. 共享源码目录
 
@@ -79,46 +64,29 @@ framework/
 |---|---|
 | 源码 | `framework/game/ui/ui_settings.lin` 和 `framework/game/ui/assets/pages/settings/` 分别保存控制器与场景 |
 | 编译 | 控制器随 `services` 编译。场景、主题和显式依赖按资源清单同步，禁止整目录复制 Lin 源码到 Godot 工程 |
-| 运行 | 游戏打开 `res://framework/ui/pages/settings/settings.tscn` 对应的已注册页面。按游戏会话实例化，公共层只持有受控句柄 |
-| 定制 | 游戏可从 `godot/ui/themes/` 提供自己的主题，或从 `game/ui/` 注册额外操作。框架升级不会写入这些目录 |
+| 运行 | 游戏打开 `res://addons/godot_lin/ui/pages/settings/settings.tscn` 对应的已注册页面。按游戏会话实例化，公共层只持有受控句柄 |
+| 定制 | 游戏可从 `godot/common/themes/` 提供自己的主题，或从 `game/features/<模块>/ui_*.lin` 注册额外操作。框架升级不会写入这些目录 |
 | 验收 | 在 Tower 修改主题，单独修复共享控制器。重新构建后所有已接入项目获得修复，Tower 自有主题及存档保持不变 |
 
 **页面栈与场景切换分开。** 弹窗挂在 UI 层，不能用 `ShowScene` 替换当前关卡。游戏在打开时记录原暂停状态，捕获输入，待 `UI_SHOW` 确认后交互。关闭时撤销页面订阅和请求，恢复焦点与原暂停状态。来迟的回调通过页面代次校验。失败时恢复原界面，禁止把本来就暂停的对局强制恢复。
 
 **屏幕和输入共享同一个结果。** 默认横屏 1920 × 1080，可选竖屏 1080 × 1920。Godot 以 `canvas_items` 和 `expand` 保留设计区，扩展可见画布。`game/ui/internal/` 产生布局快照，页面、场景显示、触控和调试层都读取它。平台差异在后端消化，游戏只解释已经变换好的坐标。详细计算见[自适应规范](adaptive_ui.md)。
 
-## 3. Tower 升级后采用标准游戏结构
+## 3. Tower 的业务模块
 
-```text
-examples/tower/
-├── game.json、ui.json
-├── game/
-│   ├── bootstrap/           main.lin、screen.lin、inventory.lin、input/、view/、冒烟测试
-│   ├── gameplay/            battle/、building/、bag/、field/、session/
-│   ├── rules/               game_logic.lin、game_battle.lin、game_ui.lin
-│   ├── state/               状态、进度、地图格式
-│   └── ui/                  HUD、战报、背包、设置入口
-├── godot/                   主场景、ui/、view/、美术资源
-├── hot/                     规则变更
-├── resources/               配置、语言与媒体
-└── tests/                   场景、回放及平台验收
-```
-
-### Tower 旧代码怎么处理
-
-源码路径相对 [Tower 启动目录](../../examples/tower/game/bootstrap/)。测试数据仍放在示例根目录的 `tests/`。
-
-| 迁移前位置 | 迁移后的职责 | 移除旧路径前必须确认 |
+| 文件 | 编译位置 | 允许的职责 |
 |---|---|---|
-| `main.lin` 的 `OnCommand`、`ReadView` | 保留命令分派与快照，局内推进和结算交给 `../gameplay/battle/` | 业务命令编号、快照字段和八波结果一致。玩法计算不访问 Godot 节点、文件和网络 |
-| [game/round.lin](../../examples/tower/game/gameplay/battle/round.lin) 和 [game/action.lin](../../examples/tower/game/gameplay/battle/action.lin) | 战斗迁至 `../gameplay/battle/`。建造、升级、出售迁至 `../gameplay/building/`，只接收操作所需的塔位与经济数据 | 战斗调用建造，建造不反向依赖整局战斗。金币不足不扣费，满级升级失败，出售只返还一次 |
-| `screen.lin` 的 `Popup`、`OnInput`、`Pointer` | 卡牌和操作由 Godot 按钮信号处理，`input/` 判定战场塔位 | 删除手工弹窗栈和重复点击坐标。弹窗内点击不造塔，旋转或后台切换取消拖动 |
-| `hud.lin` 的 `Header`、`Footer`、`Dialog` | HUD 和战报归 `ui/`，通用设置与确认交给框架 | 清除重复绘制的通用对话框。HUD 的排版和点击取自同一批控件，战报只显示本局数据 |
-| 关卡几何与角色绘制 | [地图](../tower_maps.md)来自 `godot/view/battlefield.tscn` 或 Lin 存档。`gameplay/field/` 保存数值快照，`view/` 同步状态和场景池 | Godot 绘制与播放动画，重开后无重复敌人或失效句柄 |
-| `../state/progress.lin` | 继续维护 `results` 槽、胜场和最高击杀，存储与迁移执行交给共享服务 | v1 的 `best` 可迁移至 v2 的 `best_kills`。同一场胜利只结算一次，设备测试数据单独存放 |
-| `smoke.lin` 和 `tests/` | 保存 Tower 的业务断言。公共 UI、事件、存档及网络断言归 `tests/runtime/` | 删除重复的公共服务测试，保留平台真实触控、音频、存档与后台恢复验收 |
+| `model.lin`、`model_*.lin` | `src.gameplay.<模块>` | 纯计算与状态。仅依赖模型、规则和允许的确定性标准库 |
+| `controller.lin` | 宿主的 `src/feature_<模块>_controller.lin` | 协调数据与本模块页面。控制器函数按业务命名，避免在宿主内重名 |
+| `ui_*.lin` | `src.ui_<模块>` | 读取本模块的强类型节点并刷新控件 |
+| `view_*.lin` | `src.view_<模块>` | 同步场景实例、动画、位置和对象池租约 |
+| `ui.json` | 生成 `src.ui`、`services` 与各模块的节点访问器 | 页面、节点、信号、生命周期和数据订阅 |
 
-**依赖方向。** `main.lin`、`screen.lin` 是宿主和游戏的连接处。`ui/` 和 `view/` 接收状态，更新原生控件和战场实例，`input/` 产生命令，`gameplay/` 处理游戏逻辑。共享服务不得导入玩法模块、读取塔位或持有 `^Game`。
+每个文件按需要创建。模块内平铺，未知文件在校验阶段报错。公共能力放 `game/common/`，与框架能力 `framework/features.json` 分开。构建、编辑器、诊断和纯逻辑回放共用[源码映射](../../tools/workspace/src/sources.lin)。
+
+- [背包代码](../../examples/tower/game/features/bag/)和[背包场景](../../examples/tower/godot/features/bag/)展示如何把两个页面、控件与物品规则放到同一功能下。
+- [战斗代码](../../examples/tower/game/features/battle/)和[战斗场景](../../examples/tower/godot/features/battle/)展示了独立回放与节点同步。弹道在 `model_projectile.lin` 计算，`view_actor.lin` 写回 Godot 的投射物实例。
+- 业务不能导入其他模块的节点和场景适配包。跨模块导航使用 `src.ui`，数据变更由控制器提交后通知。共享服务禁止反向引用游戏代码。
 
 ## 4. 迁移现有服务和构建工具
 
@@ -138,10 +106,10 @@ examples/tower/
 
 ### 工具必须同时满足的条件
 
-**源码目录与构建。** [源码映射](../../tools/workspace/src/sources.lin)统一供构建与编辑器使用。`game/bootstrap/` 和 `game/state/` 合并到 `source/src/`，`game/ui/` 映射到 `source/src/ui/`，`game/gameplay/` 映射到 `source/src/gameplay/`，规则包单独处理。目录层级和原文件行号均保留。没有 `game/gameplay/` 的旧项目仍可构建。玩法模块仅可直接导入规则、同层子包与允许的标准库，不直接调用宿主或原生接口。
+**源码目录与构建。** [源码映射](../../tools/workspace/src/sources.lin)统一供构建与编辑器使用。入口、控制器和全局状态共享宿主包。游戏公共代码编入 `src.common`。模型、页面和场景适配器按上表分包，规则独立编译。只有 `tests/host/` 中平铺的 Lin 文件随宿主编译，供整包冒烟和触控检测使用。回放、布局及其他独立测试不会进入宿主。
 
-1. **编译和编辑器读同一份清单。** [StageServices](../../tools/workspace/src/pipeline.lin) 与[编辑器映射](../../tools/workspace/src/editor.lin)递归收集允许目录中的 Lin 文件，按稳定路径排序。公共服务仍组装到单一 `services` 包，按文件名落入 `source/services/`。同包重名、大小写冲突和生成名冲突均在写入前报出原路径。游戏侧保留 `src/ui/`、`src/view/` 等真实子模块，禁止将所有游戏文件压到同一层。
-2. **按资源清单同步。** [Materialize](../../tools/workspace/src/pipeline.lin)创建带标记的 `godot/framework/`，同步已启用场景及其依赖，保留相对路径，在编辑器与平台导出前均完成。未标记目录拒绝覆盖，项目自有主题和页面不得放入生成目录。同步前检查依赖闭包、文件大小写、资源引用和缺失项。
+1. **编译和编辑器读同一份清单。** [StageServices](../../tools/workspace/src/pipeline.lin) 与[编辑器映射](../../tools/workspace/src/editor.lin)递归收集允许目录中的 Lin 文件，按稳定路径排序。公共服务仍组装到单一 `services` 包，按文件名落入 `source/services/`。同包重名、大小写冲突和生成名冲突均在写入前报出原路径。编辑器断点按映射回到原文件及行号。
+2. **按资源清单同步。** [Materialize](../../tools/workspace/src/pipeline.lin)创建带标记的 `godot/addons/godot_lin/`，同步已启用场景及其依赖，保留相对路径，在编辑器与平台导出前均完成。未标记目录拒绝覆盖，项目自有主题和页面不得放入生成目录。同步前检查依赖闭包、文件大小写、资源引用和缺失项。
 3. **固定包边界清楚。** 通用 Lin、默认场景和绑定随固定包发布。构建和校验采用同一份输入摘要。变更共享固定层后重新构建，旧基线继续保留。兼容业务补丁和资源变化使用现有版本系统。单个服务的代码同步与玩家客户端热更新分别验收。
 4. **本地项目与公开仓库分开。** 共享框架、公开文档和自动化只依赖 Tower 与通用测试数据。仅本机使用的项目不进入 Git 索引、示例、公开路径清单或源码归档。[源码归档器](../../tools/workspace/src/bundle.lin)使用公开路径清单，整个 `games/` 都不进入 `just bundle`。独立项目由 `just standalone <id> <版本>` 显式选择并导出，SDK 与项目文件单独验收。
 

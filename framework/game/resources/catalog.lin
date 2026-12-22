@@ -196,14 +196,14 @@ pub fun Mount(game: String,target: String,mode: String,fingerprint: godot.V) -> 
     let ctx = Current()
     ctx.catalog.identity = id.Keep()
     ctx.catalog.key = key.Keep()
-    let raw = ReadBytes(godot.Str("res://packages/manifest.json"),1048576)
-    let proof = ReadBytes(godot.Str("res://packages/manifest.sig"),256)
+    let raw = ReadBytes(godot.Str("res://addons/godot_lin/packages/manifest.json"),1048576)
+    let proof = ReadBytes(godot.Str("res://addons/godot_lin/packages/manifest.sig"),256)
     if !Verify(raw,proof) { return 4 }
     let catalog = CheckedManifest(raw,proof)
     if !catalog.Valid() { return 5 }
     ctx.catalog.builtIn = catalog.Keep()
     ctx.catalog.mounted = catalog.Keep()
-    ctx.catalog.directory = godot.Str("res://packages/").Keep()
+    ctx.catalog.directory = godot.Str("res://addons/godot_lin/packages/").Keep()
     ctx.catalog.generation = 1
     if ctx.catalog.directory.ticket == 0 { return 6 }
     0
@@ -233,7 +233,7 @@ fun BlobPath(entry: godot.V,code: Bool) -> godot.V {
     let file = entry.Get("file")
     let folder = if code { dir } else { Join(dir,godot.Str("resources/")) }
     let raw = Join(folder,file)
-    if !code && dir.Is("res://packages/") { Join(raw,godot.Str(".bin")) } else { raw }
+    if !code && dir.Is("res://addons/godot_lin/packages/") { Join(raw,godot.Str(".bin")) } else { raw }
 }
 
 fun Blob(entry: godot.V,code: Bool) -> godot.V {

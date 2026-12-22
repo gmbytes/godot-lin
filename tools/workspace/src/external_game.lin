@@ -33,8 +33,11 @@ fun ExternalInputs(root: String, copyTo: String) -> String {
 	for name in ["game.json","game","hot","resources","godot"] {
 		ExternalInput(root + "/" + name,name,skip,copyTo,hashes)
 	}
-	CheckLink(root+"/ui.json")
-	if fs.Exists(Disk(root+"/ui.json")) { ExternalInput(root+"/ui.json","ui.json",skip,copyTo,hashes) }
+	Require(!fs.Exists(Disk(root+"/ui.json")),"Move ui.json to game/features/<feature>/ui.json in "+root)
+	CheckLink(root+"/tests")
+	if fs.Exists(Disk(root+"/tests/host")) {
+		ExternalInput(root+"/tests/host","tests/host",skip,copyTo,hashes)
+	}
 	CheckLink(root+"/bin")
 	if fs.Exists(Disk(root+"/bin/config")) {
 		ExternalInput(root+"/bin/config","bin/config",skip,copyTo,hashes)
@@ -68,9 +71,9 @@ fun ExternalOutputs(editor: String, id: String) -> String {
 	Require(Field(identity,"game") == id && Field(identity,"channel") == "local" &&
 		Field(identity,"target") == WINDOWS && Field(identity,"build") == Digest(addon + "/bin/game.dll"),
 		"Expected a matching local Windows host for " + id)
-	let manifest = editor + "/packages/manifest.json"
+	let manifest = addon + "/packages/manifest.json"
 	SameIdentity(identity,Json(manifest))
-	Require(VerifyProof(Read(addon + "/public.txt"),Read(manifest),Read(editor + "/packages/manifest.sig")),
+	Require(VerifyProof(Read(addon + "/public.txt"),Read(manifest),Read(addon + "/packages/manifest.sig")),
 		"Invalid signed game catalog in " + editor)
 	hash.Sha256Hex(hashes.Build())
 }

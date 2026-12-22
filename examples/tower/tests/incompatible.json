@@ -7,7 +7,7 @@
     "rules.TouchRadius(61)",
     "rules.TouchRadius(61, 0)"
   ],
-  "src/screen.lin": [
+  "src/feature_battle_controller.lin": [
     "rules.TouchRadius(61)",
     "rules.TouchRadius(61, 0)"
   ]

@@ -1,0 +1,166 @@
+import rules
+
+pub const WAVES = 8
+pub const READY = 0
+pub const RUNNING = 1
+pub const WON = 2
+pub const WIND = 0
+pub const SLIME = 0
+
+pub struct Effect {
+	pub pos: Point
+	pub amount: I64
+	pub kind: I64
+	pub age: I64 = 0
+	pub duration: I64 = 35
+}
+
+// Sample patchable functions only at profile boundaries. The simulation reads fixed values.
+pub struct Tuning {
+	pub nextSpeed: Array[I64,4] = Array.Zero()
+	pub damage: Array[I64,12] = Array.Zero()
+	pub reward: Array[I64,4] = Array.Zero()
+}
+
+pub fun ReadTuning(damage: Array[I64,3]) -> Tuning {
+	var values = Tuning{}
+	for i in 1..4 {
+		let speed = rules.NextSpeed(i)
+		values.nextSpeed[i] = if speed >= 1 && speed <= 3 { speed } else { 1 }
+	}
+	for kind in 0..3 {
+		for rank in 1..4 { values.damage[kind*4+rank] = Power(damage[kind],rank) }
+	}
+	for kind in 0..4 { values.reward[kind] = Payout(kind) }
+	values
+}
+
+pub struct Battle {
+	pub tuning: Tuning
+	pub state: I64 = READY
+	pub tick: I64 = 0
+	pub wave: I64 = 0
+	pub life: I64 = 12
+	pub coins: I64 = 180
+	pub kills: I64 = 0
+	pub leaks: I64 = 0
+	pub skill: I64 = 0
+	pub lastHit: I64 = 0
+	pub lastPay: I64 = 0
+	pub guards: Array[Guard,8] = Array.Zero()
+	pub mobs: Array[Mob,32] = Array.Zero()
+	pub shots: Array[Shot,16] = Array.Zero()
+	pub fx: Array[Effect,64] = Array.Zero()
+	pub mobCount: I64 = 0
+	pub shotCount: I64 = 0
+	pub fxCount: I64 = 0
+	pub peakMobs: I64 = 0
+	pub peakShots: I64 = 0
+	pub peakEffects: I64 = 0
+	pub droppedEffects: I64 = 0
+	pub fault: I64 = 0
+	pub lane: ^Lane
+	remaining: I64 = 0
+	delay: I64 = 0
+	serial: I64 = 0
+	shotSerial: I64 = 0
+}
+
+// The VM owns one round and its pre-sampled path. No per-actor boxes.
+pub fun NewBattle(lane: ^Lane, tuning: Tuning) -> ^Battle {
+	let b = box Battle{lane:lane;tuning:tuning}
+	b.guards[2] = Guard{rank:1}
+	b
+}
+
+@NoGC
+pub fun Finished(b: ^Battle) -> Bool { b.state >= WON }
+
+@NoGC
+pub fun Radius(kind: I64, rank: I64) -> I64 {
+	182 + 15 * rank + 11 * kind
+}
+
+pub fun Power(damage: I64, rank: I64) -> I64 {
+	let scaling: Array[I64,4] = [0, 10, 23, 38]
+	rules.Power(damage * scaling[rank] / 10)
+}
+
+pub fun Payout(kind: I64) -> I64 {
+	rules.Bounty(if kind == 3 { 32 } else { 6 + kind })
+}
+
+@NoGC
+pub fun Start(b: ^Battle) -> Bool {
+	if b.state != READY { return false }
+	b.state = RUNNING
+	b.wave += 1
+	b.remaining = 6 + 2 * b.wave
+	b.delay = 0
+	true
+}
+
+@NoGC
+pub fun Step(b: ^Battle) {
+	if b.state != RUNNING || b.fault != 0 { return }
+	b.tick += 1
+	if b.skill > 0 {
+		b.skill -= 1
+	}
+	var effects: I64 = 0
+	for read in 0..b.fxCount {
+		var effect = b.fx[read]
+		effect.age += 1
+		if effect.age < effect.duration {
+			b.fx[effects] = effect
+			effects += 1
+		}
+	}
+	b.fxCount = effects
+	Spawn(b)
+	if b.fault != 0 { return }
+	ResolveShots(b)
+	var active: I64 = 0
+	let speeds: Array[I64,4] = [8, 13, 7, 6]
+	for read in 0..b.mobCount {
+		var mob = b.mobs[read]
+		if mob.hp <= 0 { continue }
+		if mob.flash > 0 {
+			mob.flash -= 1
+		}
+		let stride = speeds[mob.kind]
+		mob.distance += if mob.slow > 0 { stride * 3 / 5 } else { stride }
+		if mob.slow > 0 {
+			mob.slow -= 1
+		}
+		mob.pos = At(b.lane, mob.distance)
+		if mob.distance >= Length(b.lane) {
+			let loss = if mob.kind == 3 { 5 } else { 1 }
+			b.leaks += 1
+			b.life -= loss
+			mob.hp = 0
+			EffectAt(b,Effect{ pos: mob.pos; kind: 5; amount: loss })
+		} else {
+			b.mobs[active] = mob
+			active += 1
+		}
+	}
+	b.mobCount = active
+	for i in 0..b.shotCount {
+		let ix = TargetIndex(b,b.shots[i].target)
+		if ix >= 0 { b.shots[i].aim = b.mobs[ix].pos }
+	}
+	if b.life <= 0 {
+		b.life = 0
+		b.state = 3
+		return
+	}
+	if b.remaining == 0 && active == 0 {
+		b.coins += 20 + 4 * b.wave
+		b.shotCount = 0
+		b.fxCount = 0
+		b.state = if b.wave == WAVES { WON } else { READY }
+		return
+	}
+	Fire(b)
+}

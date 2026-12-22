@@ -31,10 +31,10 @@
 | 位置 | 迁移前与设计理由 | 建项约定 |
 |---|---|---|
 | `game/bootstrap/`、`game/state/` | 启动、输入、显示和持久状态随客户端提供 | 首版保留。共享实现仍在 `framework/` |
-| `game/gameplay/` | 旧版 Tower 把战斗和场地放在启动目录下 | 独立承载各玩法的命令校验、状态变更与结算，随首包编译 |
+| `game/features/` | 旧版 Tower 把战斗和场地放在启动目录下 | 独立承载各玩法的命令校验、状态变更与结算，随首包编译 |
 | `game/rules/` | 原生编译器用首包规则建立补丁基线 | 生成 `game_logic.lin` 中的 `Revision()`，用于验证版本切换 |
 | `hot/` | 统一预留六个规则入口 | 目录只有 `.keep`，第一次更新时再添加版本文件 |
-| `game.json`、`ui.json` | 版本、方向、共享能力、游戏页面 | 默认 v0，业务页为空。更新测试在隔离目录内生成临时版本 |
+| `game.json`、`game/features/<模块>/ui.json` | 版本、方向、共享能力和各模块页面 | 首版只有游戏清单，首次添加业务页面时再声明页面 |
 
 ### 第一次真的需要修复
 
@@ -87,7 +87,7 @@ P0.1 先确定公共接口与测试入口。P0.2 与 P0.3 共享同一份游戏�
 
 ## 目录与依赖方向
 
-**日常游戏逻辑放在项目自己的 `game/gameplay/<玩法>/`。** 启动层分派命令，玩法执行命令，状态层负责保存与恢复。预期要独立替换的公式从首版就定义在 `game/rules/`。目录接入和升级操作示例见[游戏逻辑放在哪里](framework_directories.md#游戏逻辑放在哪里)。
+**日常游戏逻辑放在项目自己的 `game/features/<模块>/`。** 启动层分派命令，玩法执行命令，状态层负责保存与恢复。预期要独立替换的公式从首版就定义在 `game/rules/`。目录接入和升级操作示例见[游戏逻辑放在哪里](framework_directories.md#游戏逻辑放在哪里)。
 
 ```text
 framework/
@@ -100,10 +100,8 @@ framework/
 examples/tower/                   首个完整接入共享实现的游戏，唯一公开示例
 games/<id>/
 ├── game.json                     ID、屏幕方向、功能选择、绑定、资源、版本、调试字段
-├── ui.json                       游戏页面、节点、信号与数据订阅
-├── game/bootstrap/               入口、命令分派、输入和外部服务接入
-├── game/ui/                      游戏页面控制器
-├── game/gameplay/               按玩法组织的 Lin 逻辑和结算
+├── game/bootstrap/               入口、命令分派和服务组装
+├── game/features/<模块>/         玩法、事件、控件刷新和本模块的 ui.json
 ├── game/state/                   状态根、持久化字段和存档迁移
 ├── game/rules/                   可替换规则的首版实现
 ├── hot/                          预留规则变更目录，默认无补丁源码
@@ -114,7 +112,7 @@ tests/runtime/                    同一组通用功能测试，接受任意游�
 ```
 
 - **建项时**，只生成项目拥有的文件。`game.json` 选择方向和共享功能。初始画面为空，按需接入[页面 API](../ui.md)。已有项目无需再执行 `new`。
-- **构建时**，[构建工具](../../tools/workspace/src/pipeline.lin)继续用 `StageServices` 组装共用 Lin。扩展 `Materialize`，将选中的页面及依赖同步至受工具管理的 `godot/framework/`，通过 `res://framework/` 引用。将场景、主题依赖纳入导入、导出和固定包摘要检查。工具只更新带 `.lin_generated` 标记的目录。
+- **构建时**，[构建工具](../../tools/workspace/src/pipeline.lin)继续用 `StageServices` 组装共用 Lin。扩展 `Materialize`，将选中的页面及依赖同步至受工具管理的 `godot/addons/godot_lin/`，通过 `res://addons/godot_lin/` 引用。将场景、主题依赖纳入导入、导出和固定包摘要检查。工具只更新带 `.lin_generated` 标记的目录。
 - **启动时**，宿主创建游戏会话、装配共享页面、初始化声明的常驻 HUD。`ui.Open`、`ui.Close` 和 `ui.Back` 统一排队，页面状态由提交后的生命周期事件通知。
 - **定制时**，优先换主题、文案或插入额外控件。完整替换某个页面后，该页面由项目维护，底层管理和服务仍能升级。升级报告列出替换项及接口变化。游戏专用逻辑经第二种玩法验证确实通用后，再提取到框架。
 

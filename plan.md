@@ -30,23 +30,34 @@ framework/
 ├── features.json             共享能力、依赖与资源清单
 └── lin.toml                  宿主编译清单
 
-games/<id>/                    正式游戏，Tower 位于 examples/tower/
-├── game.json                 方向、能力、容量和版本
-├── ui.json                   游戏页面、节点、信号和数据订阅
-├── godot/                    主场景、界面、美术和主题
+games/<id>/                  正式游戏，示例位于 examples/tower/
+├── game.json                方向、框架能力、容量和版本
 ├── game/
-│   ├── bootstrap/            宿主回调、命令分派、输入与场景对接
-│   ├── gameplay/             纯 Lin 玩法和结算
-│   ├── rules/                首包规则
-│   ├── state/                游戏状态、存档字段和业务迁移
-│   └── ui/                   页面展示逻辑
-├── hot/                      规则版本源码
-├── resources/                配置、语言和可更新资源
-└── tests/                    游戏验证输入与预期结果
+│   ├── bootstrap/           游戏入口、会话组装、命令路由
+│   ├── common/              游戏内公共能力，如共享设置页的样式与文案
+│   ├── features/
+│   │   ├── bag/             model.lin、controller.lin、ui_bag.lin、ui_detail.lin、ui.json
+│   │   ├── battle/          model*.lin、controller.lin、ui_*.lin、view_*.lin、ui.json
+│   │   └── shop/、mail/、task/ 预留业务目录
+│   ├── rules/               首包规则和热更签名
+│   └── state/               会话数据、存档字段及业务迁移
+├── godot/
+│   ├── main.tscn            场景入口
+│   ├── project.godot
+│   ├── features/            与 Lin 同名的业务模块，场景与专用美术就近维护
+│   ├── common/              跨模块字体、主题与通用素材
+│   └── addons/godot_lin/    自动同步的运行库、共享 UI 和签名资源
+├── hot/                     规则版本源码
+├── resources/               配置、多语言与可更新资源
+├── tests/                   host/ 随客户端编译，回放与布局单独执行
+├── tools/                   游戏专属工具
+└── bin/                     忽略提交的本地生成内容
 ```
 
 - 共享能力放在 `framework/game/`。`services/` 按音频、网络、事件、对象池等能力分组。管理器只在需要统一调度时作为具体入口，例如 `ui_manager.lin`。游戏的战斗、背包、计费和存档字段由游戏持有。
-- [源码收集器](tools/workspace/src/sources.lin)给构建、调试和索引提供同一映射。共享源码编入 `services`。游戏的 `bootstrap` 与 `state` 组合成宿主入口，`gameplay` 和 `ui` 分别成为 `src.gameplay.*` 与 `src.ui`。共享层禁止导入游戏。纯玩法禁止依赖 Godot、文件、网络、墙上时钟和宿主服务。
+- [源码收集器](tools/workspace/src/sources.lin)把功能目录映射为编译包。模型进入 `src.gameplay.<模块>`，禁止依赖 Godot、宿主、网络、时钟与文件系统。控制器与入口共享游戏上下文。页面表现和战场适配分别进入 `src.ui_<模块>` 和 `src.view_<模块>`。框架服务编入 `services`，禁止反向导入游戏。
+- [UI 生成器](tools/workspace/src/view_spec.lin)按模块名称排序，合并各自的 `ui.json`。页面请求与数据通知共用 `src.ui`，每个模块在自己的包内取得强类型节点。跨模块发出打开请求或提交数据并通知订阅者。编译时拒绝重复页面、重复事件和跨模块导入表现代码。
+- [背包](examples/tower/game/features/bag/)和[战斗](examples/tower/game/features/battle/)是两种规模的示例。小模块按需放文件，战斗按敌人、防御塔、弹道等拆分模型。具体约定见[目录设计](docs/plans/framework_directories.md)。
 - Godot 在编辑器里定义界面、主题、动画与信号，运行时负责布局和点击命中。Lin 维护状态和规则，通过强类型节点写入结果。战场支持[场景或 Lin 地图数据](docs/tower_maps.md)，场景节点仍由 Godot 呈现。
 - `framework/` 和游戏 `game/` 默认随客户端构建。`packages/fixed/` 是发布产物中的首包路径。`hot/` 存放规则版本，`resources/updates/` 是框架接收并应用更新的实现。三者职责分开。
 
@@ -57,9 +68,9 @@ just new my_game --orientation portrait
 just run my_game
 ```
 
-[建项生成器](tools/workspace/src/new_game.lin)只生成可编辑入口、空场景、清单、v0 规则和最小测试。`godot/main.tscn` 直接实例化 `res://framework/ui/mount/ui_root.tscn` 并挂接 `SceneRoot` 与 `LinHost`。初始 `ui.json` 不声明游戏页面，`game/gameplay/` 与 `game/ui/` 仅保留目录标记。没有初始游戏、得分目标、声音或内置业务按钮。改动共享服务后重新构建即可使用新实现。
+[建项生成器](tools/workspace/src/new_game.lin)只生成可编辑入口、空场景、清单、v0 规则和最小测试。`godot/main.tscn` 直接实例化 `res://addons/godot_lin/ui/mount/ui_root.tscn` 并挂接 `SceneRoot` 与 `LinHost`。初始 `game/features/` 与 `godot/features/` 仅保留目录标记，添加页面时才创建模块级 `ui.json`。没有初始游戏、得分目标、声音或内置业务按钮。改动共享服务后重新构建即可使用新实现。
 
-`just new my_game --orientation portrait --output ../my_game` 创建独立工程。相对路径以框架根目录为准，支持多级目录和带空格的路径。工程使用自己的版本锁。`just update-framework ../my_game` 从框架目录隔离验证这款游戏，保留锁文件和业务源码。已有项目不要再次执行建项覆盖源代码。Excel 读表和重载统一在 [Tower](examples/tower/game/bootstrap/config_bridge.lin) 验证，空工程默认不需要工作簿。工作区默认横屏，可选 `portrait`、`landscape`、`auto`。
+`just new my_game --orientation portrait --output ../my_game` 创建独立工程。相对路径以框架根目录为准，支持多级目录和带空格的路径。工程使用自己的版本锁。`just update-framework ../my_game` 从框架目录隔离验证这款游戏，保留锁文件和业务源码。已有项目不要再次执行建项覆盖源代码。Excel 读表和重载统一在 [Tower](examples/tower/game/bootstrap/main.lin) 验证，空工程默认不需要工作簿。工作区默认横屏，可选 `portrait`、`landscape`、`auto`。
 
 ## 三、P0 实施与验收
 
@@ -89,9 +100,9 @@ just run my_game
 
 ### Tower 业务验收
 
-从 [HUD](examples/tower/godot/ui/hud.tscn) 打开[背包](examples/tower/godot/ui/bag/bag_page.tscn)，选择物品并查看[详情](examples/tower/godot/ui/bag/item_detail.tscn)。展示层读取 `cfg.Tables.items`，[命令处理](examples/tower/game/bootstrap/inventory.lin)调用[库存模型](examples/tower/game/gameplay/bag/inventory.lin)。演示按局初始化铁剑两把、银剑一把，使用时按价格的十分之一增加金币。数量与金币一次提交，非法操作不发奖励。此演示没有新增永久背包存档。
+从 [HUD](examples/tower/godot/features/battle/ui_hud.tscn) 打开[背包](examples/tower/godot/features/bag/ui_bag.tscn)，选择物品并查看[详情](examples/tower/godot/features/bag/ui_detail.tscn)。展示层读取 `cfg.Tables.items`，[命令处理](examples/tower/game/features/bag/controller.lin)调用[库存模型](examples/tower/game/features/bag/model.lin)。演示按局初始化铁剑两把、银剑一把，使用时按价格的十分之一增加金币。数量与金币一次提交，非法操作不发奖励。此演示没有新增永久背包存档。
 
-- [场景回归](examples/tower/game/bootstrap/inventory_smoke.lin)检查真实按钮、选中项、滚动位置、焦点恢复、队列满、绑定失败、节点销毁、旧计时器、数据合并与 100 次开关。清缓存后核对连接、订阅、挂载和租约。
+- [场景回归](examples/tower/tests/host/inventory_smoke.lin)检查真实按钮、选中项、滚动位置、焦点恢复、队列满、绑定失败、节点销毁、旧计时器、数据合并与 100 次开关。清缓存后核对连接、订阅、挂载和租约。
 - [预览回归](tests/editor/config.mjs)在隔离副本中修改导出表，验证已打开的详情页使用新名称、拒绝无效价格、恢复原数据。保持库存、运行进程与固定二进制不变。
 - [触控脚本](examples/tower/tests/touch.json)使用实际控件位置，覆盖设置、建造、规则切换、旋转、暂停、物品使用和逐层返回。
 - 零库存时 `BagUseVisible` 在 v0 显示禁用按钮，在 v1、v2 隐藏，回到 v0 恢复禁用。库存校验独立执行。八波离线回放应保持 7,726 tick、11 生命、247 金币、119 击杀和 1 漏怪。
@@ -101,7 +112,7 @@ just run my_game
 | 我要改什么 | 改在哪里 | 怎么生效 |
 |---|---|---|
 | 所有游戏共用的返回栈、焦点、生命周期、信号清理 | `framework/game/ui/` | 重新构建使用它的游戏固定包 |
-| 某个游戏的背包场景、按钮、信号签名或页面参数 | 游戏的 `godot/ui/`、`game/ui/`，以及 `ui.json` | 重新生成绑定并构建固定包 |
+| 某个游戏的背包场景、按钮、信号签名或页面参数 | 游戏的 `godot/features/`、`game/features/<模块>/ui_*.lin`，以及 `ui.json` | 重新生成绑定并构建固定包 |
 | 让一条展示规则今后可被替换 | 游戏的 `game/rules/game_ui.lin` | 首次定义函数和调用点时重建固定包，离线也能执行默认规则 |
 | 调整已有展示规则的判断逻辑，参数和返回类型保持不变 | 游戏的 `hot/game_ui/vNNNN.lin`，版本在 `game.json` 的 `profiles` 中声明 | 支持字节码的目标可生成累计补丁，预置目标需将新增代码编入固定包 |
 | 改物品名称、提示文案、已有配置数值或清单内的图片 | Excel 导出的表数据或游戏的 `resources/` | 读取接口和资源类型不变时可签发资源更新。表类型或生成读取器改变时重建固定包 |
@@ -109,7 +120,7 @@ just run my_game
 
 ### 用 Tower 现有规则核对
 
-Tower 的 [UI 基线](examples/tower/game/rules/game_ui.lin)让 `TouchRadius(61)` 返回 61。[v0001](examples/tower/hot/game_ui/v0001.lin) 将半径加 4。[页面控制器](examples/tower/game/bootstrap/screen.lin) 始终调用同一个函数。版本 2 没有新的 UI 规则文件，继续得到 65。切回版本 0 恢复为 61。
+Tower 的 [UI 基线](examples/tower/game/rules/game_ui.lin)让 `TouchRadius(61)` 返回 61。[v0001](examples/tower/hot/game_ui/v0001.lin) 将半径加 4。[页面控制器](examples/tower/game/features/battle/controller.lin) 始终调用同一个函数。版本 2 没有新的 UI 规则文件，继续得到 65。切回版本 0 恢复为 61。
 
 **版本文件按模块完整替换。** [规则构建器](tools/workspace/src/rules.lin)为每个模块选取截至目标版本的最后一份源码，再与基线比较。新增一版 `game_ui` 时要保留该模块仍需使用的函数。生成的 `packages/hot/vNNNN/game.lbc` 是构建产物，不手工编辑。
 

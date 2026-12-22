@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Theme" path="res://framework/ui/themes/default.tres" id="1_theme"]
+[ext_resource type="Theme" path="res://addons/godot_lin/ui/themes/default.tres" id="1_theme"]
 
 [node name="Dialog" type="Control"]
 z_index = 100

@@ -18,10 +18,10 @@ Tower 已接入共享场景，`just new` 也用这套入口。横屏设计稿为
 
 | 入口 | 当前职责 |
 |---|---|
-| [主场景](../../examples/tower/godot/main.tscn) 和 [HUD](../../examples/tower/godot/ui/hud.tscn) | 主场景放两个根和 `Runtime`。HUD 继承共享场景，在自己的作用域内声明按钮、菜单和战报 |
+| [主场景](../../examples/tower/godot/main.tscn) 和 [HUD](../../examples/tower/godot/features/battle/ui_hud.tscn) | 主场景放两个根和 `Runtime`。HUD 继承共享场景，在自己的作用域内声明按钮、菜单和战报 |
 | [共享根场景](../../framework/game/ui/assets/mount/ui_root.tscn) 和 [绑定](../../framework/game/ui/internal/registry.lin) | 宿主装包后、创建游戏前验证层序、类型、槽位与透传属性。按宿主缓存节点 ID，失败时报告具体位置 |
 | [共享页面](../../framework/game/ui/internal/pages.lin) 和 [导航栈](../../framework/game/ui/internal/stack.lin) | 设置、确认、加载、重试和游戏弹窗共用 `UIModal`。保留原有的返回、页面所有者和焦点恢复 |
-| [输入](../../framework/game/services/input/pointer.lin) 和 [Tower 控制器](../../examples/tower/game/bootstrap/screen.lin) | 框架处理捕获与取消。游戏把按钮、拖卡和地块选择交给自己的玩法命令 |
+| [输入](../../framework/game/services/input/pointer.lin) 和 [Tower 控制器](../../examples/tower/game/features/battle/controller.lin) | 框架处理捕获与取消。游戏把按钮、拖卡和地块选择交给自己的玩法命令 |
 
 ## 2. 文件归属和升级
 
@@ -40,19 +40,18 @@ framework/
   game/resources/    资源目录、依赖、缓存和版本切换
   host/              宿主、生命周期、配置与测试输入
 examples/tower/
-  godot/ui/          HUD、战报、地块候选、游戏主题
-  godot/view/        battlefield.tscn、地图美术、实体场景
+  godot/features/bag/       背包与详情场景、图标
+  godot/features/battle/    战场、守卫、投射物、HUD 与战报
+  godot/common/             公共字体与主题
   game/
-    bootstrap/       页面、输入和战场接入
-    ui/              页面呈现逻辑
-    gameplay/        field/ battle/ building/ session/
-    state/           地图格式、进度、业务存档样本与迁移
-    rules/           首包规则与可替换函数
-  ui.json            页面声明、节点、信号与数据订阅
+    bootstrap/              游戏启动、宿主回调分派
+    features/<模块>/        model*.lin、view_*.lin、ui_*.lin、controller.lin 和 ui.json
+    state/                  地图格式、进度、存档与迁移
+    rules/                  首包规则与可替换函数
   tests/             场景快照、回放、布局与平台期望
 ```
 
-- **游戏归属**　`ui` 负责屏幕控件和交互，`view` 负责地图和实体表现。背包库存和结算在 `game/gameplay/bag/`，格子和详情页在游戏 UI。
+- **游戏归属**　`ui` 负责屏幕控件和交互，`view` 负责地图和实体表现。背包库存和结算在 `game/features/bag/`，格子和详情页在游戏 UI。
 - **共用入口**　`just new <id>` 默认横屏，`--orientation portrait` 固定竖屏，`--orientation auto` 允许运行时重排。主场景直接实例化共享 `UIRoot`，游戏按需接入服务。共享场景、控制器按依赖组装进产物。
 
 - **升级边界**　共享模块修复后，工作区项目重新构建。独立仓库先升级 SDK 锁。项目自己的主题、控件、命令以及玩法由项目维护。用 `just test-sdk tower --wechat` 验证更新、回退和源文件摘要。
@@ -66,15 +65,15 @@ examples/tower/
 | 开发动作 | 项目修改点 | 保持不动 |
 |---|---|---|
 | 选择横、竖屏和共享能力 | `game.json` 的 `display.orientation` 及 `features`。默认选择 `ui_mount, settings, confirm, loading, retry`，由依赖表带入导航、事件、偏好设置和音频 | 全局资源路径和依赖解析器。默认 `internet=false`，需要联网的游戏显式开启并配置传输端点 |
-| 新增地图或玩法 | 在 `godot/main.tscn` 的 `SceneRoot` 下挂自己的场景，把纯规则放到 `game/gameplay/`，同步游戏测试 | 共享挂载器和输入调度 |
-| 换主界面 | 只在 `godot/ui/hud.tscn` 的继承场景添加控件。在 `game/ui/` 绑定本项目的操作，在 `screen.lin` 读取布局和渲染快照 | 六层和九槽的名称、父子关系及公共弹窗栈。不能直接编辑组装出来的 `godot/framework/` |
-| 新增专用页面 | 例如背包的 `godot/ui/bag.tscn`、`game/ui/bag.lin` 和 `game/gameplay/bag/`。从 HUD 发出打开意图，非阻塞详情挂 UIPanel，确认丢弃走共享确认框 | 容量、物品校验、丢弃和保存由游戏裁决。共享层只管理页面、输入与生命周期，默认模板不生成背包业务 |
+| 新增地图或玩法 | 在 `godot/main.tscn` 的 `SceneRoot` 下挂自己的场景，把纯规则放到 `game/features/`，同步游戏测试 | 共享挂载器和输入调度 |
+| 换主界面 | 只在 `godot/features/battle/ui_hud.tscn` 的继承场景添加控件。在 `game/features/<模块>/ui_*.lin` 绑定本项目的操作，在 `controller.lin` 读取布局和渲染快照 | 六层和九槽的名称、父子关系及公共弹窗栈。不能直接编辑组装出来的 `godot/addons/godot_lin/` |
+| 新增专用页面 | 背包页面保存在 `godot/features/bag/ui_bag.tscn`，在 `game/features/bag/` 中声明和刷新。HUD 请求打开背包，详情页按物品 ID 查询 | 容量、物品校验和保存归游戏。共享层管理页面、输入与生命周期 |
 
 **让其他游戏复用修复**　先在 Tower 复现，再把通用修复和回归用例放入框架。分别运行 Tower、横竖屏空项目和独立 SDK 测试。框架改动随下次构建生效，建项工具只影响以后创建的游戏。
 
 ### 与现行 UI 框架的兼容方式
 
-游戏的 `godot/ui/hud.tscn` 继承 `res://framework/ui/mount/ui_root.tscn`。主场景实例化 HUD。已有项目从 `Interface/HUD` 迁入 `UIRoot/UIMain`，保留游戏控件的场景唯一名。新建项目的 `SceneRoot` 留空，Tower 在这里挂 `Battlefield`。
+游戏的 `godot/features/battle/ui_hud.tscn` 继承 `res://addons/godot_lin/ui/mount/ui_root.tscn`。主场景实例化 HUD。已有项目从 `Interface/HUD` 迁入 `UIRoot/UIMain`，保留游戏控件的场景唯一名。新建项目的 `SceneRoot` 留空，Tower 在这里挂 `Battlefield`。
 
 **已验证的导出约束**　`main.tscn` 只组合 `SceneRoot`、游戏 HUD 的 `UIRoot` 实例与 `Runtime`。战报由 Tower 的 `hud.tscn` 声明，父级为 `UIModal`。从 `main.tscn` 跨实例向 `UIRoot/UIModal` 塞入 `Report` 在早期隔离版 Windows 通过，导出 Web 后该节点却查找失败。改为 HUD 内声明后两种 Web 模板与微信模拟均通过。公共场景不引用 Tower 的资源。
 
@@ -83,7 +82,7 @@ examples/tower/
 | `services.Screen()` | 唯一布局快照。`header`、`field`、`dock`、`dialog` 从轨道和安全区派生。按 `version` 更新 |
 | `ui.Open / Close / Back` | 战报由 `ui.json` 声明并复用已在场景中的节点。共享页面和游戏页走同一队列，使用 [页面 API](../ui.md) |
 | `ui.Top / HasModal / SceneInputAllowed` | 查询栈顶、模态请求与场景输入状态。异步回调需核对原页面快照的 `Owner()` |
-| `just new` | 生成 `game.json`、`ui.json`、空场景、Lin 游戏入口和自测，直接引用框架 |
+| `just new` | 生成 `game.json`、空的模块目录、空场景、Lin 游戏入口和自测，直接引用框架 |
 
 [features.json](../../framework/features.json) 的 `ui_mount` 依赖 `layout`。根场景用 `assets` 引入，[StageFeatures](../../tools/workspace/src/features.lin) 负责检查与收集依赖。`scene` 只用于会主动注册的公共弹窗。未选择 `ui_mount` 的旧项目继续使用原布局和 `Dialogs`，选择后若缺层则报错。同一视口只建立一套弹窗容器。
 
@@ -205,7 +204,7 @@ Tower                   当前视口的场景入口
 1. [宿主](../../framework/host/session.lin)在原生 GUI 前记录主指，第二根手指不传给下层按钮。Godot 处理实际命中、焦点和裁剪。未消费的世界输入以及场景原生按钮信号要检查 `SceneInputAllowed()`。
 2. `UIExclusive` 占用时禁用底层控件和返回操作。`UIFeedback` 与 `Projected` 对整棵子树关闭鼠标和焦点。`UIModal` 顶页激活时关闭普通面板、浮层和常驻层的输入，返回时恢复仍可用的焦点。
 3. 打开弹窗、切换独占、重排、切图或进入后台时释放原有捕获。先向 Godot 发送已取消的释放事件，清掉原生按钮的按下状态。宿主下一次处理输入或物理步时向游戏递交一次取消。旧的抬手不得补发点击。
-4. 关闭时丢弃所属计时器、监听、下载、待读取的通知与异步响应。节点由调用方管理，复用时重新绑定。宿主退出时仍挂在场景里的节点由场景释放。可在 [Tower 标记](../../examples/tower/game/ui/plot_marker.lin) 中查看挂入、显示、挂起和回收的完整调用。
+4. 关闭时丢弃所属计时器、监听、下载、待读取的通知与异步响应。节点由调用方管理，复用时重新绑定。宿主退出时仍挂在场景里的节点由场景释放。可在 [Tower 标记](../../examples/tower/game/features/battle/ui_plot_marker.lin) 中查看挂入、显示、挂起和回收的完整调用。
 
 ### 更新范围
 
@@ -239,13 +238,13 @@ safe      = (pixel − S.origin) / s + offsetUI
 
 `Projected` 使用第一种局部坐标，进入 `UIRoot` 时再换成设计单位。安全区挂件用第二种。目标离屏、在相机后方、已退场或代次过期即隐藏并撤销拾取。反向拾取经相反变换回到关卡坐标。基准地图 `(0,100,1440,640)` 在中心格等比适配后，`Plot0 (195,320)` 映射到约 `(402.92,433.89)`。镜头运动只更新对应投影。
 
-**切图提交**　先验证候选 `field.Lane`，再同步场景。成功时更新地图代次、撤销旧手势、清空选中标记并创建新对局。失败保留可用地图。`battlefield` v1 只保存关卡几何，不存控件路径、屏幕坐标和临时实例 ID。用[地图回归](../../examples/tower/game/bootstrap/map_checks.lin)验证换图后相同编号的地块不会继承旧标记。
+**切图提交**　先验证候选 `battle.Lane`，再同步场景。成功时更新地图代次、撤销旧手势、清空选中标记并创建新对局。失败保留可用地图。`battlefield` v1 只保存关卡几何，不存控件路径、屏幕坐标和临时实例 ID。用[地图回归](../../examples/tower/tests/host/map_checks.lin)验证换图后相同编号的地块不会继承旧标记。
 
 ### 玩法与服务的协作
 
 | 业务情景 | 共享框架负责 | 游戏负责与通过条件 |
 |---|---|---|
-| 选卡、建造、升级、出售 | 按钮信号、捕获与取消，按作用域派发事件 | `HudAction → SelectPlot → Command → gameplay`。点选、拖放与候选路径最终提交同一 `30 + index` 指令。校验金币、占用和规则后只扣一次。取消或重复抬起不产生第二条指令 |
+| 选卡、建造、升级、出售 | 按钮信号、捕获与取消，按作用域派发事件 | `HudAction → SelectPlot → Command → battle.Dispatch`。点选、拖放与候选路径最终提交同一 `30 + index` 指令。校验金币、占用和规则后只扣一次。取消或重复抬起不产生第二条指令 |
 | 开波、暂停、战报 | 排序、遮罩、返回、焦点，发布打开和关闭事件 | `Go` 根据对局决定开波、技能、继续或重开。游戏区分主动暂停、页面暂停和系统后台。关闭一层不能解除另一个暂停原因 |
 | 设置与进度 | 通用设置页、作用域订阅、一次性事件、设置存储、音频和本地化 | 切换音效只触发一次 `effects_changed`。重开页面、重启游戏验证设置。胜场和击杀保持业务存档结构，损坏存档回退备份 |
 | 请求、重连及下载 | HTTP、WebSocket、超时取消、进度、错误分类和重试页 | 使用本地故障样本演练“请求 → 断线 → 重试或退出”。协议、幂等性和重试许可由游戏决定。关闭后迟到结果不得重开页面。Tower 正常开局继续离线可玩 |
@@ -269,7 +268,7 @@ safe      = (pixel − S.origin) / s + offsetUI
 
 ### 构建和分组
 
-1. 分层原稿和授权记录留在美术工作区。框架默认资源在 `framework/game/ui/`，游戏专属场景和美术在 `godot/ui/`、`godot/view/`，可更新资源按游戏 `resources/` 目录交付。生成索引和中间页进 `bin/`，导出走 `bin/dist/`。工具入口只用根 `justfile`，新增校验逻辑用 Lin。
+1. 分层原稿和授权记录留在美术工作区。框架默认资源在 `framework/game/ui/`，游戏专属场景和美术在 `godot/features/<模块>/`，公共美术在 `godot/common/`，可更新资源按游戏 `resources/` 目录交付。生成索引和中间页进 `bin/`，导出走 `bin/dist/`。工具入口只用根 `justfile`，新增校验逻辑用 Lin。
 2. 逻辑键为 `域.类型.语义.状态`，如 `shared.panel.frame.default`。清单按键、语言、主题、密度唯一。记录来源、所有者、修订、逻辑及像素尺寸、枢轴、切片、内容内边距、裁切偏移、采样配置、最小热区、生命周期、回退。优先匹配语言与主题，再选相同或邻近较高密度，最后退到通用图形和可读文字。关键资源缺失阻止发布。
 3. 公共控件、HUD、投影、临时面板和地图分开。按共同可见时间、颜色空间、混合、采样、压缩及变体分组。彩色图使用一致的 sRGB 与透明约定，数据蒙版独立。重复纹理、字形、巨幅背景和动态纹理单独管理。为各端分别验证压缩、透明边和多级纹理。
 4. 从 512 或 1024 页试打，达到 2048、单图超过页的 25% 或有效填充率低于 50% 时复核拆页。关闭自动旋转和裁边作为默认值。普通图标允许明确裁边，保留原始画布与偏移。九宫格和对齐帧组不裁边。每侧边缘复制 2 px，再留净空 2 px，原图间距至少 8 px，离页边至少 4 px。逐页检查越界、重叠、别名、重复内容与新增页。

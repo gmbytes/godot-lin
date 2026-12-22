@@ -1,9 +1,0 @@
-import godot
-import services
-
-pub fun ConfigureSettings() -> Bool {
-    if !services.HasPage("settings") { return false }
-    let theme = godot.Load("res://ui/themes/meadow.tres")
-    if !services.PageTheme("settings",theme) { return false }
-    services.PageText("settings","设置","音效设置会保存在此设备上。","音效","返回战场")
-}

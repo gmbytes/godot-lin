@@ -1,6 +1,6 @@
 # 在游戏里接入 Godot 页面
 
-`just new my_game --orientation portrait` 创建一个空场景。默认的 `godot/main.tscn` 已挂载共享 UI 根节点和 LinHost，`ui.json` 的 `pages` 是空对象。运行时看见深色背景是预期结果。无需复制 UI 服务、主题或宿主代码。
+`just new my_game --orientation portrait` 创建一个空场景。默认的 `godot/main.tscn` 已挂载共享 UI 根节点和 LinHost，`game/features/` 和 `godot/features/` 尚无业务模块。运行时看见深色背景是预期结果。无需复制 UI 服务、主题或宿主代码。
 
 如果游戏在工作区外，可用 `just new my_game --orientation portrait --output ../my_game`。在 `../my_game/games/my_game/` 编辑下文的文件。命令在 `../my_game/` 执行，首次运行先执行 `just setup`，其余命令省略游戏 ID。
 
@@ -12,21 +12,21 @@
 
 ## Tower 如何使用 Godot 控件
 
-[HUD 的背包按钮](../examples/tower/godot/ui/hud.tscn)是 Godot `Button`。Godot 处理点击，发出 `pressed` 信号。[ui.json](../examples/tower/ui.json) 将信号映射为 `OpenBag`，[Lin 页面逻辑](../examples/tower/game/bootstrap/screen.lin) 调用 `ui.Open(ui.BagPage())` 打开[背包场景](../examples/tower/godot/ui/bag/bag_page.tscn)。Godot 负责绘制、容器排版、焦点和滚动。Lin 的[布局适配](../examples/tower/game/ui/arrange.lin)根据屏幕空间调整排列方向、字号和部分控件尺寸。
+[HUD 的背包按钮](../examples/tower/godot/features/battle/ui_hud.tscn)是 Godot `Button`。Godot 处理点击，发出 `pressed` 信号。[战斗页面声明](../examples/tower/game/features/battle/ui.json) 将信号映射为 `OpenBag`，[Lin 页面逻辑](../examples/tower/game/features/battle/controller.lin) 调用 `ui.Open(ui.BagPage())` 打开[背包场景](../examples/tower/godot/features/bag/ui_bag.tscn)。Godot 负责绘制、容器排版、焦点和滚动。Lin 的[布局适配](../examples/tower/game/features/battle/ui_layout.lin)根据屏幕空间调整排列方向、字号和部分控件尺寸。
 
 - `just test tower -p windows` 启动 Godot，向视口发送触控事件，检查按钮响应、页面开关和焦点恢复。
 - `just test-layout tower` 用 31 组屏幕宽高分别组合 3 档密度、2 个设计方向、安全区开关和胶囊开关，得到 744 个输入。先从 Godot 场景提取地图数据，再由 Windows x64 和 WASM 分别执行纯 Lin 计算，逐项比对坐标与布局结果。控件数量与此计数无关。
 
 ## 做一个自己的弹窗
 
-1. 在游戏的 `godot/ui/info.tscn` 创建铺满父节点的 `Control`。添加两个子节点 `Title`（Label）和 `Back`（Button），在 Godot 编辑器中为两者启用「作为唯一名称访问」。用容器和锚点排版，为按钮设置返回文字。保留 `pressed` 给生成器连接。
-2. 将游戏根目录的 `ui.json` 改为下面的声明。`focus` 指向首次展示时的按钮，`back` 走框架返回流程。
+1. 在游戏的 `godot/features/info/ui_info.tscn` 创建铺满父节点的 `Control`。添加两个子节点 `Title`（Label）和 `Back`（Button），在 Godot 编辑器中为两者启用「作为唯一名称访问」。用容器和锚点排版，为按钮设置返回文字。保留 `pressed` 给生成器连接。
+2. 创建 `game/features/info/ui.json`，让 `scene` 指向同名 Godot 功能目录中的场景。`focus` 指向首次展示时的按钮，`back` 走框架返回流程。
 
 ```json
 {
   "pages": {
     "info": {
-      "scene": "res://ui/info.tscn",
+      "scene": "res://features/info/ui_info.tscn",
       "layer": "Modal",
       "args": { "itemId": "I64" },
       "events": "InfoLifecycle",
@@ -39,10 +39,19 @@
 }
 ```
 
-3. 在 `game/bootstrap/main.lin` 导入 `src.ui`，修改已有的两个函数。游戏自己的 `OnCommand` 分派页面通知和按钮信号。已有业务分支需保留。
+3. 创建 `game/features/info/ui_info.lin`。生成器会把本模块的 `InfoView()` 写进同一编译包，页面可以直接调用。
+
+```lin
+pub fun Refresh(itemId: I64) {
+    _ = InfoView().title.SetText("Item " + itemId.ToString())
+}
+```
+
+4. 在 `game/bootstrap/main.lin` 导入 `src.ui` 和 `src.ui_info`，修改已有的两个函数。这里直接从入口转发刷新事件。业务操作变多时，可以像 [Tower 背包](../examples/tower/game/features/bag/controller.lin)一样在本模块的 `controller.lin` 里处理。
 
 ```lin
 import src.ui
+import src.ui_info
 
 fun OnReady(g: ^Game) -> Bool {
     ui.Open(ui.InfoPage(1002))
@@ -51,9 +60,7 @@ fun OnReady(g: ^Game) -> Bool {
 fun OnCommand(g: ^Game, op: I64, first: I64, second: I64) -> I64 {
     if DebugBuild() { EditorCommand(op) }
     if op == ui.InfoLifecycle {
-        if first == services.UI_REFRESH {
-            _ = ui.InfoView().title.SetText("Item " + second.ToString())
-        }
+        if first == services.UI_REFRESH { ui_info.Refresh(second) }
         return 0
     }
     if op == 0 { return 0 }
@@ -61,7 +68,7 @@ fun OnCommand(g: ^Game, op: I64, first: I64, second: I64) -> I64 {
 }
 ```
 
-4. 从框架根目录运行以下命令。独立 SDK 在游戏项目根目录执行相同命令，省略游戏 ID。
+5. 从框架根目录运行以下命令。独立 SDK 在游戏项目根目录执行相同命令，省略游戏 ID。
 
 ```text
 just validate my_game
@@ -70,7 +77,17 @@ just index my_game
 just run my_game
 ```
 
-构建和索引都会自动生成绑定。`just gen-view` 方便单独检查 `bin/games/my_game/generated/ui/` 下的 `src/ui/_views.lin` 和 `services/_views.lin`。前者提供游戏 API，后者绑定节点、路由信号并定义生命周期策略。两份代码都使用 `@file:NoGC`，生成结果无需提交。改动 `ui.json`、场景、绑定或游戏源代码需要重建固定包，在 `just dev` 中按 `r`。
+构建和索引都会自动生成绑定。`just gen-view` 将检查用的副本写入 `bin/games/my_game/generated/ui/`。所有生成的 Lin 文件均使用 `@file:NoGC`，无需手改或提交。
+
+| 生成文件 | 使用方式 |
+|---|---|
+| `src/ui/_views.lin` | 共享导航、页面请求、命令和订阅常量，使用 `ui.Open(ui.InfoPage(1002))` 请求打开 |
+| `src/ui_info/_views.lin` | `info` 模块专属的节点类型和 `InfoView()`。仅为有控件声明的模块生成 |
+| `services/_views.lin` | 页面策略、信号路由与挂载时节点校验 |
+
+`game/features/<模块>/ui.json` 按模块名排序后一起验证。页面名、命令名、挂载点和唯一 HUD 在全游戏内检查，节点名在各自场景内检查。不同模块订阅同一个 `watch` 主题只占一位。修改声明、场景或 Lin 代码后需重建固定包，在 `just dev` 中按 `r`。
+
+在 [Tower 游戏入口](../examples/tower/game/bootstrap/main.lin)中，`ui.IsBagCommand(op)` 将背包页面的生命周期和按钮信号统一交给 [背包控制器](../examples/tower/game/features/bag/controller.lin)。每个声明页面的模块都会生成 `Is<模块名>Command`。新增同一模块内的按钮只需修改该模块的场景、声明和处理函数。命令编号由生成器分配，禁止写入存档。
 
 ## 声明和边界
 
@@ -99,4 +116,4 @@ just run my_game
 
 ## 参考代码
 
-从 [Tower 声明](../examples/tower/ui.json) 跟到 [背包场景](../examples/tower/godot/ui/bag/bag_page.tscn)、[页面显示](../examples/tower/game/ui/bag.lin)、[命令处理](../examples/tower/game/bootstrap/inventory.lin) 和 [库存模型](../examples/tower/game/gameplay/bag/inventory.lin)。[场景回归](../examples/tower/game/bootstrap/inventory_smoke.lin) 使用真实 Godot 控件。框架的 [页面入口](../framework/game/ui/ui_manager.lin) 和 [生命周期](../framework/game/ui/internal/page_lifecycle.lin) 不包含 Tower 的物品定义。
+从 [Tower 声明](../examples/tower/game/features/bag/ui.json) 跟到 [背包场景](../examples/tower/godot/features/bag/ui_bag.tscn)、[页面显示](../examples/tower/game/features/bag/ui_bag.lin)、[命令处理](../examples/tower/game/features/bag/controller.lin) 和 [库存模型](../examples/tower/game/features/bag/model.lin)。[场景回归](../examples/tower/tests/host/inventory_smoke.lin) 使用真实 Godot 控件。框架的 [页面入口](../framework/game/ui/ui_manager.lin) 和 [生命周期](../framework/game/ui/internal/page_lifecycle.lin) 不包含 Tower 的物品定义。

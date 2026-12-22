@@ -1,6 +1,7 @@
 //! Single source of truth for compilation, editor mappings and conflict diagnostics.
 import std.fs
 import std.strings
+import viewgen
 
 struct SourceFile {
 	source: String
@@ -21,6 +22,69 @@ fun GameplayImport(pkg: String) -> Bool {
 	return Has(["std.json","std.hash","std.strings","std.encoding","std.testing"],pkg)
 }
 
+// File roles are shared by compilation, editor lookups and the isolated test builds.
+// Keep the editable feature flat. Lin imports see distinct packages for model,
+// scene adapters and controls. Controllers are part of the game's host.
+fun FeatureSource(name: String, file: String) -> String {
+	if !ValidID(name) || !file.EndsWith(".lin") { return "" }
+	let stem = file.Slice(0,file.Len()-4)
+	if stem == "controller" { return "feature_"+name+"_controller.lin" }
+	if stem == "model" { return "gameplay/"+name+"/"+file }
+	for role in ["model","view","ui"] {
+		if !stem.StartsWith(role+"_") || !ValidID(stem.Slice(role.Len()+1,stem.Len())) { continue }
+		let dest = if role == "model" { "gameplay/"+name } else { role+"_"+name }
+		return dest+"/"+file
+	}
+	""
+}
+
+fun GameFeatures(folder: String) -> List[String] {
+	let root = folder + "/game/features"
+	let out: List[String] = []
+	SafePath(root)
+	Require(!fs.Exists(folder+"/ui.json"),"Move page declarations to game/features/<feature>/ui.json: "+folder)
+	if !fs.Exists(root) { return out }
+	for name in Entries(root) {
+		if name == ".keep" || name == ".lin" { continue }
+		let path = root+"/"+name
+		CheckLink(path)
+		Require(ValidID(name) && viewgen.LinIdentifier(name) && fs.IsDirectory(Disk(path)),"Invalid game feature directory: "+path)
+		out.Push(name)
+	}
+	out
+}
+
+fun FeatureViews(folder: String) -> List[String] {
+	let out: List[String] = []
+	for name in GameFeatures(folder) {
+		let file = folder+"/game/features/"+name+"/ui.json"
+		CheckLink(file)
+		if fs.Exists(Disk(file)) { out.Push(file) }
+	}
+	out
+}
+
+fun FeatureImport(name: String, relative: String, pkg: String) -> Bool {
+	if relative.StartsWith("gameplay/") { return GameplayImport(pkg) }
+	if pkg.StartsWith("src.ui_") || pkg.StartsWith("src.view_") {
+		return pkg == "src.ui_"+name || pkg == "src.view_"+name
+	}
+	pkg != "src"
+}
+
+fun CheckFeatureSource(name: String, file: String, relative: String) {
+	let model = relative.StartsWith("gameplay/")
+	for line in Read(file).Replace("\r","").Split("\n") {
+		let s = line.Replace("\t"," ").Trim()
+		if model { Require(!s.StartsWith("@Extern") && !s.StartsWith("@Link"), "Native call in gameplay: " + file + " " + s) }
+		if s.StartsWith("import ") {
+			let pkg = s.Slice(7,s.Len()).Trim().Split(" ")[0]
+			let why = if model { "Gameplay depends on host: " } else { "Feature depends on another feature's presentation: " }
+			Require(FeatureImport(name,relative,pkg),why + file + " " + s)
+		}
+	}
+}
+
 fun GameSources(folder: String) -> List[SourceFile] {
 	let out: List[SourceFile] = []
 	let seen: Map[String,String] = Map.New()
@@ -28,22 +92,41 @@ fun GameSources(folder: String) -> List[SourceFile] {
 	for name in ["host","config","profiles","policy","inspector","build","session","controls","case","qa","probe_common","probe_scenes"] {
 		seen.Set("_" + name + ".lin","generated host")
 	}
-	for part in ["bootstrap","state","gameplay","ui"] {
-		let dir = folder + "/game/" + part
-		let prefix = if part == "gameplay" || part == "ui" { part + "/" } else { "" }
+	let root = folder+"/game"
+	for name in Entries(root) {
+		if name == ".lin" || name == ".keep" { continue }
+		Require(Has(["bootstrap","common","features","state","rules"],name),"Unknown game source path: "+root+"/"+name)
+	}
+	for part in ["bootstrap","state","common"] {
+		let dir = root + "/" + part
+		if part == "common" && !fs.Exists(dir) { continue }
+		let prefix = if part == "common" { "common/" } else { "" }
 		for file in Files(dir,[".lin"]) {
 			if !file.EndsWith(".lin") { continue }
-			if part == "gameplay" {
-				for line in Read(file).Replace("\r","").Split("\n") {
-					let s = line.Replace("\t"," ").Trim()
-					Require(!s.StartsWith("@Extern") && !s.StartsWith("@Link"), "Native call in gameplay: " + file + " " + s)
-					if s.StartsWith("import ") {
-						let pkg = s.Slice(7,s.Len()).Trim().Split(" ")[0]
-						Require(GameplayImport(pkg), "Gameplay depends on host: " + file + " " + s)
-					}
-				}
-			}
 			AddSource(out,seen,file,prefix + file.Slice(dir.Len()+1,file.Len()))
+		}
+	}
+	// Only this explicit test directory supplies the in-game smoke/QA callbacks.
+	// Replay, layout and standalone fixtures have their own entry points.
+	let host = folder+"/tests/host"
+	SafePath(host)
+	if fs.Exists(host) {
+		for file in Files(host,[".lin"]) {
+			if !file.EndsWith(".lin") { continue }
+			let local = file.Slice(host.Len()+1,file.Len())
+			Require(!local.Contains("/") && ValidID(local.Slice(0,local.Len()-4)),"Invalid host test file: "+file)
+			AddSource(out,seen,file,"_test_"+local)
+		}
+	}
+	for name in GameFeatures(folder) {
+		let dir = root+"/features/"+name
+		for file in Files(dir,[".lin"]) {
+			let local = file.Slice(dir.Len()+1,file.Len())
+			if local == "ui.json" || local == ".keep" || local.EndsWith(".md") { continue }
+			let relative = FeatureSource(name,local)
+			Require(relative != "","Unknown feature file: "+file+" (use model[_*].lin, controller.lin, ui_*.lin, view_*.lin or ui.json)")
+			CheckFeatureSource(name,file,relative)
+			AddSource(out,seen,file,relative)
 		}
 	}
 	out

@@ -62,7 +62,7 @@ fun TowerText() -> String {
 	let text = StringBuilder.New()
 	text.Append("−×＋。！？【】「」·，…　")
 	for i in 32..127 { text.AppendByte(i as U8) }
-	for dir in ["game", "hot", "godot/ui", "resources/localization"] { Collect("examples/tower/" + dir, text) }
+	for dir in ["game", "hot", "godot/features", "godot/common", "resources/localization"] { Collect("examples/tower/" + dir, text) }
 	text.Build()
 }
 

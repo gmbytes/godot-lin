@@ -1,0 +1,66 @@
+{
+  "pages": {
+    "bag": {
+      "scene": "res://features/bag/ui_bag.tscn",
+      "layer": "Page",
+      "modal": true,
+      "cache": true,
+      "singleton": true,
+      "focus": "%Iron",
+      "content": "%Content",
+      "events": "BagLifecycle",
+      "watch": [
+        "inventory",
+        "coins",
+        "rules",
+        "config"
+      ],
+      "nodes": {
+        "Content": "Control",
+        "Gold": "Label",
+        "Items": "ScrollContainer",
+        "Iron": "Button",
+        "Silver": "Button",
+        "Note": "Label",
+        "Back": "Button"
+      },
+      "signals": {
+        "%Iron.pressed": "SelectIron",
+        "%Silver.pressed": "SelectSilver",
+        "%Back.pressed": "back"
+      }
+    },
+    "item_detail": {
+      "scene": "res://features/bag/ui_detail.tscn",
+      "layer": "Modal",
+      "cache": false,
+      "args": {
+        "itemId": "I64"
+      },
+      "focus": "%Back",
+      "content": "%Content",
+      "events": "DetailLifecycle",
+      "watch": [
+        "inventory",
+        "coins",
+        "rules",
+        "config"
+      ],
+      "nodes": {
+        "Content": "Control",
+        "Gold": "Label",
+        "Iron": "TextureRect",
+        "Silver": "TextureRect",
+        "ItemTitle": "Label",
+        "Quantity": "Label",
+        "Reward": "Label",
+        "UseButton": "Button",
+        "Back": "Button"
+      },
+      "signals": {
+        "%UseButton.pressed": "UseItem",
+        "%Back.pressed": "back"
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 {
   "sources": [
-    "bootstrap/input/plot_hit.lin",
-    "gameplay/field/meadow.lin"
+    "features/battle/view_input.lin",
+    "features/battle/model_map.lin"
   ],
   "points": 8,
   "assisted": 70,

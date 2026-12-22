@@ -70,7 +70,7 @@ fun BenchTower() {
 	}
 	let file = output+"/data.json"
 	Write(file,"{\"lin\":"+Quote(Version())+",\"engine\":"+Quote(Field(Spec("godot"),"commit"))+
-		",\"dll\":"+Quote(Digest(Binary(g)))+",\"scene\":"+Quote(Digest(path+"/godot/view/battlefield.tscn"))+
+		",\"dll\":"+Quote(Digest(Binary(g)))+",\"scene\":"+Quote(Digest(path+"/godot/features/battle/battlefield.tscn"))+
 		",\"probe\":"+Quote(Digest("tests/runtime/tower_profile.lin"))+",\"rows\":["+String.Join(rows,",")+"]}")
 	Require(Items(Json(file).Get("rows")).Len() == 27,file)
 	Println("Tower unchanged layout: "+TowerMedian(screen)+" ns/poll (median)")
