@@ -106,6 +106,7 @@ test('a moved game can rehearse, update and keep its identity without leaking pr
     assert.deepEqual(fingerprints(relocated),locked)
     fs.renameSync(inside(tmp,relocated+'/games/'+id),inside(tmp,game))
     write(game+'/docs/note.md','authored')
+    write(game+'/framework_rules.md',read(game+'/framework_rules.md')+'\n团队补充约定\n')
     write(editor+'/.godot/local','cache')
     // The Godot editor saves the default horizontal orientation implicitly.
     const displayFile=editor+'/project.godot'
@@ -178,6 +179,10 @@ function checkHostPackage(entries) {
 }
 
 function independentGame(game) {
+    assert.equal(read(game+'/framework_rules.md'),read('docs/framework_rules.md'))
+    const editor=json(game+'/tests/editor.json')
+    const entry=read(game+'/game/bootstrap/main.lin')
+    for (const field of ['hover','definition','completion']) assert(entry.includes(editor[field]),field)
     assert.equal(json(game+'/game.json').require_tables,false)
     assert(!exists(game+'/bin/config'))
     assert.match(read(game+'/game/bootstrap/main.lin'),/ValidateTables\(tables: \^cfg\.Tables\) -> Bool \{ true \}/)
@@ -225,6 +230,8 @@ test('just new --output creates an isolated, locked game without overwriting a d
     assert.match(read(project+'/game/bootstrap/main.lin'),/NewGame\(root: godot\.Node, tables: \^cfg\.Tables\)/)
     assert.match(read(project+'/godot/project.godot'),/viewport_width=1080\r?\nwindow\/size\/viewport_height=1920/)
     assert.match(read(project+'/godot/project.godot'),/window\/handheld\/orientation=1/)
+    assert(read(game+'/README.md').includes('](games/my_game/framework_rules.md)'))
+    assert(read(game+'/AGENTS.md').includes('framework_rules.md'))
     assert.match(read(game+'/justfile'),/exec test my_game/)
     assert.match(read(game+'/justfile'),/exec gen-view my_game/)
     // The framework checkout keeps local games private. Its standalone SDK
@@ -232,7 +239,7 @@ test('just new --output creates an isolated, locked game without overwriting a d
     const git=(args)=>spawnSync('git',args,{cwd:game,windowsHide:true,encoding:'utf8'})
     const init=git(['init','--quiet','--initial-branch=main'])
     assert.equal(init.status,0,init.stderr)
-    const tracked=['games/my_game/game.json','games/my_game/game/features/info/ui.json','games/my_game/game/bootstrap/main.lin',
+    const tracked=['games/my_game/framework_rules.md','games/my_game/game.json','games/my_game/game/features/info/ui.json','games/my_game/game/bootstrap/main.lin',
         'games/my_game/godot/main.tscn','games/my_game/hot/game_logic/.keep','vendor/framework-1.2.3.zip']
     const ignored=['games/my_game/godot/addons/godot_lin/ui/mount/ui_root.tscn','games/my_game/godot/addons/godot_lin/packages/manifest.json',
         'games/my_game/bin/config/data/catalog.json','bin/cache/a','keys/games/my_game/secret','framework/lin.toml']
@@ -248,6 +255,7 @@ test('just new --output creates an isolated, locked game without overwriting a d
     assert.equal(digest(sdk+'.zip'),lock.sha256)
     assert.deepEqual(json(sdk+'.json'),lock)
     const kit=readZip(sdk+'.zip')
+    assert.equal(kit.get('docs/framework_rules.md').read().toString(),read(project+'/framework_rules.md'))
     checkHostPackage(kit)
     assert(kit.has('sdk.just') && kit.has('plugins/godot-lin-binding/src/scene.lin'))
     assert(kit.has('plugins/godot-lin-binding/tools/bindgen/host_api.lin'))
@@ -259,9 +267,11 @@ test('just new --output creates an isolated, locked game without overwriting a d
     for(const name of kit.keys()) assert(!/^(keys|bin|games|examples|data)\//.test(name),name)
     for(const file of ['games/my_game','bin/editor/projects.json','bin/dist','keys'])
         assert(!exists(checkout+'/'+file),file)
+    write(project+'/framework_rules.md','keep team rules')
     write(project+'/game.json','keep my edits')
     create(args,/Output already exists/)
     assert.equal(read(project+'/game.json'),'keep my edits')
+    assert.equal(read(project+'/framework_rules.md'),'keep team rules')
     create(['--output'],/missing value/)
     create(['--output','..','--output','../other'],/cannot be passed more than once/)
     create(['--output','../wrong','extra'],/extra argument/)

@@ -2,14 +2,16 @@
 
 在根目录执行 `just setup`。`just check --api --blank` 隔离验证绑定与空工程，不向 `games/` 写入游戏。下文的 `my_game` 代表自己的[项目 ID](naming.md)。
 
+建项完成后，先阅读 `games/my_game/framework_rules.md`。这份[开发规范](framework_rules.md)与游戏源码一起维护，独立工程在首次恢复 SDK 前就能阅读。团队可以补充自己的约定。升级框架后，对照 `docs/framework_rules.md` 按需合并新版规范。
+
 **独立目录**　要把游戏作为单独的项目维护，指定一个尚不存在的目录。下面的命令会生成带[SDK 版本锁](framework.md#独立仓库)的竖屏工程。
 
 ```text
 just new my_game --orientation portrait --output ../my_game
 cd ../my_game
 just setup
+just test-editor
 just build
-just test
 just run
 ```
 
@@ -19,8 +21,8 @@ just run
 
 ```text
 just new my_game
+just test-editor my_game
 just build my_game
-just test my_game
 just run my_game
 ```
 
@@ -30,7 +32,7 @@ just run my_game
 
 用 `just validate my_game` 确认配置。出现 `Automatic rotation requires ui_mount` 时，检查 `features` 是否包含 `ui_mount`，并确认 `main.tscn` 已接入双根场景。切回固定方向时，若其他功能也用重力或加速度计，请保留相应传感器设置。
 
-用 `just new` 直接创建空工程。默认只显示深色背景。`godot/main.tscn` 的 `UIRoot` 直接引用框架资源，游戏目录只维护自己的入口、状态、规则、场景和配置。先用 `just test my_game` 检查启动、设置页和档位，再逐步添加内容。独立项目用 `just test`。
+用 `just new` 直接创建空工程。默认只显示深色背景。`godot/main.tscn` 的 `UIRoot` 直接引用框架资源，游戏目录只维护自己的入口、状态、规则、场景和配置。日常使用 `just test-editor my_game` 验证源码跳转、调试与断点。独立项目用 `just test-editor`。
 
 **新项目从版本 0 开始。** 随包代码放在 `game/`。`game/rules/game_logic.lin` 只提供用于首版更新自测的 `Revision()`。`hot/` 下各目录仅保留 `.keep`，发布规则修复时才添加版本文件。Tower 保留两个演示更新，用于验证切换与回退。
 

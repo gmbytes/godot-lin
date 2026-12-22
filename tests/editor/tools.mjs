@@ -155,6 +155,19 @@ test('workspace rejects reverse imports, name collisions, broken and cyclic page
     put(ui,'{"pages":{}}')
     run(null,'gen-view')
     assert(!fs.existsSync(nodes)&&!fs.existsSync(other))
+    // Feed the actual guide's JSON into the editor generator to catch stale API examples.
+    const guide=read(tmp.dir+'/games/blank/framework_rules.md')
+    const example=guide.match(/```json\r?\n([\s\S]*?)\r?\n```/)
+    assert(example,'Missing UI declaration in the game guide')
+    put('games/blank/game/features/bag/ui.json',example[1])
+    put('games/blank/godot/features/bag/ui_detail.tscn','[gd_scene format=3]\n[node name="ItemDetail" type="Control"]\n'+
+        '[node name="Title" type="Label" parent="."]\nunique_name_in_owner = true\n'+
+        '[node name="Back" type="Button" parent="."]\nunique_name_in_owner = true\n')
+    run(null,'gen-view')
+    for(const symbol of ['ItemDetailPage','IsBagCommand','DetailLifecycle','WATCH_INVENTORY']) assert(read(api).includes(symbol),symbol)
+    const bag=read(output+'src/ui_bag/_views.lin')
+    assert.match(bag,/ItemDetailView\(\)/)
+    assert.match(bag,/pub title: godot\.Label/)
     put('games/blank/ui.json','{"pages":{}}')
     run(/Move page declarations/)
     fs.unlinkSync(tmp.dir+'/games/blank/ui.json')

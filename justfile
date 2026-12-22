@@ -113,7 +113,7 @@ list: _tools
 paths *$LIN_ARGS: _tools
     {{tool}} paths
 
-# 直接从框架创建无玩法空工程，--orientation auto 自动横竖屏，--output <目录> 独立工程
+# 创建空工程并附带开发规范，--orientation auto 自动横竖屏，--output <目录> 独立工程
 [arg('LIN_NEW_ORIENTATION', long='orientation')]
 [arg('LIN_NEW_OUTPUT', long='output')]
 [arg('LIN_NEW_HELP', long='help', short='h', value='1')]

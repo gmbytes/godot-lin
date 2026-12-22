@@ -191,9 +191,10 @@ fun Create(id: String, path: String, orientation: String) {
 	Dir(Parent(path))
 	if path == "games/" + id { PublishGame(id,temp,path) } else { Rename(temp,path,false) }
 	Println(Absolute(path) + " · " + orientation)
+	Println("游戏开发规范 " + Absolute(path + "/" + FRAMEWORK_RULES))
 	Println("Edit " + path + "/godot/main.tscn or " + path + "/game/bootstrap/main.lin")
 	Println("Optional Excel tables: set the lin-xlsx-config client to " + Absolute(path))
-	Println("just run " + id + "    |    just test " + id + "    |    just debug " + id)
+	Println("just test-editor " + id + "    |    just run " + id + "    |    just debug " + id)
 }
 
 fun ShowPaths(id: String, platform: String) {

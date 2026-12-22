@@ -88,8 +88,9 @@ fun CreateStandalone(id: String, orientation: String, output: String) {
 	RemoveTree(tmp)
 	Require(ok, "Cannot create standalone project. Choose a new writable directory: " + dest)
 	Println(dest + " · " + orientation + " · " + Base(sdk))
+	Println("游戏开发规范 " + dest + "/games/" + id + "/" + FRAMEWORK_RULES)
 	Println("cd " + Quote(dest))
 	Println("just setup")
-	Println("just test")
+	Println("just test-editor")
 	Println("just run")
 }

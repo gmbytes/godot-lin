@@ -126,13 +126,15 @@ just wechat-targets tower
 
 ## 创建自己的游戏
 
+两种建项方式都会把[游戏开发规范](docs/framework_rules.md)写到 `games/<id>/framework_rules.md`，与 `game.json` 同级。规范涵盖模块划分、Godot 场景与 Lin 的职责、页面生命周期、存档、热更新和提交检查。可在文末补充团队约定，框架升级会保留这份文件。
+
 **独立游戏**　在框架根目录执行第一条命令，直接在同级目录创建 1080 × 1920 的竖屏工程。进入新目录后，Just 命令自动使用该游戏的 ID。
 
 ```text
 just new my_game --orientation portrait --output ../my_game
 cd ../my_game
 just setup
-just test
+just test-editor
 just run
 ```
 
@@ -147,7 +149,7 @@ just run
 ```text
 just new my_game
 just validate my_game
-just test my_game
+just test-editor my_game
 just run my_game
 ```
 

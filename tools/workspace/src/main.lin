@@ -54,6 +54,7 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			Println("just setup [--core | game] | just check [--api] [--blank [--orientation landscape|portrait|auto]]")
 			Println("just new <game> [--orientation landscape|portrait|auto] [--output <directory>]")
 			Println("  just new my_game --orientation portrait --output ../my_game")
+			Println("  游戏开发规范随 game.json 创建在 games/<game>/"+FRAMEWORK_RULES)
 			Println("  just update-framework ../my_game   (check with the current framework)")
 			Println("just gen-view <game> | just validate <game>")
 			Println("just migrate <game> [--orientation landscape|portrait|auto]")

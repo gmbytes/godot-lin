@@ -53,6 +53,11 @@ try {
     // Windows and Web must work without a source checkout or locally rebuilt compiler.
     const compilerSource=dir+'/bin/deps/sources/lin_'+spec.lin.version.replaceAll('.','_')
     const src=dir+'/games/'+id
+    const rules=src+'/framework_rules.md'
+    const gameRules=game+'/framework_rules.md'
+    assert.equal(read(rules),read(fs.existsSync(gameRules)?gameRules:'docs/framework_rules.md'))
+    assert(read(dir+'/README.md').includes('](games/'+id+'/framework_rules.md)'))
+    write(rules,read(rules)+'\n团队补充约定\n')
     const old=hashGame(src)
     const vendor=dir+'/vendor'
     const active=()=>json(dir+'/framework.lock.json').version

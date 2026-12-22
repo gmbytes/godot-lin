@@ -36,6 +36,7 @@ framework/host/            按平台编入游戏的宿主源码
 examples/tower/            仓库示例
 games/<game_id>/           自建游戏，结构与示例相同
   game.json                标题、包名、版本和配置映射
+  framework_rules.md       随建项复制的开发规范，可补充团队约定
   game/
     bootstrap/main.lin     游戏入口、命令分派
     common/                可选的模块间通用能力

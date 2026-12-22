@@ -41,7 +41,8 @@ fun StandaloneSource(id: String, game: String, dir: String, sdk: String) {
 		ignore.Append(line+"\n")
 	}
 	Write(dir+"/.gitignore",ignore.Build()+"\n# Managed by just setup\n/framework/\n/tools/\n/tests/\n/docs/\n/plugins/\n/sdk.just\n/godot_lin.code-workspace\n!/vendor/framework-*.zip\n")
-	let intro = "# "+id+"\n\n游戏目录为 games/"+id+"。用 just setup 校验并恢复框架，再用 just test 验证，或用 just run 启动。\n\n"
+	let rules = "games/"+id+"/"+FRAMEWORK_RULES
+	let intro = "# "+id+"\n\n请先阅读[游戏开发规范]("+rules+")，可在文末补充团队约定。游戏目录为 `games/"+id+"/`。运行 `just setup` 恢复框架，用 `just test-editor` 验证编辑器，或用 `just run` 启动。\n\n"
 	var guide = "开发时运行 just dev，使用 just validate 检查配置和资源。独立工程会自动传入游戏名。恢复后可阅读 [框架手册](docs/framework.md)。\n\n"
 	guide += "在 games/"+id+"/godot/main.tscn 编辑世界，在 game/bootstrap/main.lin 编写入口。在 game/features/<模块>/ui.json 声明页面，用 just gen-view 检查[生成绑定](docs/ui.md)。开发时只编辑游戏自己的文件。\n\n"
 	guide += if TablesRequired(game) { "本游戏依赖 games/"+id+"/bin/config，清理后请重新导出。" } else { "没有表也可启动。" }
@@ -60,6 +61,8 @@ fun StandaloneSource(id: String, game: String, dir: String, sdk: String) {
 		if IgnoreSource(file) || HasSuffix(file.ToLower(),[".exe",".dll",".so",".dylib",".pdb",".apk",".lbc",".linmeta",".zip",".wasm",".log",".tmp"]) { continue }
 		PublicCopy("games/"+id+file.Slice(game.Len(),file.Len()),file,dir)
 	}
+	// A pre-existing game may not have a project guide. Fill only the exported copy.
+	if !fs.Exists(dir+"/"+rules) { PublicCopy(rules,"docs/"+FRAMEWORK_RULES,dir) }
 }
 
 fun ExportSdk(standalone: Bool) {

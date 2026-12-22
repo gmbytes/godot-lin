@@ -2,6 +2,8 @@
 //! remain in the framework and are assembled by the same pipeline for every game.
 import std.strings
 
+const FRAMEWORK_RULES = "framework_rules.md"
+
 fun DefaultFeatures() -> List[String] {
     ["ui_mount","settings","confirm","loading","retry"]
 }
@@ -88,6 +90,8 @@ fun GameEntry() -> String {
 fun InitGame(folder: String,id: String,orientation: String) {
     Require(ValidID(id),"Invalid game ID: "+id)
     Write(folder+"/game.json",EmptyManifest(id,orientation))
+    // This copy belongs to the game. SDK refreshes must never replace team edits.
+    Copy("docs/"+FRAMEWORK_RULES,folder+"/"+FRAMEWORK_RULES)
     Write(folder+"/godot/project.godot",ProjectSettings(id,orientation))
     Write(folder+"/godot/main.tscn",EmptyScene())
     Write(folder+"/game/bootstrap/main.lin",GameEntry())
@@ -97,6 +101,7 @@ fun InitGame(folder: String,id: String,orientation: String) {
     for group in Groups() { Write(folder+"/resources/"+group+"/.keep","") }
     for module in ModuleNames() { Write(folder+"/hot/"+module+"/.keep","") }
     Write(folder+"/resources/config/plain.json","{\"version\":0}\n")
+    Write(folder+"/tests/editor.json","{\n  \"hover\": \"services.Profile\",\n  \"definition\": \"services.Profile\",\n  \"completion\": \"services.Profile\"\n}\n")
     Write(folder+"/tests/first_update.json","{\"module\":\"game_logic\",\"expression\":\"{ 0 }\",\"versions\":[\"{ 1 }\",\"{ 2 }\"],\"view\":1,\"index\":0,\"expected\":2}\n")
     Write(folder+"/tests/wasm.json","[{\"command\":[-1],\"kind\":1,\"view\":[0]}]\n")
     Write(folder+"/tests/touch.json","{\"clearColor\":[9,21,33],\"steps\":[{\"wait\":\"LIN_GAME_READY\"}],\"expect\":[\"LIN_GAME_READY\"]}\n")
