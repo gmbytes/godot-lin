@@ -1,0 +1,31 @@
+//! just new --config-demo. The Hero and HeroLevel sheets share battle.xlsx.
+import cfg
+
+const HERO_ID = 101
+
+// Validate the candidate before replacing the active snapshot. Sheet order is irrelevant.
+@NoGC
+fun ValidateTables(tables: ^cfg.Tables) -> Bool {
+    if let .Some(hero) = tables.heroes.Get(HERO_ID) {
+        if hero.hp <= 0 || hero.name.Len() == 0 { return false }
+    } else { return false }
+    let levels = tables.heroLevel
+    if !levels.Has(HERO_ID,1) { return false }
+    for i in 0..levels.CountByHeroId(HERO_ID) {
+        if let .Some(row) = levels.ByHeroId(HERO_ID,i) {
+            if row.level <= 0 || row.attack <= 0 { return false }
+        } else { return false }
+    }
+    true
+}
+
+// Format text only at startup and after a successful reload.
+fun ConfigHint(tables: ^cfg.Tables, fallback: String) -> String {
+    if let .Some(hero) = tables.heroes.Get(HERO_ID) {
+        if let .Some(first) = tables.heroLevel.Get(hero.id,1) {
+            return hero.name+"  HP "+I64ToString(hero.hp)+"  ATK "+I64ToString(first.attack)+
+                "  Lv.1/"+I64ToString(tables.heroLevel.CountByHeroId(hero.id))
+        }
+    }
+    fallback
+}

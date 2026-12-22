@@ -3,6 +3,7 @@
   "product": "@ID@",
   "android_id": "org.godotengine.lin.@ID@",
   "internet": false,
+  "require_tables": false,
   "features": ["ui_mount", "settings", "confirm", "loading", "retry"],
   "display": {"orientation": "landscape"},
   "debug_view": ["x", "y", "radius", "score", "streak", "tick"],

@@ -191,17 +191,18 @@ fun RenderStarter(temp: String,id: String,orientation: String) {
 }
 
 // Prepare in an isolated directory. Only a workspace game needs a local editor index.
-fun PrepareStarter(temp: String, id: String, orientation: String) {
+fun PrepareStarter(temp: String, id: String, orientation: String, configDemo: Bool) {
 	CheckGame(STARTER)
 	_ = ServiceSources()
 	_ = GameSources(STARTER)
 	RenderStarter(temp,id,orientation)
+	if configDemo { PrepareConfigDemo(temp) }
 	let g = LoadGame(id,temp,temp + "/check","keys/tests/" + id,"windows")
 	Require(g.orientation == orientation, "Starter display mismatch")
 	_ = Collect(g,temp)
 }
 
-fun Create(id: String, path: String, orientation: String) {
+fun Create(id: String, path: String, orientation: String, configDemo: Bool) {
 	Require(ValidID(id) && !fs.Exists(path), "Game already exists or invalid name: " + id)
 	let pkg = "org.godotengine.lin." + id
 	for entry in Games() {
@@ -210,12 +211,17 @@ fun Create(id: String, path: String, orientation: String) {
 		Require(Field(Json(file),"android_id") != pkg,"Duplicate Android ID in " + file)
 	}
 	let temp = Temp("bin/games")
-	PrepareStarter(temp,id,orientation)
+	PrepareStarter(temp,id,orientation,configDemo)
 	Dir(Parent(path))
 	if path == "games/" + id { PublishGame(id,temp,path) } else { Rename(temp,path,false) }
 	Println(Absolute(path) + " · " + orientation)
 	Println("Edit " + path + "/fixed/gameplay/ or " + path + "/fixed/game_bootstrap/ui/home.lin")
-	Println("Optional Excel tables: set the godot-lin-config client to " + Absolute(path))
+	if configDemo {
+		Println("Edit lin-xlsx-config/bin/demo-sheets/xlsx/battle.xlsx")
+		Println("just --justfile ../lin-xlsx-config/justfile watch --config bin/demo-sheets/export.json --client "+Quote(Absolute(path)))
+	} else {
+		Println("Optional Excel tables: set the lin-xlsx-config client to " + Absolute(path))
+	}
 	Println("just run " + id + "    |    just test " + id + "    |    just debug " + id)
 }
 

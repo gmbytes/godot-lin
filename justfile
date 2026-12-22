@@ -109,11 +109,12 @@ list: _tools
 paths *$LIN_ARGS: _tools
     {{tool}} paths
 
-# 从模板新建游戏，--orientation auto 自动横竖屏，--output <目录> 创建带 SDK 版本锁的独立工程
+# 新建游戏，--orientation auto 自动横竖屏，--output <目录> 独立工程，--config-demo 接入多页 Excel 样例
 [arg('LIN_NEW_ORIENTATION', long='orientation')]
 [arg('LIN_NEW_OUTPUT', long='output')]
 [arg('LIN_NEW_HELP', long='help', short='h', value='1')]
-new $LIN_NEW_ORIENTATION='landscape' $LIN_NEW_OUTPUT=':workspace:' $LIN_NEW_HELP='' *$LIN_ARGS: _tools
+[arg('LIN_NEW_CONFIG_DEMO', long='config-demo', value='1')]
+new $LIN_NEW_ORIENTATION='landscape' $LIN_NEW_OUTPUT=':workspace:' $LIN_NEW_HELP='' $LIN_NEW_CONFIG_DEMO='' *$LIN_ARGS: _tools
     {{tool}} new
 
 # 用当前框架隔离验证移出的游戏目录。--apply 仅在签名匹配且测试通过后同步生成目录

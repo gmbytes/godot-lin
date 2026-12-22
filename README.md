@@ -22,7 +22,22 @@ git clone https://github.com/gmbytes/godot-lin.git
 cd godot-lin
 ```
 
-用 `just new` 创建的游戏自带 [Lin 配置加载和热重载](docs/plans/config_runtime.md)。没有 Excel 表也能启动。需要表时，将同级 `godot-lin-config` 的 `client` 指向含 `game.json` 的游戏目录，在工具目录执行 `just export`。游戏自动加载自己的 `bin/config`，业务通过 `game.tables.items.Get(1002)` 等接口同步查询。
+用 `just new` 创建的游戏自带 [Lin 配置加载和热重载](docs/plans/config_runtime.md)。没有 Excel 表也能启动。需要表时，将同级 [lin-xlsx-config](https://github.com/gmbytes/lin-xlsx-config) 的 `client` 指向含 `game.json` 的游戏目录，在工具目录执行 `just export`，或运行 `just watch` 监听 Excel 保存。游戏自动加载自己的 `bin/config`，业务通过 `game.tables.items.Get(1002)` 等接口同步查询。
+
+**用竖屏 Starter 体验 Excel 改表**。将 `lin-xlsx-config` 放在本仓库旁边，在本仓库执行以下命令。已有同名游戏时请换一个新名字。
+
+```text
+just new hero_demo --orientation portrait --config-demo
+just dev hero_demo
+```
+
+首次创建时自动生成或复用 `../lin-xlsx-config/bin/demo-sheets/xlsx/battle.xlsx`，将 `Hero` 和 `HeroLevel` 导入游戏。底部提示会显示骑士的生命、攻击和等级。另开一个终端，在本仓库执行以下命令，再把 `Hero` 页中 101 的 `hp` 从 500 改成 650 并保存。
+
+```text
+just --justfile ../lin-xlsx-config/justfile watch --config bin/demo-sheets/export.json --client ../godot-lin/games/hero_demo
+```
+
+查看[示例代码](framework/templates/config_demo/config_bridge.lin)和[配置查询指南](docs/plans/config_runtime.md#枚举嵌套奖励组合键与翻译表)。在配置工具目录执行一次 `just demo`，再运行 `just export --config bin/demo/export.json`，可单独体验枚举、嵌套奖励和翻译表。
 
 Tower 需要示例表。首次检出或清理 `examples/tower/bin/config` 后，在工具目录运行 `just export --client ../godot-lin/examples/tower`。空白工作区可先在工具目录执行一次 `just sample` 创建 `comm/xlsx` 样例和导出设置。
 

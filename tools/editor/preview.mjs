@@ -32,7 +32,7 @@ export function inputs(game) {
     assert(!Object.hasOwn(settings,'require_tables') || typeof settings.require_tables==='boolean','require_tables must be a boolean in game.json')
     if (settings.require_tables || fs.existsSync(inside(game,game+'/'+folder))) {
         const file=inside(game,game+'/'+folder+'data/catalog.json')
-        assert(fs.existsSync(file),'Missing '+file+'. Run just export in godot-lin-config with --client pointing to '+game)
+        assert(fs.existsSync(file),'Missing '+file+'. Run just export in lin-xlsx-config with --client pointing to '+game)
         const catalog=json(file)
         assert(/^[a-f0-9]{64}$/.test(catalog.release),'Invalid table release in '+file)
         tableRelease=catalog.release

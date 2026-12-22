@@ -28,7 +28,7 @@ pub fun Arrange(hud: godot.Node,a: services.LayoutSnapshot) {
     _ = hud.GetButton("%Settings").SetText(if compact { "Menu" } else { "Settings" })
     let labels = ["%Title","%Score","%Settings","%Record","%Hint"]
     let slots = [services.TOP_LEFT,services.TOP,services.TOP_RIGHT,services.BOTTOM_LEFT,services.BOTTOM]
-    let em = [3.9,3.5,if compact { 3.15 } else { 4.6 },5.1,10.6]
+    let em = [3.9,3.5,if compact { 3.15 } else { 4.6 },5.1,14.0]
     for i in 0..labels.Len() {
         let r = services.SlotRect(a,slots[i])
         let size = (if i < 2 { 19.0 } else { 15.0 })*dp*a.fontScale

@@ -1,11 +1,18 @@
 import cfg
 import src.gameplay.battle
 
+// Query by type ID, so designers can reorder the Tower sheet freely.
+@NoGC
+fun BaseDamage(tables: ^cfg.Tables,kind: I64) -> ?I64 {
+    let row = try tables.towers.Get(kind)
+    if row.damage <= 0 || row.damage > 10000 { return .None }
+    .Some(row.damage)
+}
+
+@NoGC
 fun ValidateTables(tables: ^cfg.Tables) -> Bool {
     for kind in 0..3 {
-        if let .Some(tower) = tables.towers.Get(kind) {
-            if tower.damage <= 0 || tower.damage > 10000 { return false }
-        } else { return false }
+        if (BaseDamage(tables,kind) ?? 0) == 0 { return false }
     }
     true
 }
@@ -13,7 +20,7 @@ fun ValidateTables(tables: ^cfg.Tables) -> Bool {
 fun TableTuning(tables: ^cfg.Tables) -> battle.Tuning {
     var damage: Array[I64,3] = Array.Zero()
     for kind in 0..3 {
-        if let .Some(tower) = tables.towers.Get(kind) { damage[kind] = tower.damage }
+        damage[kind] = BaseDamage(tables,kind) ?? 0
     }
     battle.ReadTuning(damage)
 }

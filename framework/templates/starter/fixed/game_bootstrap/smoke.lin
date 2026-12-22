@@ -42,6 +42,9 @@ fun RunSmoke(g: ^Game) {
     Expect(t,if catalog.Valid() { release.Len() == 64 } else { release == "" && cfg.Names().Len() == 0 },"mounted table snapshot")
     Expect(t,ReloadConfig(g) && g.tables.release == release,"reload current snapshot")
     Expect(t,g.hint == "Tap the moving star","localization")
+    let hint = ConfigHint(g.tables,g.hint)
+    Expect(t,godot.Obj(g.hud.GetLabel("%Hint").id).Call("get_text").Is(hint),"current config on HUD")
+    if release != "" { Trace("STARTER_CONFIG "+hint) }
     Expect(t,!services.Language("missing") && services.Text("not_found","fallback").Is("fallback"),"language fallback")
     Expect(t,services.PutValue("session/hp",godot.Int(17)) && services.Value("session/hp").Integer() == 17 && services.RemoveBranch("session") == 1 && !services.Value("session/hp").Valid(),"session values")
     Expect(t,services.SetPreference("probe",godot.Flag(true)) && services.Preference("probe").Boolean() && services.SetPreference("probe",godot.Nil()),"preferences")

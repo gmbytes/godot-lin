@@ -69,13 +69,13 @@ fun PublishAcrossDrives(src: String, dest: String) -> Bool {
 	false
 }
 
-fun CreateStandalone(id: String, orientation: String, output: String) {
+fun CreateStandalone(id: String, orientation: String, output: String, configDemo: Bool) {
 	Require(ValidID(id),"Invalid game ID: " + id)
 	let dest = StandalonePath(output)
 	let tmp = Temp(CACHE)
 	let game = tmp + "/template"
 	let source = tmp + "/source"
-	PrepareStarter(game,id,orientation)
+	PrepareStarter(game,id,orientation,configDemo)
 	let sdk = StageSdk(tmp,"")
 	StandaloneSource(id,game,source,sdk)
 	CheckGameLayout(source+"/games/"+id)

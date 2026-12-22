@@ -278,7 +278,7 @@ fun LightAndTint(root: godot.Node) -> Bool {
 
 ## 配置表如何更换
 
-`just new` 已接入[配置宿主](../framework/templates/game_host/config.lin)。没有导出表时，游戏持有一份空快照。把 `godot-lin-config` 的 `client` 指向本游戏的 `game.json` 所在目录，在工具目录运行 `just export`。下次构建会自动引入游戏自己的 `bin/config`。例如，导出含 `id` 和 `price` 的 `items.xlsx` 后可以直接同步查询。
+`just new` 已接入[配置宿主](../framework/templates/game_host/config.lin)。没有导出表时，游戏持有一份空快照。把 [lin-xlsx-config](https://github.com/gmbytes/lin-xlsx-config) 的 `client` 指向本游戏的 `game.json` 所在目录，在工具目录运行 `just export`。下次构建会自动引入游戏自己的 `bin/config`。例如，导出含 `id` 和 `price` 的 `items.xlsx` 后可以直接同步查询。
 
 ```lin
 if let .Some(item) = game.tables.items.Get(1002) {

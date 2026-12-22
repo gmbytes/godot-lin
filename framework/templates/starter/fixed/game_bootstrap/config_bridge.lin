@@ -1,9 +1,8 @@
 //! The reader has checked types, keys and references. Add game-specific checks here.
 import cfg
 
+@NoGC
 fun ValidateTables(tables: ^cfg.Tables) -> Bool { true }
 
-// Refresh derived values only after the entire update has committed.
-fun OnConfigChanged(game: ^Game, oldRelease: String, newRelease: String) {
-    game.dirty = true
-}
+// Read the current snapshot here. The default Starter also works without XLSX.
+fun ConfigHint(tables: ^cfg.Tables, fallback: String) -> String { fallback }

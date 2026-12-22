@@ -295,6 +295,10 @@ fun CheckPreload(c: ^Checks) {
 fun RunSmoke(g: ^Game) {
     let c = box Checks{}
     Check(c,ReloadConfig(g) && g.tables.towers.Has(0) && g.tables.towers.Count() >= 3,"reload generated tables")
+    for kind in 0..3 {
+        let base = BaseDamage(g.tables,kind) ?? 0
+        Check(c,base > 0 && g.play.b.tuning.damage[kind*4+1] == battle.Power(base,1),"configured tower power "+N(kind))
+    }
     if let .Some(wind) = g.tables.towers.Get(0) {
         Check(c,wind.damage == g.play.b.tuning.damage[1],"generated tower damage")
     } else { Check(c,false,"missing tower") }

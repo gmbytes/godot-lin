@@ -138,7 +138,8 @@ pub fun Refresh(hud: godot.Node,g: Status,marker:PlotMarker,point:services.UIPro
     SyncMarker(marker,g,point,detail)
     if detail {
         let unit = b.guards[g.slot]
-        _ = hud.GetLabel("%Unit").SetText(Title(unit.kind)+"\nLv. "+N(unit.rank))
+        let power = b.tuning.damage[unit.kind*4+unit.rank]
+        _ = hud.GetLabel("%Unit").SetText(Title(unit.kind)+"\nLv."+N(unit.rank)+"  攻 "+N(power))
     }
     _ = hud.GetButton("%Pause").SetText(if g.paused { "继续" } else { "暂停" })
     _ = hud.GetButton("%Go").SetText(Primary(g))

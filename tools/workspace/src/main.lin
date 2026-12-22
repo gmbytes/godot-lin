@@ -14,6 +14,7 @@ struct Options {
 	simulate: Bool = false
 	fresh: Bool = false
 	starter: Bool = false
+	configDemo: Bool = false
 	stress: Bool = false
 	emulator: Bool = false
 	watch: Bool = false
@@ -52,12 +53,16 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		}
 		if arg == "--help" || arg == "-h" {
 			Println("just setup [--core | game] | just check [--api] [--starter [--orientation landscape|portrait|auto]]")
-			Println("just new <game> [--orientation landscape|portrait|auto] [--output <directory>]")
+			Println("just new <game> [--orientation landscape|portrait|auto] [--output <directory>] [--config-demo]")
 			Println("just migrate <game> [--orientation landscape|portrait|auto]")
 			Println("just build|run|test|export|preview|patch|bench|probe <game> [-p platform]")
 			Println("just services <game> [--stress]")
 			Println("just --list")
 			os.Exit(0)
+		}
+		if arg == "--config-demo" && cmd == "new" {
+			opt.configDemo = true
+			continue
 		}
 		if arg == "--core" && cmd == "setup" {
 			opt.core = true
@@ -156,7 +161,7 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 		opt.id = arg
 	}
 	if cmd == "new" {
-		Require(opt.id != "", "just new <game> [--orientation landscape|portrait|auto] [--output <directory>]")
+		Require(opt.id != "", "just new <game> [--orientation landscape|portrait|auto] [--output <directory>] [--config-demo]")
 		if opt.orientation == "" { opt.orientation = "landscape" }
 	}
 	if cmd == "setup" {
@@ -275,6 +280,7 @@ pub fun Main() -> I64 {
 	if cmd == "new" {
 		// Just exports named options separately so a quoted path is always one argument.
 		if os.Env("LIN_NEW_HELP") == "1" { input.Push("--help") }
+		if os.Env("LIN_NEW_CONFIG_DEMO") == "1" { input.Push("--config-demo") }
 		let output = os.Env("LIN_NEW_OUTPUT")
 		let direction = os.Env("LIN_NEW_ORIENTATION")
 		if output != "" || direction != "" {
@@ -324,9 +330,9 @@ pub fun Main() -> I64 {
 	}
 	if cmd == "new" {
 		if opt.output != "" {
-			CreateStandalone(opt.id, opt.orientation, opt.output)
+			CreateStandalone(opt.id, opt.orientation, opt.output, opt.configDemo)
 		} else {
-			Create(opt.id, GamePath(opt.id), opt.orientation)
+			Create(opt.id, GamePath(opt.id), opt.orientation, opt.configDemo)
 		}
 		return 0
 	}
