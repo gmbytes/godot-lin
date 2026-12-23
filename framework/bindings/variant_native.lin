@@ -2,7 +2,7 @@
 @file:NoGC
 @file:When(BuildTarget.ARCH != .Wasm32)
 @file:Unsafe
-import std.ffi
+import core.ffi
 import core.simd
 
 @ReprC

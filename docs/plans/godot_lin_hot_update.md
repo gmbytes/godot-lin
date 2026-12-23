@@ -89,7 +89,7 @@ _ = button.SetDisabled(false)
 | 输入 | 生成和检查 |
 |---|---|
 | `--dump-gdextension-interface-json` | `gdextension_interface.json` 描述 C 类型、句柄、回调与函数签名。生成 `abi.lin` 和 `interface.lin`，核对 8 个结构体、72 个字段偏移、35 个 C 接口。原生 64 位布局在启动时用 `SizeOf` 和 `OffsetOf` 复核。 |
-| `--dump-extension-api` | `extension_api.json` 提供精度、类型大小、继承、方法参数和哈希。校验 1,102 个基础 MethodBind 哈希与 6 个内置容器方法。生成 `values.lin`、`codes.lin`、`tables.lin`、`routes.lin`、`scene.lin` 及宿主数据 `schema.json`。选择 93 个类、400 组属性和 50 个信号。 |
+| `--dump-extension-api` | `extension_api.json` 提供精度、类型大小、继承、方法参数和哈希。校验 1,138 个基础 MethodBind 哈希与 6 个内置容器方法。生成 `values.lin`、`codes.lin`、`tables.lin`、`routes.lin`、`scene.lin` 及宿主数据 `schema.json`。选择 115 个类、411 组属性和 50 个信号。 |
 
 按需生成的 `*Api` 与场景绑定使用同一个[生成器](../../plugins/godot-lin-binding/tools/bindgen/)。工作区传入 `api_classes` 和目标平台，输出进入临时构建目录。相同方法的基础绑定与按需接口共用已解析的 MethodBind。原生以临时名称查找其他方法，首次解析后只保留方法地址和类标签。动态和变参调用保留 Variant。
 

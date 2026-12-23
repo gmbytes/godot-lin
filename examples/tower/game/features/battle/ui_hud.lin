@@ -4,8 +4,9 @@ import services
 import src.gameplay.battle
 import src.ui
 
-pub const CARD = 2020
-pub const DROP = 2030
+pub fun HudConfig() -> ui.Config {
+    ui.Config{layer:.Main; watch:ui.WATCH_STATS | ui.WATCH_COINS | ui.WATCH_RULES | ui.WATCH_CONFIG}
+}
 
 pub struct Status {
     pub b: ^battle.Battle
@@ -35,24 +36,10 @@ pub fun Rule(nodes: HudNodes,i: I64) -> godot.Button {
     if i == 0 { nodes.initial } else if i == 1 { nodes.bloom } else { nodes.solar }
 }
 
-// A drag spans button_down and button_up. Ordinary pressed signals are generated.
-pub fun BindDrag(hud: godot.Node) -> Bool {
+// Keep theme overrides local to this game session.
+pub fun PrepareTheme(hud: godot.Node) {
     let root = godot.Obj(hud.id)
     _ = root.Call("set_theme",root.Call("get_theme").Call("duplicate"))
-    let controls = HudView()
-    let buttons: Array[godot.Button,3] = [controls.wind,controls.frost,controls.flame]
-    for i in 0..3 {
-        let button = buttons[i]
-        if !button.ButtonDown().Connect(godot.Callable.New(services.Host(),(CARD+i) as I32)) ||
-            !button.ButtonUp().Connect(godot.Callable.New(services.Host(),(DROP+i) as I32)) { return false }
-    }
-    true
-}
-
-pub fun PlotIndex(op: I64) -> I64 {
-    let actions: Array[I64,8] = [ui.SelectPlot0,ui.SelectPlot1,ui.SelectPlot2,ui.SelectPlot3,ui.SelectPlot4,ui.SelectPlot5,ui.SelectPlot6,ui.SelectPlot7]
-    for i in 0..actions.Len() { if actions[i] == op { return i } }
-    -1
 }
 
 fun Primary(g: Status) -> String {
@@ -122,7 +109,7 @@ fun RefreshSummary(nodes: HudNodes,b: ^battle.Battle,stacked: Bool) -> Bool {
     nodes.summary.SetText(summary)
 }
 
-pub fun Refresh(hud: godot.Node,g: Status,marker:PlotMarker,point:services.UIProjection) {
+pub fun Refresh(g: Status,marker:PlotMarker,point:services.UIProjection) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let b = g.b
@@ -131,7 +118,7 @@ pub fun Refresh(hud: godot.Node,g: Status,marker:PlotMarker,point:services.UIPro
     let speed = N(g.speed)+"×"
     _ = nodes.auto.SetText(autoLabel)
     _ = nodes.speed.SetText(speed)
-    _ = hud.GetNode("%Menu").AsCanvasItem().SetVisible(g.menu && g.layout.ready && g.modal == 0)
+    _ = nodes.menu.SetVisible(g.menu && g.layout.ready && g.modal == 0)
     if g.menu {
         _ = nodes.quickAuto.SetText(autoLabel)
         _ = nodes.quickSpeed.SetText(speed)
@@ -142,7 +129,7 @@ pub fun Refresh(hud: godot.Node,g: Status,marker:PlotMarker,point:services.UIPro
     let right = services.SlotRect(g.layout,services.RIGHT)
     let detail = g.slot >= 0 && g.layout.ready && g.modal == 0 && right.h > g.layout.touch*6.0 &&
         g.layout.field.w <= services.SlotRect(g.layout,services.CENTER).w
-    _ = hud.GetNode("%Detail").AsCanvasItem().SetVisible(detail)
+    _ = nodes.detail.SetVisible(detail)
     SyncMarker(marker,g,point,detail)
     if detail {
         let unit = b.guards[g.slot]
@@ -160,6 +147,6 @@ pub fun Refresh(hud: godot.Node,g: Status,marker:PlotMarker,point:services.UIPro
         _ = Rule(nodes,i).SetPressedNoSignal(g.profile == i)
     }
     let text = if g.device != "" { g.device } else { g.message }
-    _ = hud.GetNode("%Notice").AsCanvasItem().SetVisible(g.layout.ready && text != "")
+    _ = nodes.notice.SetVisible(g.layout.ready && text != "")
     _ = nodes.message.SetText(text)
 }

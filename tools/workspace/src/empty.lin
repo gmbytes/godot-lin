@@ -40,7 +40,7 @@ fun EmptyTargets(cmd: String, target: String) {
 		all.Push("macos")
 		all.Push("ios")
 	}
-	Require(target == "" || Has(all, target), "Expected one of " + String.Join(all, ", "))
+	Require(target == "" || Has(all, target), "Expected one of " + String.Join(all.AsSlice(), ", "))
 	EmptyProject()
 	for platform in all {
 		if target != "" && platform != target { continue }
@@ -97,7 +97,7 @@ fun EmptyMac() {
 		let settings = ["[preset.0.options]","custom_template/release="+template,"custom_template/debug="+template,
 			"binary_format/architecture=\"arm64\"","application/bundle_identifier=\"org.godotengine.lin.emptyprobe\"",
 			"codesign/codesign=0","notarization/notarization=0","debug/export_console_wrapper=0"]
-		Write(src+"/export_presets.cfg",preset+String.Join(settings,"\n")+"\n")
+		Write(src+"/export_presets.cfg",preset+String.Join(settings.AsSlice(),"\n")+"\n")
 		let dest = tmp+"/empty_probe.zip"
 		ImportProject(src,base+"/import.log")
 		Run(Engine(),["--headless","--path",src,"--export-release","macOS",Absolute(dest)],"",base+"/export.log")

@@ -1,0 +1,54 @@
+//! Deterministic, read-only inventory for humans, editors and AI tools. The
+//! compiler never reads this output. Paths are relative to the game directory.
+import std.strings
+import viewgen
+
+fun HookLocation(h: viewgen.Handler, dir: String, file: String) -> String {
+    let source = if h.controller { dir+"controller.lin" } else { file }
+    ",\"source\":"+Quote(source)+",\"line\":"+h.line.ToString()+",\"game\":"+h.game.ToString()
+}
+
+fun ViewManifest(pages: List[viewgen.Page]) -> String {
+    let rows: List[String] = []
+    let types: List[String] = []
+    let seen: Set[String] = Set.New()
+    for p in pages {
+        if p.owner == "" { continue }
+        let dir = "game/features/"+p.owner+"/"
+        let file = dir+"ui_"+p.name+".lin"
+        let prefix = viewgen.Pascal(p.name)
+        let hooks: List[String] = []
+        let fields: List[String] = []
+        let watch: List[String] = []
+        for topic in p.watch { watch.Push(Quote(topic)) }
+        for h in p.hooks {
+            hooks.Push("{\"name\":"+Quote(h.name)+",\"phase\":"+Quote(h.method)+",\"payload\":"+Quote(h.payload)+HookLocation(h,dir,file)+"}")
+        }
+        for f in p.fields {
+            // Describe available signatures once per Godot class. Each node
+            // lists only the callbacks that this build will actually bind.
+            if !seen.Has(f.kind) {
+                seen.Add(f.kind)
+                let options: List[String] = []
+                for h in f.available {
+                    options.Push("{\"signal\":"+Quote(h.signal)+",\"suffix\":"+Quote(h.method)+",\"payload\":"+Quote(h.payload)+"}")
+                }
+                types.Push("    "+Quote(f.kind)+":["+String.Join(options.AsSlice(),",")+"]")
+            }
+            let connections: List[String] = []
+            for h in f.handlers {
+                connections.Push("{\"signal\":"+Quote(h.signal)+",\"handler\":"+Quote(h.name)+",\"payload\":"+Quote(h.payload)+HookLocation(h,dir,file)+"}")
+            }
+            let origin = if f.origin == p.scene { "" } else { ",\"scene\":"+Quote("godot/"+f.origin.Slice(6,f.origin.Len())) }
+            fields.Push("      {\"field\":"+Quote(f.name)+origin+",\"type\":"+Quote(f.kind)+",\"path\":"+Quote(f.path)+",\"line\":"+f.line.ToString()+
+                ",\"prefix\":"+Quote(prefix+"On"+viewgen.Pascal(f.name))+",\"connections\":["+String.Join(connections.AsSlice(),",")+"]}")
+        }
+        rows.Push("    {\"page\":"+Quote(p.name)+",\"feature\":"+Quote(p.owner)+",\"scene\":"+Quote("godot/"+p.scene.Slice(6,p.scene.Len()))+
+            ",\"source\":"+Quote(file)+",\"view\":"+Quote(if p.fields.Len()>0 { prefix+"View" } else { "" })+
+            ",\"layer\":"+Quote(p.layer)+",\"mount\":"+Quote(p.mount)+",\"modal\":"+p.modal.ToString()+",\"cache\":"+p.cache.ToString()+
+            ",\"focus\":"+Quote(p.focus)+",\"content\":"+Quote(p.content)+",\"argument\":"+Quote(p.arg)+
+            ",\"watch\":["+String.Join(watch.AsSlice(),",")+"],\n     \"hooks\":["+String.Join(hooks.AsSlice(),",")+"],\n     \"nodes\":[\n"+
+            String.Join(fields.AsSlice(),",\n")+"\n    ]}")
+    }
+    "{\n  \"schema\":1,\n  \"marker\":\"@lin\",\n  \"signals\":{\n"+String.Join(types.AsSlice(),",\n")+"\n  },\n  \"pages\":[\n"+String.Join(rows.AsSlice(),",\n")+"\n  ]\n}\n"
+}

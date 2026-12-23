@@ -10,7 +10,7 @@ import process
 fun ExternalInput(path: String, relative: String, skip: List[String], copyTo: String, hashes: StringBuilder) {
 	CheckLink(path)
 	hashes.Append(relative + "\0")
-	if fs.IsDirectory(Disk(path)) {
+	if fs.IsDir(Disk(path)) {
 		hashes.Append("dir\0")
 		if copyTo != "" { Dir(copyTo + "/" + relative) }
 		for name in Entries(path) {
@@ -33,7 +33,7 @@ fun ExternalInputs(root: String, copyTo: String) -> String {
 	for name in ["game.json","game","hot","resources","godot"] {
 		ExternalInput(root + "/" + name,name,skip,copyTo,hashes)
 	}
-	Require(!fs.Exists(Disk(root+"/ui.json")),"Move ui.json to game/features/<feature>/ui.json in "+root)
+	Require(!fs.Exists(Disk(root+"/ui.json")),root+"/ui.json: remove this file and pair ui_*.tscn with ui_*.lin")
 	CheckLink(root+"/tests")
 	if fs.Exists(Disk(root+"/tests/host")) {
 		ExternalInput(root+"/tests/host","tests/host",skip,copyTo,hashes)
@@ -42,7 +42,7 @@ fun ExternalInputs(root: String, copyTo: String) -> String {
 	if fs.Exists(Disk(root+"/bin/config")) {
 		ExternalInput(root+"/bin/config","bin/config",skip,copyTo,hashes)
 	}
-	hash.Sha256Hex(hashes.Build())
+	hash.Sha256Hex(hashes.Build().Bytes())
 }
 
 // Check ownership before traversing any managed directory, including the addons parent.
@@ -75,7 +75,7 @@ fun ExternalOutputs(editor: String, id: String) -> String {
 	SameIdentity(identity,Json(manifest))
 	Require(VerifyProof(Read(addon + "/public.txt"),Read(manifest),Read(addon + "/packages/manifest.sig")),
 		"Invalid signed game catalog in " + editor)
-	hash.Sha256Hex(hashes.Build())
+	hash.Sha256Hex(hashes.Build().Bytes())
 }
 
 // Source and destination must have been validated. Roll back all earlier moves if
@@ -148,7 +148,7 @@ fun ExternalGameRoot(path: String, apply: Bool) -> String {
 	Require(!apply, "Locked project. Use just upgrade-framework <version> --apply in "+root)
 	let games = root+"/games"
 	CheckLink(games)
-	Require(fs.IsDirectory(Disk(games)), "Missing games directory in "+root)
+	Require(fs.IsDir(Disk(games)), "Missing games directory in "+root)
 	var selected = ""
 	for id in Entries(games) {
 		if !ValidID(id) { continue }
@@ -178,7 +178,7 @@ fun UpdateFramework(tmp: String, path: String, apply: Bool, customKeys: String) 
 	} else { "keys/games/" + id }
 	Require(keys.StartsWith("keys/") && ArchiveName(keys),"Choose a local directory under keys/")
 	SafePath(keys + "/dev_signing_key.pem")
-	let lock = BuildLock("external_" + hash.Sha256Hex(id).Slice(0,16))
+	let lock = BuildLock("external_" + hash.Sha256Hex(id.Bytes()).Slice(0,16))
 	defer { ReleaseBuildLock(lock) }
 	let editor = root + "/godot"
 	let before = ExternalOutputs(editor,id)

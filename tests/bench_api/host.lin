@@ -1,7 +1,7 @@
 //! One call into Lin per timed batch. All individual calls go to Godot.
 @file:Unsafe
 @file:NoGC
-import std.ffi
+import core.ffi
 import godot
 
 fun Create(id: I64) -> USize { id as USize }

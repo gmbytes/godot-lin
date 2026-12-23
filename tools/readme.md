@@ -5,7 +5,7 @@
 | 目录 | 职责 | 常用命令 |
 |---|---|---|
 | [just/](just/lin.just) | 主仓库和独立工程共用的 Lin 安装与摘要校验 | `just install` |
-| [viewgen/](viewgen/src/generate.lin) | 从 `ui.json` 和 Godot 场景生成 NoGC 视图、信号和导航入口 | `just gen-view tower`、`just validate tower` |
+| [viewgen/](viewgen/src/generate.lin) | 从 Godot 场景的 `@lin` 分组和 Lin 回调生成 NoGC 视图、信号、导航入口与只读清单 | `just gen-view tower`、`just validate tower` |
 | [workspace/](workspace/src/main.lin) | 工作区工具入口，编译为 `bin/tools/workspace.exe` | `just setup --core`、`just check --api --blank` |
 | [sdk/](sdk/standalone.just) | 独立仓库的 Just 命令和[恢复程序](sdk/bootstrap.lin)，校验锁文件、升级与回退 | `just test-sdk tower` |
 | [editor/](editor/) | 源码映射、VS Code、诊断、进程内预览与调试 | `just test-editor tower`、`just dev tower --check` |

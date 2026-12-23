@@ -5,9 +5,9 @@ import std.hash
 
 fun TablesRequired(game: String) -> Bool {
     let settings = Json(game+"/game.json")
-    let required = settings.Get("require_tables").Stringify()
-    Require(!KeyExists(settings,"require_tables") || required == "true" || required == "false","require_tables must be a boolean in "+game+"/game.json")
-    required == "true"
+    let required = settings.GetBool("require_tables")
+    Require(!KeyExists(settings,"require_tables") || required != .None,"require_tables must be a boolean in "+game+"/game.json")
+    required ?? false
 }
 
 fun HasTableExport(game: String) -> Bool {
@@ -26,24 +26,23 @@ fun ConfigFiles(game: String, code: Bool) -> List[String] {
     let raw = Read(path)
     Require(raw.Len() <= 262144,"Oversized config catalog "+path)
     let doc = ExactJson(raw,path)
-    Require(Field(doc,"target") == "client" && Number(doc,"format_version") == 1 && IsHex(Field(doc,"release"),64) && JsonObject(doc.Get("tables")),"Invalid config catalog: "+path)
+    Require(Field(doc,"target") == "client" && Number(doc,"format_version") == 1 && IsHex(Field(doc,"release"),64) && JsonObject(doc.Get("tables") ?? .Null),"Invalid config catalog: "+path)
     let prefix = "{\"release\":"+Quote(Field(doc,"release"))+","
-    Require(raw.StartsWith(prefix) && raw.EndsWith("}") && hash.Sha256Hex(raw.Slice(prefix.Len(),raw.Len()-1)) == Field(doc,"release"),"Config release mismatch "+path)
+    Require(raw.StartsWith(prefix) && raw.EndsWith("}") && hash.Sha256Hex(raw.Slice(prefix.Len(),raw.Len()-1).Bytes()) == Field(doc,"release"),"Config release mismatch "+path)
     let list = if code { ["lin.toml","src/reader.lin","src/tables.lin"] } else { ["data/catalog.json"] }
     let seen: Set[String] = Set.New()
-    for entry in Members(doc.Get("tables")) {
-        let id = entry.key
-        Require(AssetName(id) && !seen.Has(id.ToLower()) && !Has(["catalog","tables","reader"],id.ToLower()),"Invalid config table "+id)
-        seen.Add(id.ToLower())
+    for id, entry in Members(doc.Get("tables") ?? .Null) {
+        Require(AssetName(id) && !seen.Has(id.ToAsciiLower()) && !Has(["catalog","tables","reader"],id.ToAsciiLower()),"Invalid config table "+id)
+        seen.Add(id.ToAsciiLower())
         let file = id+".lcfg"
-        Require(IsHex(Field(entry.val,"schema"),64) && Field(entry.val,"file") == file && Field(entry.val,"load") == "startup","Invalid config description "+id)
+        Require(IsHex(Field(entry,"schema"),64) && Field(entry,"file") == file && Field(entry,"load") == "startup","Invalid config description "+id)
         if code {
             list.Push("src/"+id+".lin")
         } else {
             SafePath(root+"/data/"+file)
             let bytes = Read(root+"/data/"+file)
-            Require(bytes.Len() == Number(entry.val,"size") && bytes.Len() <= 16777216 && bytes.Len() >= 77 &&
-                bytes.StartsWith("LCFG1"+Field(entry.val,"schema")) && hash.Sha256Hex(bytes) == Field(entry.val,"version"),"Config data mismatch: "+file)
+            Require(bytes.Len() == Number(entry,"size") && bytes.Len() <= 16777216 && bytes.Len() >= 77 &&
+                bytes.StartsWith("LCFG1"+Field(entry,"schema")) && hash.Sha256Hex(bytes.Bytes()) == Field(entry,"version"),"Config data mismatch: "+file)
             list.Push("data/"+file)
         }
     }
@@ -54,7 +53,7 @@ fun ConfigFiles(game: String, code: Bool) -> List[String] {
             SafePath(root+"/"+file)
             inputs.Push(file+":"+Digest(root+"/"+file))
         }
-        Require(hash.Sha256Hex(String.Join(inputs,"\n")) == Field(doc,"reader_hash"),"Generated Lin package does not match "+path)
+        Require(hash.Sha256Hex(String.Join(inputs.AsSlice(),"\n").Bytes()) == Field(doc,"reader_hash"),"Generated Lin package does not match "+path)
     }
     list
 }

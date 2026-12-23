@@ -1,5 +1,5 @@
 //! Windows x64 直接启动程序。命令行只传递参数，工作目录和日志使用 Win32 句柄。
-import std.ffi
+import std.alloc
 import std.os
 import std.strings
 
@@ -71,7 +71,7 @@ pub unsafe fun Wide(p: String) -> *U16 {
 	Check(!p.Contains("\0"), "路径或参数包含空字符")
 	let s = p + "\0"
 	unsafe {
-		let data = ffi.AllocBytes(2 * s.Len()) as *U16
+		let data = alloc.Alloc[U16](s.Len())
 		fixed (s) {
 			Check(Convert(65001, 8, s.AsPtr(), s.Len() as I32, data, s.Len() as I32) > 0, "无效的 UTF-8 参数")
 		}
@@ -82,9 +82,9 @@ pub unsafe fun Wide(p: String) -> *U16 {
 pub fun Set(key: String, value: String) {
 	unsafe {
 		let k = Wide(key)
-		defer { ffi.Free(k as *ffi.CVoid) }
+		defer { alloc.Free(k) }
 		let v = Wide(value)
-		defer { ffi.Free(v as *ffi.CVoid) }
+		defer { alloc.Free(v) }
 		Check(SetEnv(k, v) != 0, "无法设置环境变量 " + key)
 	}
 }
@@ -116,14 +116,14 @@ pub fun Command(program: String, args: List[String]) -> String {
 pub fun Start(command: String, cwd: String, log: String) -> I64 {
 	unsafe {
 		let line = Wide(command)
-		defer { ffi.Free(line as *ffi.CVoid) }
+		defer { alloc.Free(line) }
 		let dir = Wide(if cwd == "" { "." } else { cwd })
-		defer { ffi.Free(dir as *ffi.CVoid) }
+		defer { alloc.Free(dir) }
 		var info = Startup{}
 		var child = Child{}
 		if log != "" {
 			let file = Wide(log)
-			defer { ffi.Free(file as *ffi.CVoid) }
+			defer { alloc.Free(file) }
 			var security = Security{}
 			let handle = CreateFile(file, 0x40000000, 1, &security, 2, 0x80, 0)
 			Check(handle != -1, "无法写入日志 " + log)

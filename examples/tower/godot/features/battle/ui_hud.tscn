@@ -9,8 +9,7 @@
 [node name="UIMain" parent="." index="0"]
 theme = ExtResource("theme")
 
-[node name="Playback" type="BoxContainer" parent="UIMain/SafeArea/TopLeft"]
-unique_name_in_owner = true
+[node name="Playback" type="BoxContainer" parent="UIMain/SafeArea/TopLeft" groups=["@lin"]]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -20,8 +19,7 @@ grow_vertical = 2
 mouse_filter = 2
 theme_override_constants/separation = 6
 
-[node name="Pause" type="Button" parent="UIMain/SafeArea/TopLeft/Playback"]
-unique_name_in_owner = true
+[node name="Pause" type="Button" parent="UIMain/SafeArea/TopLeft/Playback" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -29,8 +27,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "暂停"
 
-[node name="Speed" type="Button" parent="UIMain/SafeArea/TopLeft/Playback"]
-unique_name_in_owner = true
+[node name="Speed" type="Button" parent="UIMain/SafeArea/TopLeft/Playback" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -39,7 +36,6 @@ clip_text = true
 text = "1×"
 
 [node name="Header" type="PanelContainer" parent="UIMain/SafeArea/Top"]
-unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -47,8 +43,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Report" type="Button" parent="UIMain/SafeArea/Top/Header"]
-unique_name_in_owner = true
+[node name="Report" type="Button" parent="UIMain/SafeArea/Top/Header" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -57,8 +52,7 @@ clip_text = true
 text = ""
 theme_type_variation = &"StatusBar"
 
-[node name="Stats" type="HBoxContainer" parent="UIMain/SafeArea/Top/Header/Report"]
-unique_name_in_owner = true
+[node name="Stats" type="HBoxContainer" parent="UIMain/SafeArea/Top/Header/Report" groups=["@lin"]]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -68,8 +62,7 @@ grow_vertical = 2
 mouse_filter = 2
 theme_override_constants/separation = 16
 
-[node name="Title" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats"]
-unique_name_in_owner = true
+[node name="Title" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -89,8 +82,7 @@ mouse_filter = 2
 alignment = 1
 theme_override_constants/separation = 12
 
-[node name="WaveTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/WaveStat"]
-unique_name_in_owner = true
+[node name="WaveTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/WaveStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -102,8 +94,7 @@ theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
 theme_override_font_sizes/font_size = 28
 text = "波次"
 
-[node name="Wave" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/WaveStat"]
-unique_name_in_owner = true
+[node name="Wave" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/WaveStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -123,8 +114,7 @@ mouse_filter = 2
 alignment = 1
 theme_override_constants/separation = 12
 
-[node name="LifeTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/LifeStat"]
-unique_name_in_owner = true
+[node name="LifeTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/LifeStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -136,8 +126,7 @@ theme_override_colors/font_color = Color(1.000, 0.686, 0.604, 1)
 theme_override_font_sizes/font_size = 28
 text = "生命"
 
-[node name="Life" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/LifeStat"]
-unique_name_in_owner = true
+[node name="Life" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/LifeStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -157,8 +146,7 @@ mouse_filter = 2
 alignment = 1
 theme_override_constants/separation = 12
 
-[node name="CoinsTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/CoinsStat"]
-unique_name_in_owner = true
+[node name="CoinsTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/CoinsStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -170,8 +158,7 @@ theme_override_colors/font_color = Color(1.000, 0.855, 0.443, 1)
 theme_override_font_sizes/font_size = 28
 text = "金币"
 
-[node name="Coins" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/CoinsStat"]
-unique_name_in_owner = true
+[node name="Coins" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/CoinsStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -191,8 +178,7 @@ mouse_filter = 2
 alignment = 1
 theme_override_constants/separation = 12
 
-[node name="KillsTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/KillsStat"]
-unique_name_in_owner = true
+[node name="KillsTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/KillsStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -204,8 +190,7 @@ theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
 theme_override_font_sizes/font_size = 28
 text = "击败"
 
-[node name="Kills" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/KillsStat"]
-unique_name_in_owner = true
+[node name="Kills" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/KillsStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -217,8 +202,7 @@ theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
 theme_override_font_sizes/font_size = 28
 text = "0"
 
-[node name="Summary" type="Label" parent="UIMain/SafeArea/Top/Header/Report"]
-unique_name_in_owner = true
+[node name="Summary" type="Label" parent="UIMain/SafeArea/Top/Header/Report" groups=["@lin"]]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -233,8 +217,7 @@ vertical_alignment = 1
 theme_override_colors/font_color = Color(1.000, 0.855, 0.443, 1)
 text = "波 0   生命 12   金 180"
 
-[node name="System" type="BoxContainer" parent="UIMain/SafeArea/TopRight"]
-unique_name_in_owner = true
+[node name="System" type="BoxContainer" parent="UIMain/SafeArea/TopRight" groups=["@lin"]]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -244,8 +227,7 @@ grow_vertical = 2
 mouse_filter = 2
 theme_override_constants/separation = 6
 
-[node name="History" type="Button" parent="UIMain/SafeArea/TopRight/System"]
-unique_name_in_owner = true
+[node name="History" type="Button" parent="UIMain/SafeArea/TopRight/System" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -253,8 +235,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "战报"
 
-[node name="Bag" type="Button" parent="UIMain/SafeArea/TopRight/System"]
-unique_name_in_owner = true
+[node name="Bag" type="Button" parent="UIMain/SafeArea/TopRight/System" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -262,8 +243,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "背包"
 
-[node name="Settings" type="Button" parent="UIMain/SafeArea/TopRight/System"]
-unique_name_in_owner = true
+[node name="Settings" type="Button" parent="UIMain/SafeArea/TopRight/System" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -271,17 +251,15 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "设置"
 
-[node name="Tools" type="BoxContainer" parent="UIMain/SafeArea/Left"]
+[node name="Tools" type="BoxContainer" parent="UIMain/SafeArea/Left" groups=["@lin"]]
 vertical = true
-unique_name_in_owner = true
 layout_mode = 0
 offset_right = 160.0
 offset_bottom = 136.0
 mouse_filter = 2
 theme_override_constants/separation = 8
 
-[node name="Help" type="Button" parent="UIMain/SafeArea/Left/Tools"]
-unique_name_in_owner = true
+[node name="Help" type="Button" parent="UIMain/SafeArea/Left/Tools" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -289,8 +267,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "玩法说明"
 
-[node name="Auto" type="Button" parent="UIMain/SafeArea/Left/Tools"]
-unique_name_in_owner = true
+[node name="Auto" type="Button" parent="UIMain/SafeArea/Left/Tools" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -298,17 +275,15 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "演示"
 
-[node name="Rules" type="BoxContainer" parent="UIMain/SafeArea/Right"]
+[node name="Rules" type="BoxContainer" parent="UIMain/SafeArea/Right" groups=["@lin"]]
 vertical = true
-unique_name_in_owner = true
 layout_mode = 0
 offset_right = 160.0
 offset_bottom = 208.0
 mouse_filter = 2
 theme_override_constants/separation = 8
 
-[node name="Initial" type="Button" parent="UIMain/SafeArea/Right/Rules"]
-unique_name_in_owner = true
+[node name="Initial" type="Button" parent="UIMain/SafeArea/Right/Rules" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -317,8 +292,7 @@ clip_text = true
 text = "初始"
 toggle_mode = true
 
-[node name="Bloom" type="Button" parent="UIMain/SafeArea/Right/Rules"]
-unique_name_in_owner = true
+[node name="Bloom" type="Button" parent="UIMain/SafeArea/Right/Rules" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -327,8 +301,7 @@ clip_text = true
 text = "花期"
 toggle_mode = true
 
-[node name="Solar" type="Button" parent="UIMain/SafeArea/Right/Rules"]
-unique_name_in_owner = true
+[node name="Solar" type="Button" parent="UIMain/SafeArea/Right/Rules" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -337,8 +310,7 @@ clip_text = true
 text = "盛放"
 toggle_mode = true
 
-[node name="More" type="Button" parent="UIMain/SafeArea/BottomLeft"]
-unique_name_in_owner = true
+[node name="More" type="Button" parent="UIMain/SafeArea/BottomLeft" groups=["@lin"]]
 layout_mode = 0
 offset_top = 6.0
 offset_right = 160.0
@@ -347,8 +319,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "更多"
 
-[node name="Cards" type="HBoxContainer" parent="UIMain/SafeArea/Bottom"]
-unique_name_in_owner = true
+[node name="Cards" type="HBoxContainer" parent="UIMain/SafeArea/Bottom" groups=["@lin"]]
 layout_mode = 0
 offset_left = 300.0
 offset_top = 6.0
@@ -357,8 +328,7 @@ offset_bottom = 70.0
 mouse_filter = 2
 theme_override_constants/separation = 8
 
-[node name="Wind" type="Button" parent="UIMain/SafeArea/Bottom/Cards"]
-unique_name_in_owner = true
+[node name="Wind" type="Button" parent="UIMain/SafeArea/Bottom/Cards" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -367,8 +337,7 @@ clip_text = true
 text = "风羽枭   60 金"
 theme_type_variation = &"Wind"
 
-[node name="Frost" type="Button" parent="UIMain/SafeArea/Bottom/Cards"]
-unique_name_in_owner = true
+[node name="Frost" type="Button" parent="UIMain/SafeArea/Bottom/Cards" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -377,8 +346,7 @@ clip_text = true
 text = "霜花灵   75 金"
 theme_type_variation = &"Ice"
 
-[node name="Flame" type="Button" parent="UIMain/SafeArea/Bottom/Cards"]
-unique_name_in_owner = true
+[node name="Flame" type="Button" parent="UIMain/SafeArea/Bottom/Cards" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -387,8 +355,7 @@ clip_text = true
 text = "焰尾狸   90 金"
 theme_type_variation = &"Fire"
 
-[node name="Go" type="Button" parent="UIMain/SafeArea/BottomRight"]
-unique_name_in_owner = true
+[node name="Go" type="Button" parent="UIMain/SafeArea/BottomRight" groups=["@lin"]]
 layout_mode = 0
 offset_top = 6.0
 offset_right = 160.0
@@ -398,37 +365,32 @@ clip_text = true
 text = "开始第 1 波"
 theme_type_variation = &"Primary"
 
-[node name="Detail" type="PanelContainer" parent="UIPanel"]
-unique_name_in_owner = true
+[node name="Detail" type="PanelContainer" parent="UIPanel" groups=["@lin"]]
 visible = false
 layout_mode = 0
 mouse_filter = 2
 theme = ExtResource("theme")
 
-[node name="Unit" type="Label" parent="UIPanel/Detail"]
-unique_name_in_owner = true
+[node name="Unit" type="Label" parent="UIPanel/Detail" groups=["@lin"]]
 layout_mode = 2
 mouse_filter = 2
 clip_text = true
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="Menu" type="PanelContainer" parent="UIPopup"]
-unique_name_in_owner = true
+[node name="Menu" type="PanelContainer" parent="UIPopup" groups=["@lin"]]
 visible = false
 layout_mode = 0
 mouse_filter = 0
 theme = ExtResource("theme")
 
-[node name="Actions" type="GridContainer" parent="UIPopup/Menu"]
-unique_name_in_owner = true
+[node name="Actions" type="GridContainer" parent="UIPopup/Menu" groups=["@lin"]]
 layout_mode = 2
 columns = 3
 theme_override_constants/h_separation = 6
 theme_override_constants/v_separation = 6
 
-[node name="QuickInitial" type="Button" parent="UIPopup/Menu/Actions"]
-unique_name_in_owner = true
+[node name="QuickInitial" type="Button" parent="UIPopup/Menu/Actions" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -437,8 +399,7 @@ clip_text = true
 text = "初始"
 toggle_mode = true
 
-[node name="QuickBloom" type="Button" parent="UIPopup/Menu/Actions"]
-unique_name_in_owner = true
+[node name="QuickBloom" type="Button" parent="UIPopup/Menu/Actions" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -447,8 +408,7 @@ clip_text = true
 text = "花期"
 toggle_mode = true
 
-[node name="QuickSolar" type="Button" parent="UIPopup/Menu/Actions"]
-unique_name_in_owner = true
+[node name="QuickSolar" type="Button" parent="UIPopup/Menu/Actions" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -457,8 +417,7 @@ clip_text = true
 text = "盛放"
 toggle_mode = true
 
-[node name="QuickHelp" type="Button" parent="UIPopup/Menu/Actions"]
-unique_name_in_owner = true
+[node name="QuickHelp" type="Button" parent="UIPopup/Menu/Actions" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -466,8 +425,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "说明"
 
-[node name="QuickSpeed" type="Button" parent="UIPopup/Menu/Actions"]
-unique_name_in_owner = true
+[node name="QuickSpeed" type="Button" parent="UIPopup/Menu/Actions" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -475,8 +433,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "1×"
 
-[node name="QuickAuto" type="Button" parent="UIPopup/Menu/Actions"]
-unique_name_in_owner = true
+[node name="QuickAuto" type="Button" parent="UIPopup/Menu/Actions" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -484,8 +441,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "演示"
 
-[node name="QuickPick" type="Button" parent="UIPopup/Menu/Actions"]
-unique_name_in_owner = true
+[node name="QuickPick" type="Button" parent="UIPopup/Menu/Actions" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -493,8 +449,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "选位"
 
-[node name="QuickHistory" type="Button" parent="UIPopup/Menu/Actions"]
-unique_name_in_owner = true
+[node name="QuickHistory" type="Button" parent="UIPopup/Menu/Actions" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -502,8 +457,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "战报"
 
-[node name="QuickClose" type="Button" parent="UIPopup/Menu/Actions"]
-unique_name_in_owner = true
+[node name="QuickClose" type="Button" parent="UIPopup/Menu/Actions" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -514,8 +468,7 @@ text = "返回"
 [node name="Report" parent="UIModal" instance=ExtResource("report")]
 visible = false
 
-[node name="Notice" type="PanelContainer" parent="UIFeedback"]
-unique_name_in_owner = true
+[node name="Notice" type="PanelContainer" parent="UIFeedback" groups=["@lin"]]
 theme = ExtResource("theme")
 visible = false
 layout_mode = 0
@@ -525,8 +478,7 @@ offset_right = 1340.0
 offset_bottom = 176.0
 mouse_filter = 2
 
-[node name="Message" type="Label" parent="UIFeedback/Notice"]
-unique_name_in_owner = true
+[node name="Message" type="Label" parent="UIFeedback/Notice" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -538,8 +490,7 @@ theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
 theme_override_font_sizes/font_size = 26
 text = ""
 
-[node name="Blocked" type="ColorRect" parent="UIExclusive"]
-unique_name_in_owner = true
+[node name="Blocked" type="ColorRect" parent="UIExclusive" groups=["@lin"]]
 theme = ExtResource("theme")
 layout_mode = 1
 anchors_preset = 15
@@ -550,8 +501,7 @@ grow_vertical = 2
 visible = false
 color = Color(0.063, 0.239, 0.208, 1)
 
-[node name="Reason" type="Label" parent="UIExclusive/Blocked"]
-unique_name_in_owner = true
+[node name="Reason" type="Label" parent="UIExclusive/Blocked" groups=["@lin"]]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0

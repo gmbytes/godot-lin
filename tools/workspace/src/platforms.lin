@@ -97,7 +97,7 @@ fun Android(g: Game, project: String, dest: String, smoke: Bool, bare: Bool) {
 	let device = g.purpose == "device"
 	cfg = cfg.Replace("@PACKAGE@", Field(spec, "android_id") + if device { ".device" } else if smoke { ".smoke" } else { "" })
 	cfg = cfg.Replace("@TITLE@", Field(spec, "title") + if device { " QA" } else if smoke { " Test" } else { "" })
-	if spec.Get("internet").Stringify() == "true" {
+	if spec.GetBool("internet") == .Some(true) {
 		cfg = cfg.Replace("permissions/internet=false", "permissions/internet=true")
 	}
 	Write(project + "/export_presets.cfg", cfg)
@@ -164,7 +164,7 @@ fun Compact(project: String) {
 	if !found {
 		lines.Push("[rendering]\n" + key + "=false")
 	}
-	Write(file, String.Join(lines, "\n"))
+	Write(file, String.Join(lines.AsSlice(), "\n"))
 }
 
 fun ExportWebPack(project: String, output: String) {
@@ -192,7 +192,10 @@ fun WebExport(g: Game, project: String, dest: String, bare: Bool) {
 	var page = WebPage(g)
 	if bare {
 		page = page.Replace("<script src=\"lin_host.js\"></script>\n", "").Replace(",loadLin()", "")
-		page = page.Slice(0, page.IndexOf("const decoder =")) + page.Slice(page.IndexOf("await Promise.all("), page.Len())
+		let start = page.IndexOf("const decoder =") ?? -1
+		let end = page.IndexOf("await Promise.all(") ?? -1
+		Require(start >= 0 && end > start,"Unexpected Web bootstrap structure")
+		page = page.Slice(0,start) + page.Slice(end,page.Len())
 		Require(!page.Contains("lin.wasm") && !page.Contains("loadLin"), "Unexpected bare host")
 	} else {
 		Copy(Binary(g), dest + "/lin.wasm")

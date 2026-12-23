@@ -32,6 +32,7 @@ plugin *$SDK_ARGS: _boot
 test-layout *$SDK_ARGS: _boot
     {{boot}} exec test-layout
 
+# 检查 @lin 节点和 Lin 回调，生成强类型绑定及页面清单
 gen-view *$SDK_ARGS: _boot
     {{boot}} exec gen-view @GAME@
 

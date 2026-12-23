@@ -12,9 +12,9 @@ fun RequestedClasses(g: Game) -> List[String] {
             "Object","Resource","Sprite2D","TileMapLayer","Tween","World3D","PhysicsDirectSpaceState3D",
             "PhysicsRayQueryParameters3D","CharacterBody3D","KinematicCollision3D","Skeleton3D","MeshInstance3D","BaseMaterial3D"]
     }
-    let cfg = Json(g.path + "/game.json").Get("api_classes")
-    if cfg.Stringify() == "null" { return types }
-    match *cfg {
+    let cfg = Json(g.path + "/game.json").Get("api_classes") ?? .Null
+    if cfg.IsNull() { return types }
+    match cfg {
         .Arr(names) => {
             for item in names {
                 let name = Text(item)

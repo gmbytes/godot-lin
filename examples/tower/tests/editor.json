@@ -7,6 +7,6 @@
   "completion": "godot.ImageApi.SavePng",
   "preview_rule": {"file": "game_ui/v0001.lin", "before": "radius + 4", "after": "radius + 5"},
   "command_test": {"op": 20, "expect": {"card": 0}},
-  "inspect": {"Pages.battle.fault": 0, "Pages.battle.peak_shots": 0},
+  "inspect": {"Pages.battle.layout_ready": true, "Pages.battle.fault": 0, "Pages.battle.peak_shots": 0},
   "watch": {"life": 12, "coins": 180}
 }

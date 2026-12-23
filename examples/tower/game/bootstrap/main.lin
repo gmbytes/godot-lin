@@ -4,7 +4,6 @@ import godot
 import services
 import src.gameplay.battle
 import src.view_battle
-import src.ui
 import rules
 import src.ui_battle
 
@@ -29,7 +28,8 @@ fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game {
     let useSave = !services.IsTesting() && !services.HasArg("--scene-map")
     let lane = if view_battle.BindMap(roster) { LoadMap(roster,useSave) ?? box battle.Lane{} } else { box battle.Lane{} }
     let mapped = battle.Valid(lane)
-    let bound = mapped && ui_battle.BindDrag(hud)
+    let bound = mapped && hud.IsValid() && report.IsValid()
+    if bound { ui_battle.PrepareTheme(hud) }
     if !mapped { Trace("TOWER_SCENE_INVALID SceneRoot/Battlefield") } else if !bound { Trace("TOWER_SCENE_INVALID UIRoot/UIMain or UIModal/Report") }
     box Game{
         tables: tables
@@ -42,7 +42,6 @@ fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game {
 
 fun OnCommand(t: ^Game, op: I64, param1: I64, param2: I64) -> I64 {
     if !t.bound { return -2 }
-    if ui.IsBagCommand(op) { return InventoryAction(t,op,param1,param2) }
     BattleAction(t,op,param1,param2)
 }
 
@@ -91,6 +90,7 @@ fun ReadView(t: ^Game, kind: I64) -> List[I32] {
         _ = services.Set(stats,"peak_effects",godot.Int(b.peakEffects))
         _ = services.Set(stats,"dropped_effects",godot.Int(b.droppedEffects))
         _ = services.Set(stats,"fault",godot.Int(b.fault))
+        _ = services.Set(stats,"layout_ready",godot.Flag(t.layout.ready))
         _ = services.DebugPage("battle",stats)
     }
     for value in [b.state, b.tick, b.wave, b.life, b.coins, b.kills, b.leaks, b.skill, b.lastHit, b.lastPay, t.play.card, t.play.slot, t.play.speed, b.tuning.damage[battle.WIND*4+1], battle.Payout(battle.SLIME), b.mobCount, b.shotCount, b.fxCount] {

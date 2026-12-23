@@ -28,23 +28,23 @@ fun CheckAssetPath(id: String, file: String) {
 	Require(valid,"Invalid asset path: " + id)
 }
 
-fun ReleaseDependencies(assets: ^json.JsonValue) {
+fun ReleaseDependencies(assets: json.JsonValue) {
 	let graph: Map[String,List[String]] = Map.New()
 	let seen: Set[String] = Set.New()
-	for item in Members(assets) {
+	for itemKey, item in Members(assets) {
 		let list: List[String] = []
-		if KeyExists(item.val,"dependencies") {
-			let deps = item.val.Get("dependencies")
-			Require(JsonArray(deps), "Invalid dependencies: " + item.key)
+		if KeyExists(item,"dependencies") {
+			let deps = item.Get("dependencies") ?? .Null
+			Require(JsonArray(deps), "Invalid dependencies: " + itemKey)
 			for dep in Items(deps) {
 				let id = Text(dep)
-				Require(id != "" && list.Len() < 8 && !Has(list,id), "Invalid dependencies: " + item.key)
+				Require(id != "" && list.Len() < 8 && !Has(list,id), "Invalid dependencies: " + itemKey)
 				list.Push(id)
 			}
 		}
-		Require(!seen.Has(item.key), "Duplicate asset " + item.key)
-		seen.Add(item.key)
-		graph.Set(item.key,list)
+		Require(!seen.Has(itemKey), "Duplicate asset " + itemKey)
+		seen.Add(itemKey)
+		graph.Set(itemKey,list)
 	}
 	let levels: Map[String,I64] = Map.New()
 	for key in graph.Keys() { _ = DependencyDepth(graph, seen, levels, key, 0) }
@@ -59,44 +59,44 @@ fun VerifyFiles(dir: String, files: Map[String,String], message: String) {
 	}
 }
 
-fun ReleaseFiles(dir: String, identity: ^json.JsonValue, pubKey: String, pointer: ^json.JsonValue) -> Map[String,String] {
+fun ReleaseFiles(dir: String, identity: json.JsonValue, pubKey: String, pointer: json.JsonValue) -> Map[String,String] {
 	let raw = ReleaseFile(dir,"manifest.json",1048576)
 	let signature = ReleaseFile(dir,"manifest.sig",256)
 	Require(VerifyProof(pubKey,raw,signature), "Invalid catalog signature")
 	let catalog = ExactJson(raw,"manifest.json")
 	SameIdentity(identity,catalog)
-	let assets = catalog.Get("assets")
-	let profiles = catalog.Get("profiles")
-	let patches = catalog.Get("patches")
+	let assets = catalog.Get("assets") ?? .Null
+	let profiles = catalog.Get("profiles") ?? .Null
+	let patches = catalog.Get("patches") ?? .Null
 	Require(JsonObject(assets) && JsonObject(profiles) && JsonObject(patches), "Missing manifest tables")
 	Require(Members(assets).Len() <= 2048 && Members(profiles).Len() <= 256 && Members(patches).Len() <= 255, "Catalog capacity exceeded")
 	Require(Field(identity,"mode") != "preset" || Members(patches).Len() == 0, "Unexpected patch in preset")
-	Require(Number(profiles.Get("0"),"patch") == 0, "Fixed profile required")
-	for pair in Members(profiles) {
-		let patch = Number(pair.val, "patch")
-		let data = Field(pair.val, "data")
-		Require(ValidVersion(pair.key) && (patch == 0 || KeyExists(patches,patch.ToString())), "Invalid profile " + pair.key)
+	Require(Number(profiles.Get("0") ?? .Null,"patch") == 0, "Fixed profile required")
+	for pairKey, pair in Members(profiles) {
+		let patch = Number(pair, "patch")
+		let data = Field(pair, "data")
+		Require(ValidVersion(pairKey) && (patch == 0 || KeyExists(patches,patch.ToString())), "Invalid profile " + pairKey)
 		Require(data.StartsWith("config/") && KeyExists(assets,data), "Unknown config " + data)
 	}
 	ReleaseDependencies(assets)
 	let files: Map[String,String] = Map.New()
-	files.Set("manifest.json",hash.Sha256Hex(raw))
-	files.Set("manifest.sig",hash.Sha256Hex(signature))
+	files.Set("manifest.json",hash.Sha256Hex(raw.Bytes()))
+	files.Set("manifest.sig",hash.Sha256Hex(signature.Bytes()))
 	var bytes = 0
 	for code in [false, true] {
 		let table = if code { patches } else { assets }
-		for pair in Members(table) {
-			let file = Field(pair.val,"file")
+		for pairKey, pair in Members(table) {
+			let file = Field(pair,"file")
 			if code {
-				let count = Number(pair.val,"functions")
-				Require(ValidVersion(pair.key) && pair.key != "0" && file == PatchFile(Integer(pair.key)) && count >= 1 && count <= 65535, "Invalid patch path")
-			} else { CheckAssetPath(pair.key,file) }
+				let count = Number(pair,"functions")
+				Require(ValidVersion(pairKey) && pairKey != "0" && file == PatchFile(Integer(pairKey)) && count >= 1 && count <= 65535, "Invalid patch path")
+			} else { CheckAssetPath(pairKey,file) }
 			let path = if code { file } else { "resources/" + file }
-			let size = Number(pair.val,"size")
-			let sum = Field(pair.val,"sha256")
+			let size = Number(pair,"size")
+			let sum = Field(pair,"sha256")
 			Require(!files.Has(path) && size > 0 && size <= 67108864-bytes, "Invalid size or release exceeds download budget: " + path)
 			let data = ReleaseFile(dir,path,if code { 1048576 } else { 16777216 })
-			Require(size == data.Len() && HexDigest(sum) && sum == hash.Sha256Hex(data),"Damaged payload: " + path)
+			Require(size == data.Len() && HexDigest(sum) && sum == hash.Sha256Hex(data.Bytes()),"Damaged payload: " + path)
 			bytes += size
 			files.Set(path,sum)
 		}
@@ -127,10 +127,10 @@ fun StageFeed(g: Game) {
 	let release = Field(pointer,"release")
 	let folder = feed + "/updates/" + release
 	let files = ReleaseFiles(folder,identity,pubKey,pointer)
-	let dir = String.Join([DIST,"updates",id,target,channel,build],"/")
+	let dir = String.Join([DIST,"updates",id,target,channel,build].AsSlice(),"/")
 	let dest = dir + "/updates/" + release
 	let current = dir + "/current.json"
-	let lock = BuildLock("feed_" + hash.Sha256Hex(dir).Slice(0,32))
+	let lock = BuildLock("feed_" + hash.Sha256Hex(dir.Bytes()).Slice(0,32))
 	defer { ReleaseBuildLock(lock) }
 	SafePath(dest)
 	SafePath(current)

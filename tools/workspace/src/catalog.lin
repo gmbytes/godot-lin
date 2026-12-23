@@ -11,7 +11,7 @@ fun Groups() -> List[String] {
 fun Describe(src: String, file: String, expectedSize: I64) -> String {
 	let data = Read(src)
 	if data.Len() != expectedSize { Require(false,"File size changed during packaging: " + file) }
-	"\"file\":" + Quote(file) + ",\"sha256\":" + Quote(hash.Sha256Hex(data)) + ",\"size\":" + data.Len().ToString()
+	"\"file\":" + Quote(file) + ",\"sha256\":" + Quote(hash.Sha256Hex(data.Bytes())) + ",\"size\":" + data.Len().ToString()
 }
 
 fun DependencyDepth(graph: Map[String,List[String]], seen: Set[String], levels: Map[String,I64], key: String, depth: I64) -> I64 {
@@ -34,18 +34,18 @@ fun DependencyDepth(graph: Map[String,List[String]], seen: Set[String], levels: 
 
 fun ReadDependencies(path: String) -> Map[String,List[String]] {
 	let graph: Map[String,List[String]] = Map.New()
-	let spec = Json(path).Get("asset_dependencies")
-	if spec.Stringify() == "null" { return graph }
-	Require(spec.Stringify().StartsWith("{"), "asset_dependencies must be a JSON object")
-	for pair in Members(spec) {
+	let spec = Json(path).Get("asset_dependencies") ?? .Null
+	if spec.IsNull() { return graph }
+	Require(JsonObject(spec), "asset_dependencies must be a JSON object")
+	for pairKey, pair in Members(spec) {
 		let deps: List[String] = []
-		Require(pair.val.Stringify().StartsWith("[") && !graph.Has(pair.key), "Invalid asset dependencies: " + pair.key)
-		for value in Items(pair.val) {
+		Require(JsonArray(pair) && !graph.Has(pairKey), "Invalid asset dependencies: " + pairKey)
+		for value in Items(pair) {
 			let dep = Text(value)
-			Require(dep != "" && !Has(deps,dep) && deps.Len() < 8, "Empty, duplicate or excessive dependencies: " + pair.key)
+			Require(dep != "" && !Has(deps,dep) && deps.Len() < 8, "Empty, duplicate or excessive dependencies: " + pairKey)
 			deps.Push(dep)
 		}
-		graph.Set(pair.key,deps)
+		graph.Set(pairKey,deps)
 	}
 	graph
 }
@@ -54,7 +54,7 @@ fun DescribeDeps(graph: Map[String,List[String]],key: String) -> String {
 	if !graph.Has(key) { return "" }
 	let deps: List[String] = []
 	for dep in graph.GetOr(key,[]) { deps.Push(Quote(dep)) }
-	",\"dependencies\":[" + String.Join(deps,",") + "]"
+	",\"dependencies\":[" + String.Join(deps.AsSlice(),",") + "]"
 }
 
 fun Resources(g: Game, packages: String) -> String {
@@ -92,7 +92,7 @@ fun Resources(g: Game, packages: String) -> String {
 	for profile in g.profiles {
 		Require(seen.Has("config/" + Field(profile, "data")), "Missing config: " + Field(profile, "data"))
 	}
-	"{" + String.Join(assets, ",") + "}"
+	"{" + String.Join(assets.AsSlice(), ",") + "}"
 }
 
 fun Crypto(g: Game, action: String, folder: String, version: I64) {
@@ -127,7 +127,7 @@ fun Sign(g: Game, packages: String, records: List[Record], version: I64) {
 		for name in record.modules {
 			modules.Push(Quote(name))
 		}
-		profiles.Push(Quote(v.ToString()) + ":{\"data\":" + Quote("config/" + Field(item, "data")) + ",\"patch\":" + record.patch.ToString() + ",\"modules\":[" + String.Join(modules, ",") + "]}")
+		profiles.Push(Quote(v.ToString()) + ":{\"data\":" + Quote("config/" + Field(item, "data")) + ",\"patch\":" + record.patch.ToString() + ",\"modules\":[" + String.Join(modules.AsSlice(), ",") + "]}")
 		if record.patch > 0 && !seen.Has(record.patch) {
 			let file = PatchFile(record.patch)
 			let path = packages + "/" + file
@@ -138,7 +138,7 @@ fun Sign(g: Game, packages: String, records: List[Record], version: I64) {
 		}
 		i += 1
 	}
-	let raw = "{" + identity + ",\"assets\":" + Resources(g, packages) + ",\"profiles\":{" + String.Join(profiles, ",") + "},\"patches\":{" + String.Join(patches, ",") + "}}"
+	let raw = "{" + identity + ",\"assets\":" + Resources(g, packages) + ",\"profiles\":{" + String.Join(profiles.AsSlice(), ",") + "},\"patches\":{" + String.Join(patches.AsSlice(), ",") + "}}"
 	Require(raw.Len() <= 1048576, "Manifest exceeds 1 MiB")
 	Write(packages + "/manifest.json", raw)
 	if version < 0 {
@@ -170,19 +170,19 @@ fun ReusePatches(g: Game, packages: String) -> List[Record] {
 	}
 	Crypto(g, "verify", previous, -1)
 	let old = Json(previous + "/manifest.json")
-	let profiles = old.Get("profiles")
+	let profiles = old.Get("profiles") ?? .Null
 	Require(Field(old, "build") == Digest(Binary(g)) && Members(profiles).Len() == g.profiles.Len(), "Baseline or profile mismatch")
 	let records: List[Record] = []
 	Dir(packages + "/hot")
 	for item in g.profiles {
-		let prior = profiles.Get(Number(item, "version").ToString())
+		let prior = profiles.Get(Number(item, "version").ToString()) ?? .Null
 		let id = Number(prior, "patch")
 		Require(id >= 0, "Profile ids changed")
 		let modules: List[String] = []
-		for value in Items(prior.Get("modules")) {
+		for value in prior.GetArr("modules") ?? [] {
 			modules.Push(Text(value))
 		}
-		let entry = old.Get("patches").Get(id.ToString())
+		let entry = (old.Get("patches") ?? .Null).Get(id.ToString()) ?? .Null
 		if id > 0 {
 			let rel = "/" + PatchFile(id)
 			Require(Digest(previous + rel) == Field(entry, "sha256"), "Damaged patch")

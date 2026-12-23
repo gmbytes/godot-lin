@@ -27,9 +27,10 @@ pub fun RefreshScreen(portrait: Bool,force: Bool) -> Bool {
     var h = window.y as F64
     var cw = rect.size.x as F64
     var ch = rect.size.y as F64
-    // The headless display driver has no usable game window. Use the configured
-    // preview only in test sessions. A real minimized window must suspend input.
-    if ctx.testing && (w < 228.0 || h < 204.0) && godot.Singleton("DisplayServer").Call("get_name").Is("headless") {
+    // Both smoke tests and the editor debugger can run without a real window.
+    // The debugger needs the preview size without entering the smoke game loop.
+    // Never replace the measurements of an actual minimized window.
+    if (w < 228.0 || h < 204.0) && godot.Singleton("DisplayServer").Call("get_name").Is("headless") {
         cw = 0.0
         ch = 0.0
         let config = godot.Singleton("ProjectSettings")

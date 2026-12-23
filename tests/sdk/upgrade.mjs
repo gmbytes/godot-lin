@@ -85,13 +85,14 @@ try {
     run(['validate'])
     run(['gen-view'])
     const views=dir+'/bin/games/'+id+'/generated/ui/'
-    const viewFiles=[...files(views)].map(([name])=>name).filter(name=>name.endsWith('/_views.lin'))
+    const viewFiles=[...files(views)].map(([name])=>name).filter(name=>name.endsWith('.lin'))
     assert(viewFiles.includes('src/ui/_views.lin')&&viewFiles.includes('services/_views.lin'))
-    const featureRoot=src+'/game/features'
-    for (const feature of fs.existsSync(featureRoot)?fs.readdirSync(featureRoot):[]) {
-        const spec=featureRoot+'/'+feature+'/ui.json'
-        if (fs.existsSync(spec)&&Object.values(json(spec).pages).some(page=>Object.keys(page.nodes??{}).length))
-            assert(viewFiles.includes('src/ui_'+feature+'/_views.lin'),feature)
+    assert(viewFiles.includes('src/_ui_dispatch.generated.lin'))
+    const inventory=json(views+'manifest.json')
+    assert.equal(inventory.marker,'@lin')
+    for(const page of inventory.pages) {
+        assert(fs.existsSync(src+'/'+page.scene) && fs.existsSync(src+'/'+page.source))
+        if(page.nodes.length) assert(viewFiles.includes('src/ui_'+page.feature+'/ui_'+page.page+'.generated.lin'),page.page)
     }
     for(const file of viewFiles)
         assert.match(read(views+file),/^@file:NoGC$/m)

@@ -24,7 +24,7 @@ cd godot-lin
 
 **准备 Tower 的 Excel 表。** 将 [lin-xlsx-config](https://github.com/gmbytes/lin-xlsx-config) 放在 `godot-lin` 同级。Tower 使用 `comm/xlsx` 中的 `items.xlsx`、`towers.xlsx` 和 `upgrades.xlsx`。全新工作区还没有这些表和 `comm/export.json` 时，先在导表工具目录执行一次 `just sample`。已有策划表时直接使用原表。
 
-首次运行 Tower 或清理 `examples/tower/bin/config` 后，在 `godot-lin` 根目录执行导出。
+首次运行 Tower、升级 Lin 或清理 `examples/tower/bin/config` 后，先同步到使用同一版 Lin 的导表工具，再从 `godot-lin` 根目录重新导出。导出的 `cfg` 包锁定编译器版本，源码和数据由同一份清单校验。
 
 ```text
 just --justfile ../lin-xlsx-config/justfile export --client ../godot-lin/examples/tower
@@ -37,11 +37,11 @@ just setup
 just run tower
 ```
 
-`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.19.4** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。各个 Lin 包用 `lin = "=0.19.4"` 锁定版本。
+`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.20.2** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。各个 Lin 包用 `lin = "=0.20.2"` 锁定版本。
 
 **构建约定**　项目脚本统一使用 Just，复杂逻辑使用编译后的 Lin。项目不引入 Python 或 Shell 构建脚本。第三方库和 Godot 源码构建可使用上游自己的工具链。详见[工程约定](AGENTS.md)和[工具目录](tools/readme.md)。
 
-**升级 Lin**　源码、插件和模板只支持[依赖清单](plugins/third-party/dependencies.json)锁定的版本。升级时直接迁移源码，移除旧版适配。执行 `just setup` 和 `just lin version`，再为各目标重新构建固定包和更新包。不要把旧版 `game.lbc` 投放到新版运行时。Windows、WASM 和语言服务使用官方 SDK。Linux、Android 和 Apple 静态链接首次构建时从锁定的上游源码生成项目专用的宿主链接工具，Linux 和 Android 还需要 LLVM。平台差异与验证方法见[工具链说明](docs/validation.md#lin-工具链)。
+**升级 Lin**　源码、插件和独立 SDK 只支持[依赖清单](plugins/third-party/dependencies.json)锁定的版本。升级时直接迁移源码，移除旧版适配。执行 `just setup` 和 `just lin version`，再为各目标重新构建固定包和更新包。不要把旧版 `game.lbc` 投放到新版运行时。Windows、WASM 和语言服务使用官方 SDK。Linux、Android 和 Apple 静态链接首次构建时从锁定的上游源码生成项目专用的宿主链接工具，Linux 和 Android 还需要 LLVM。平台差异与验证方法见[工具链说明](docs/validation.md#lin-工具链)。
 
 从旧版本更新 Git 工作区时用 `git pull --recurse-submodules` 同步锁定的子模块。源码 ZIP 由 `just bundle` 生成，已包含绑定源码。原有游戏的服务调用迁移见[移植指南](docs/porting.md)。
 
@@ -155,9 +155,9 @@ just run my_game
 
 **新建项目默认是空场景。** 首次执行 `just run` 后看到深色背景是预期结果。打开游戏的 `godot/main.tscn`，在 `SceneRoot` 下编辑世界。场景中的 `UIRoot` 直接实例化[框架根场景](framework/game/ui/assets/mount/ui_root.tscn)。`Runtime` 连接 Lin 宿主。启动逻辑写在 `game/bootstrap/main.lin`，玩法、状态和界面代码由游戏自己添加。无需复制框架源码或维护起步游戏。
 
-**添加界面**　先在 `godot/features/<模块>/` 创建场景，再在 `game/features/<模块>/ui.json` 声明页、控件与信号。构建、预览和编辑器索引都会自动生成 NoGC 绑定。用 `just gen-view my_game` 查看生成结果，独立工程直接运行 `just gen-view`。从 Lin 导入 `src.ui` 后，调用 `ui.Open(ui.SettingsPage())` 即可打开框架设置页。详见[从空项目接入第一个弹窗](docs/ui.md)。
+**添加界面**　配对创建 `godot/features/<模块>/ui_<页面>.tscn` 和 `game/features/<模块>/ui_<页面>.lin`。把需要访问的节点加入 `@lin` 分组，按约定命名信号回调。构建、预览和编辑器索引都会自动生成 NoGC 绑定。用 `just gen-view my_game` 检查 `bin/games/my_game/generated/ui/manifest.json` 中的控件类型、路径与连接状态，独立工程直接运行 `just gen-view`。从 Lin 导入 `src.ui` 后，调用 `ui.Open(ui.SettingsPage())` 即可打开框架设置页。详见[从空项目接入第一个弹窗](docs/ui.md)。
 
-**查看可玩的示例**　用 `just run tower`，点击右上角的“背包”，选择道具并使用。参考[页面声明](examples/tower/game/features/bag/ui.json)、[原生场景](examples/tower/godot/features/bag/)、[库存结算](examples/tower/game/features/bag/model.lin)和[页面接入指南](docs/framework.md#添加-hud-按钮)。
+**查看可玩的示例**　用 `just run tower`，点击右上角的“背包”，选择道具并使用。参考[背包页面](examples/tower/game/features/bag/ui_bag.lin)、[原生场景](examples/tower/godot/features/bag/)、[库存结算](examples/tower/game/features/bag/model.lin)和[页面接入指南](docs/framework.md#添加-hud-按钮)。
 
 游戏写入 `games/<id>/`，每个功能的模型、控制器和 UI 代码放在 `game/features/<模块>/`，场景和专属美术放在 `godot/features/<模块>/`。初始版本为 v0，六个 `hot/` 目录仅有占位文件。已有游戏先运行 `just migrate <id>` 查看差异，保留原工程与存档。
 
@@ -212,7 +212,7 @@ Tower 默认优先读取已保存的地图，没有有效存档时使用场景�
 
 ## Godot API 绑定
 
-游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。基础绑定覆盖 93 个类、1,102 个 MethodBind 签名、400 组属性和 50 个信号。常用操作直接写 `actor.node.SetPosition(x,y)`、`actor.body.SetFrame(frame)`、`actor.hp.SetValue(health)` 和 `button.SetVisible(visible)`。可参考[带类型的节点示例](docs/framework.md#调用-godot-api)。需要更多固定签名时，在游戏的 `game.json` 中把声明类加入 `api_classes`，例如 `["Node", "Engine", "Image"]`，即可使用 `godot.NodeApi`、`godot.EngineApi` 和 `godot.ImageApi`。保留游戏已有的类名。
+游戏通过 `import godot` 操作节点和资源，通过 `import services` 调用宿主服务。基础绑定覆盖 115 个类、1,138 个 MethodBind 签名、411 组属性和 50 个信号。常用操作直接写 `actor.node.SetPosition(x,y)`、`actor.body.SetFrame(frame)`、`actor.hp.SetValue(health)` 和 `button.SetVisible(visible)`。可参考[带类型的节点示例](docs/framework.md#调用-godot-api)。需要更多固定签名时，在游戏的 `game.json` 中把声明类加入 `api_classes`，例如 `["Node", "Engine", "Image"]`，即可使用 `godot.NodeApi`、`godot.EngineApi` 和 `godot.ImageApi`。保留游戏已有的类名。
 
 [3D 场景接口](docs/framework.md#3d-场景绑定)覆盖相机、灯光、网格、材质、碰撞、角色移动、骨骼动画和导航等常用操作。运行 `just binding-scenes` 后可查看 `bin/reports/bindings/stage_3d.png`。3D 项目导出 Web 时用 `-p web`。精简 Web 和当前微信模板只提供 2D 引擎。
 
@@ -220,7 +220,7 @@ Tower 默认优先读取已保存的地图，没有有效存档时使用场景�
 
 `just check --api` 会核对 985 个运行时类、15,214 个固定签名方法。15,211 个可走类型化路径，3 个不透明指针接口保留 Variant 入口。具体功能取决于目标模板。生成的 Lin 胶水使用 `@file:NoGC`，按需生成的接口可借用已有字符串。`just binding-all` 单独验证基础场景绑定可脱离 Lin 托管运行时链接。离线生成器、游戏状态、Godot 和 JS 宿主有各自的内存管理。详见[绑定使用说明](plugins/godot-lin-binding/README.md)。
 
-[Tower 的原生按钮](examples/tower/game/features/battle/ui.json)由生成器连接 `pressed` 信号。[战场表现](examples/tower/game/features/battle/view_actor.lin)从场景池租借敌人和投射物，用 `SetPosition` 同步坐标，离场时归还节点。[场景测试](tests/runtime/bindings.lin)涵盖节点与信号、资源管理、数学类型和频繁调用。
+[Tower 的原生按钮](examples/tower/godot/features/battle/ui_hud.tscn)由生成器连接 `pressed` 信号。[战场表现](examples/tower/game/features/battle/view_actor.lin)从场景池租借敌人和投射物，用 `SetPosition` 同步坐标，离场时归还节点。[场景测试](tests/runtime/bindings.lin)涵盖节点与信号、资源管理、数学类型和频繁调用。
 
 ```text
 just binding                 # 检查绑定包，编译 Windows 和 WASM 验证程序

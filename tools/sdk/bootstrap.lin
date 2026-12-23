@@ -1,13 +1,12 @@
 //! 独立工作区的还原与升级。此文件与最小的锁文件、归档、进程模块一起交付。
 import std.fs
 import std.os
-import std.json
 import std.strings
 import process
 
 fun Run(program: String, args: List[String], cwd: String, log: String) {
 	let status = process.Start(process.Command(program,args),cwd,log)
-	Require(status == 0,"Failed " + program + " " + String.Join(args," "))
+	Require(status == 0,"Failed " + program + " " + String.Join(args.AsSlice()," "))
 }
 
 struct Kit {
@@ -38,7 +37,7 @@ fun LoadKit(lock: String, dir: String) -> Kit {
 	UnpackKit(cache,dir)
 	let files = SdkHashes(dir)
 	let text = DescribeSdk(dir,version,sum,files)
-	ValidateSdkLock(spec,json.JsonValue.Parse(text))
+	ValidateSdkLock(spec,ParseJson(text,lock))
 	Kit{dir:dir; version:version; lock:text; files:files}
 }
 
@@ -47,7 +46,7 @@ fun VerifyKit(kit: Kit, restore: Bool) {
 	for root in SdkRoots() {
 		SafePath(root)
 		if !fs.Exists(root) { continue }
-		let names = if fs.IsDirectory(root) { Files(root,[]) } else { [root] }
+		let names = if fs.IsDir(root) { Files(root,[]) } else { [root] }
 		for name in names {
 			Require(kit.files.GetOr(name,"") == Digest(name),"Local SDK modification: " + name)
 		}
@@ -93,7 +92,7 @@ fun VerifyCandidate(kit: Kit) {
 	}
 	let manifest = Json(stage+"/plugins/third-party/dependencies.json")
 	for key in ["lin","godot"] {
-		let name = Base(Field(manifest.Get(key),"windows_url"))
+		let name = Base(Field(manifest.Get(key) ?? .Null,"windows_url"))
 		Require(ArchiveName(name),"Unsafe SDK dependency")
 		let file = "bin/deps/downloads/"+name
 		SafePath(file)

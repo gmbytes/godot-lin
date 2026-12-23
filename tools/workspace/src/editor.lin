@@ -10,7 +10,8 @@ fun SourcePair(source: String, generated: String) -> String {
 fun EditorProject(game: Game) -> String {
     let base = game.output + "/editor"
     let stage = Temp(base)
-    let g = LoadGame(game.id,game.path,stage,game.keys,"windows")
+    var g = LoadGame(game.id,game.path,stage,game.keys,"windows")
+    g.purpose = "index"
     let versions = Stage(g,g.root)
     let work = g.root + "/source"
     let pairs: List[String] = []
@@ -52,24 +53,24 @@ fun EditorProject(game: Game) -> String {
     }
     RemoveTree(stage)
     Println("Lin editor " + g.id + " " + pairs.Len().ToString() + " mapped sources")
-    "[" + String.Join(pairs,",\n").Replace(g.root+"/",target+"/") + "]"
+    "[" + String.Join(pairs.AsSlice(),",\n").Replace(g.root+"/",target+"/") + "]"
 }
 
 fun StageIndex(id: String, maps: List[String]) -> String {
     let map = "bin/editor/projects.json"
     if id != "" && fs.Exists(map) {
-        for project in Items(Json(map).Get("projects")) {
+        for project in Items(Json(map).Get("projects") ?? .Null) {
             let pairs = Items(project)
             if pairs.Len() == 0 { continue }
             let first = Items(pairs[0])
             if first.Len() != 2 { continue }
             let path = Text(first[1])
             if !path.StartsWith("bin/games/" + id + "/") && path.StartsWith("bin/games/") && fs.Exists(path) {
-                maps.Push(project.Stringify())
+                maps.Push(SortedJson(project))
             }
         }
     }
-    Write(map + ".tmp","{\"projects\":[" + String.Join(maps,",") + "]}\n")
+    Write(map + ".tmp","{\"projects\":[" + String.Join(maps.AsSlice(),",") + "]}\n")
     map
 }
 

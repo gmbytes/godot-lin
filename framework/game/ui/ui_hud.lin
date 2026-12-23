@@ -27,15 +27,13 @@ fun InitializeViews() -> Bool {
 // The generated page ID is checked again at dispatch. A hidden or cached
 // instance must not forward a stale native signal to gameplay.
 fun ConsumeViewSignal(op: I64) -> Bool {
-    let source = SignalPage(op)
-    if source == 0 { return false }
-    let id = if source < 0 { -source } else { source }
+    let id = SignalPage(op)
+    if id == 0 { return false }
     let page = GetPage(id)
     if !page.visible || page.Owner() == 0 || Current().navigation.pending > 0 ||
         IsPaused() || !Screen().ready || ExclusiveActive() { return true }
     if ViewPolicy(id).layer == UI_MAIN {
         if !SceneInputAllowed() { return true }
     } else if TopPage() != id { return true }
-    if source < 0 { _ = RequestBack(); return true }
     false
 }

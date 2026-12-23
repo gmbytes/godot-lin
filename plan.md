@@ -36,8 +36,8 @@ games/<id>/                  正式游戏，示例位于 examples/tower/
 │   ├── bootstrap/           游戏入口、会话组装、命令路由
 │   ├── common/              游戏内公共能力，如共享设置页的样式与文案
 │   ├── features/
-│   │   ├── bag/             model.lin、controller.lin、ui_bag.lin、ui_detail.lin、ui.json
-│   │   ├── battle/          model*.lin、controller.lin、ui_*.lin、view_*.lin、ui.json
+│   │   ├── bag/             model.lin、controller.lin、ui_bag.lin、ui_item_detail.lin
+│   │   ├── battle/          model*.lin、controller.lin、ui_*.lin、view_*.lin
 │   │   └── shop/、mail/、task/ 预留业务目录
 │   ├── rules/               首包规则和热更签名
 │   └── state/               会话数据、存档字段及业务迁移
@@ -56,7 +56,7 @@ games/<id>/                  正式游戏，示例位于 examples/tower/
 
 - 共享能力放在 `framework/game/`。`services/` 按音频、网络、事件、对象池等能力分组。管理器只在需要统一调度时作为具体入口，例如 `ui_manager.lin`。游戏的战斗、背包、计费和存档字段由游戏持有。
 - [源码收集器](tools/workspace/src/sources.lin)把功能目录映射为编译包。模型进入 `src.gameplay.<模块>`，禁止依赖 Godot、宿主、网络、时钟与文件系统。控制器与入口共享游戏上下文。页面表现和战场适配分别进入 `src.ui_<模块>` 和 `src.view_<模块>`。框架服务编入 `services`，禁止反向导入游戏。
-- [UI 生成器](tools/workspace/src/view_spec.lin)按模块名称排序，合并各自的 `ui.json`。页面请求与数据通知共用 `src.ui`，每个模块在自己的包内取得强类型节点。跨模块发出打开请求或提交数据并通知订阅者。编译时拒绝重复页面、重复事件和跨模块导入表现代码。
+- [UI 生成器](tools/workspace/src/view_spec.lin)按模块和场景名排序，配对 `ui_*.tscn` 与 `ui_*.lin`，提取 `@lin` 节点及具名回调。页面请求与数据通知共用 `src.ui`，每个模块在自己的包内取得强类型节点。跨模块发出打开请求或提交数据并通知订阅者。编译时拒绝重复页面、重复事件和跨模块导入表现代码。
 - [背包](examples/tower/game/features/bag/)和[战斗](examples/tower/game/features/battle/)是两种规模的示例。小模块按需放文件，战斗按敌人、防御塔、弹道等拆分模型。具体约定见[目录设计](docs/plans/framework_directories.md)。
 - Godot 在编辑器里定义界面、主题、动画与信号，运行时负责布局和点击命中。Lin 维护状态和规则，通过强类型节点写入结果。战场支持[场景或 Lin 地图数据](docs/tower_maps.md)，场景节点仍由 Godot 呈现。
 - `framework/` 和游戏 `game/` 默认随客户端构建。`packages/fixed/` 是发布产物中的首包路径。`hot/` 存放规则版本，`resources/updates/` 是框架接收并应用更新的实现。三者职责分开。
@@ -68,7 +68,7 @@ just new my_game --orientation portrait
 just run my_game
 ```
 
-[建项生成器](tools/workspace/src/new_game.lin)只生成可编辑入口、空场景、清单、v0 规则和最小测试。`godot/main.tscn` 直接实例化 `res://addons/godot_lin/ui/mount/ui_root.tscn` 并挂接 `SceneRoot` 与 `LinHost`。初始 `game/features/` 与 `godot/features/` 仅保留目录标记，添加页面时才创建模块级 `ui.json`。没有初始游戏、得分目标、声音或内置业务按钮。改动共享服务后重新构建即可使用新实现。
+[建项生成器](tools/workspace/src/new_game.lin)只生成可编辑入口、空场景、清单、v0 规则和最小测试。`godot/main.tscn` 直接实例化 `res://addons/godot_lin/ui/mount/ui_root.tscn` 并挂接 `SceneRoot` 与 `LinHost`。初始 `game/features/` 与 `godot/features/` 仅保留目录标记，添加页面时再创建同名场景和 Lin 文件。没有初始游戏、得分目标、声音或内置业务按钮。改动共享服务后重新构建即可使用新实现。
 
 `just new my_game --orientation portrait --output ../my_game` 创建独立工程。相对路径以框架根目录为准，支持多级目录和带空格的路径。工程使用自己的版本锁。`just update-framework ../my_game` 从框架目录隔离验证这款游戏，保留锁文件和业务源码。已有项目不要再次执行建项覆盖源代码。Excel 读表和重载统一在 [Tower](examples/tower/game/bootstrap/main.lin) 验证，空工程默认不需要工作簿。工作区默认横屏，可选 `portrait`、`landscape`、`auto`。
 
@@ -78,8 +78,8 @@ just run my_game
 | --- | --- | --- |
 | P0-0 页面入口 | `ui.Open`、`ui.Close`、`ui.Back` 同一队列和栈。`ui.Top`、`ui.Exists`、`ui.IsOpen`、`ui.IsVisible` 查询状态 | 共享设置、战报、背包相互覆盖与返回。空栈不吞返回。独占层和待提交模态保护输入 |
 | P0-1 页面生命周期 | 常驻 HUD、借用节点、动态创建、缓存、焦点与按次分配的所有者 | 复用实例后旧代次失效。创建失败不隐藏原页面。清理计时器、订阅、信号和租约 |
-| P0-2 场景绑定 | [声明解析](tools/workspace/src/view_spec.lin)与[生成器](tools/viewgen/src/generate.lin)从 `ui.json` 和 `.tscn` 产生两侧 NoGC 代码 | 解析场景继承和实例内部唯一名。节点改名、类型错误、参数错误、重复连接、符号冲突均拒绝 |
-| P0-3 信号 | 普通 Button 的 `pressed` 由生成器连接。特殊拖拽保留原生按下与释放 | 连接失败撤销本次连接。实例复用不重复连接，隐藏或过期页面不可操作 |
+| P0-2 场景绑定 | [声明解析](tools/workspace/src/view_spec.lin)与[生成器](tools/viewgen/src/generate.lin)从 `.tscn` 的 `@lin` 分组和 Lin 函数签名生成 NoGC 代码与只读清单 | 解析继承场景，嵌套实例保持独立。检查回调、类型、参数、重复连接和命名冲突 |
+| P0-3 信号 | 按函数签名连接 `pressed`、`button_down`、`button_up`、`toggled`、输入框与滑条等信号 | 连接失败撤销本次连接。实例复用不重复连接，隐藏或过期页面不可操作 |
 | P0-4 模型与刷新 | 纯 Lin 库存提交、主题订阅、按显示帧合并刷新 | 详情、背包和 HUD 使用同一份库存与金币。隐藏页面延后刷新，配置和规则成功提交才触发更新 |
 | P0-5 集成 | Tower、空项目、独立 SDK 和平台测试 | 见下方命令。设备、浏览器模拟和本机验证分别记录 |
 
@@ -94,13 +94,13 @@ just run my_game
 清理缓存        DESTROY
 ```
 
-实例持有节点与信号，每次打开分配新所有者，可见期间才刷新。`ui.Open(ui.ItemDetailPage(itemId))` 按值携带参数。重复打开不替换同一单例的参数。返回成功只表示已入队，回调提交的新导航在下一轮执行。生命周期事件由宿主转交 `OnCommand`，读取 `services.CurrentUIEvent().page` 获取当次快照。异步响应必须检查原快照的 `Owner()`。场景挂载和手工控件仍可用底层 `MountUI`，通过 `Hide()` 隐藏、`Release()` 释放。
+实例持有节点与信号，每次打开分配新所有者，可见期间才刷新。`ui.Open(ui.ItemDetailPage(itemId))` 按值携带参数。重复打开不替换同一单例的参数。返回成功只表示已入队，回调提交的新导航在下一轮执行。宿主按阶段调用已声明的页面函数，读取 `services.CurrentUIEvent().page` 获取当次快照。异步响应必须检查原快照的 `Owner()`。场景挂载和手工控件仍可用底层 `MountUI`，通过 `Hide()` 隐藏、`Release()` 释放。
 
-初期支持无参或单个 `I64` 参数的单例页面、五种控件类型和 `Button.pressed`。其他信号与多实例页面留待明确业务需求。[页面指南](docs/ui.md)给出完整声明、约束和示例。
+支持无参或单个 `I64` 参数的单例页面，节点引用由 Godot 类型决定。回调可接收布尔值、整数、浮点数或文本。[页面指南](docs/ui.md)给出完整声明、约束和示例。
 
 ### Tower 业务验收
 
-从 [HUD](examples/tower/godot/features/battle/ui_hud.tscn) 打开[背包](examples/tower/godot/features/bag/ui_bag.tscn)，选择物品并查看[详情](examples/tower/godot/features/bag/ui_detail.tscn)。展示层读取 `cfg.Tables.items`，[命令处理](examples/tower/game/features/bag/controller.lin)调用[库存模型](examples/tower/game/features/bag/model.lin)。演示按局初始化铁剑两把、银剑一把，使用时按价格的十分之一增加金币。数量与金币一次提交，非法操作不发奖励。此演示没有新增永久背包存档。
+从 [HUD](examples/tower/godot/features/battle/ui_hud.tscn) 打开[背包](examples/tower/godot/features/bag/ui_bag.tscn)，选择物品并查看[详情](examples/tower/godot/features/bag/ui_item_detail.tscn)。展示层读取 `cfg.Tables.items`，[命令处理](examples/tower/game/features/bag/controller.lin)调用[库存模型](examples/tower/game/features/bag/model.lin)。演示按局初始化铁剑两把、银剑一把，使用时按价格的十分之一增加金币。数量与金币一次提交，非法操作不发奖励。此演示没有新增永久背包存档。
 
 - [场景回归](examples/tower/tests/host/inventory_smoke.lin)检查真实按钮、选中项、滚动位置、焦点恢复、队列满、绑定失败、节点销毁、旧计时器、数据合并与 100 次开关。清缓存后核对连接、订阅、挂载和租约。
 - [预览回归](tests/editor/config.mjs)在隔离副本中修改导出表，验证已打开的详情页使用新名称、拒绝无效价格、恢复原数据。保持库存、运行进程与固定二进制不变。
@@ -112,7 +112,7 @@ just run my_game
 | 我要改什么 | 改在哪里 | 怎么生效 |
 |---|---|---|
 | 所有游戏共用的返回栈、焦点、生命周期、信号清理 | `framework/game/ui/` | 重新构建使用它的游戏固定包 |
-| 某个游戏的背包场景、按钮、信号签名或页面参数 | 游戏的 `godot/features/`、`game/features/<模块>/ui_*.lin`，以及 `ui.json` | 重新生成绑定并构建固定包 |
+| 某个游戏的背包场景、按钮、信号签名或页面参数 | 游戏的 `godot/features/`、`game/features/<模块>/ui_*.lin`，以及可选的 `controller.lin` | 重新生成绑定并构建固定包 |
 | 让一条展示规则今后可被替换 | 游戏的 `game/rules/game_ui.lin` | 首次定义函数和调用点时重建固定包，离线也能执行默认规则 |
 | 调整已有展示规则的判断逻辑，参数和返回类型保持不变 | 游戏的 `hot/game_ui/vNNNN.lin`，版本在 `game.json` 的 `profiles` 中声明 | 支持字节码的目标可生成累计补丁，预置目标需将新增代码编入固定包 |
 | 改物品名称、提示文案、已有配置数值或清单内的图片 | Excel 导出的表数据或游戏的 `resources/` | 读取接口和资源类型不变时可签发资源更新。表类型或生成读取器改变时重建固定包 |

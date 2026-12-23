@@ -14,7 +14,7 @@ fun EmptyManifest(id: String, orientation: String) -> String {
     "{\n  \"title\": " + Quote(id) + ",\n  \"product\": " + Quote(id) +
         ",\n  \"android_id\": " + Quote("org.godotengine.lin." + id) +
         ",\n  \"internet\": false,\n  \"require_tables\": false," +
-        "\n  \"features\": [" + String.Join(names,", ") + "]," +
+        "\n  \"features\": [" + String.Join(names.AsSlice(),", ") + "]," +
         "\n  \"display\": {\"orientation\": " + Quote(orientation) + "}," +
         "\n  \"debug_view\": [\"profile\"]," +
         "\n  \"profiles\": [{\"version\": 0, \"data\": \"plain\"}]\n}\n"

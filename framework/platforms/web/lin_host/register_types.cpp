@@ -104,7 +104,16 @@ public:
         if (argc == 1) {
             if (args[0]->get_type() == Variant::BOOL) payload = bool(*args[0]);
             else if (args[0]->get_type() == Variant::OBJECT) payload = remember(args[0]->get_validated_object());
-            else return;
+            else {
+                const Variant::Type kind = args[0]->get_type();
+                if (kind != Variant::INT && kind != Variant::FLOAT && kind != Variant::STRING && kind != Variant::STRING_NAME) return;
+                const int mark = top;
+                payload = push(*args[0]);
+                if (!payload) return;
+                emit_lin(-2, ticket, payload);
+                while (top > mark) stack[top--] = Variant();
+                return;
+            }
         }
         emit_lin(-2, ticket, payload);
     }

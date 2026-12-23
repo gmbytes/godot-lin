@@ -8,3 +8,10 @@
 - 游戏运行时所需 JS、编辑器集成和自动化测试可以保留 JS。第三方库、编译器和游戏引擎可以使用它们自身的 Python 或其他工具链，保持上游文件原样，不在项目中维护这些脚本。
 - 修改命令时同步更新使用文档和测试。下载、构建和验证产物放在 Git 忽略的 `bin/`，本地开发密钥保留在忽略的 `keys/`。
 - 日常修改默认只验证编辑器。框架改动使用 `just test-editor tower`，工作区游戏使用 `just test-editor <id>`，独立工程使用 `just test-editor`。用户明确要求平台验证时，再运行指定平台的构建和测试。
+
+## AI 编辑 UI
+
+- 先读游戏的 `framework_rules.md` 第 4 节。编辑 `godot/features/<模块>/ui_<页面>.tscn` 和同名 `game/features/<模块>/ui_<页面>.lin`。需要游戏状态时再改该模块的 `controller.lin`。
+- 节点保留语义名称，在节点头的 `groups` 数组追加 `"@lin"`。保留已有组、资源 ID、主题、容器和非目标节点。不要写死节点路径、手动重复连接信号或编辑生成物。
+- 先运行 `just gen-view <id>`，查看 `bin/games/<id>/generated/ui/manifest.json` 中的字段、信号、回调签名和连接状态。修改后重跑并核对差异，再运行 `just test-editor <id>`。独立工程的两条命令都省略游戏 ID。
+- 修改交互时优先在游戏的 `tests/host/editor_ui.lin` 复现操作，检查状态变化和页面释放。只验证了信号时，说明尚未检查实际触控位置与视觉结果。

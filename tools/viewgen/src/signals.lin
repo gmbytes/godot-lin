@@ -1,0 +1,59 @@
+//! Supported controls and signals are also the completion list in manifest.json.
+//! The declared Godot class determines the payload, never a node-name prefix.
+
+pub fun Button(kind: String) -> Bool {
+    for ty in ["BaseButton","Button","TextureButton","CheckBox","CheckButton","OptionButton"] {
+        if ty == kind { return true }
+    }
+    false
+}
+
+pub fun Control(kind: String) -> Bool {
+    if Button(kind) { return true }
+    for ty in ["Control","Label","TextureRect","ColorRect","Range","ProgressBar","TextureProgressBar",
+        "GridContainer","BoxContainer","ScrollContainer","Panel","PanelContainer","Container","MarginContainer",
+        "CenterContainer","HBoxContainer","VBoxContainer","FlowContainer","HFlowContainer","VFlowContainer",
+        "AspectRatioContainer","RichTextLabel","LineEdit","TextEdit","HSlider","VSlider"] {
+        if ty == kind { return true }
+    }
+    false
+}
+
+pub fun Signals(page: String, field: Field) -> List[Handler] {
+    let kind = field.kind
+    let out: List[Handler] = []
+    let prefix = Pascal(page)+"On"+Pascal(field.name)
+    if Button(kind) {
+        for key in ["pressed","button_down","button_up","toggled"] {
+            let payload = if key == "toggled" { "Bool" } else { "" }
+            out.Push(Handler{name:prefix+Pascal(key);method:Pascal(key);payload:payload;signal:key})
+        }
+    }
+    if kind == "HSlider" || kind == "VSlider" || kind == "Range" || kind == "ProgressBar" || kind == "TextureProgressBar" {
+        out.Push(Handler{name:prefix+"ValueChanged";method:"ValueChanged";payload:"F64";signal:"value_changed";api:"Range"})
+    }
+    if kind == "OptionButton" {
+        out.Push(Handler{name:prefix+"ItemSelected";method:"ItemSelected";payload:"I64";signal:"item_selected";api:kind})
+    }
+    if kind == "LineEdit" || kind == "TextEdit" {
+        let payload = if kind == "LineEdit" { "String" } else { "" }
+        out.Push(Handler{name:prefix+"TextChanged";method:"TextChanged";payload:payload;signal:"text_changed";api:kind})
+        if kind == "LineEdit" {
+            out.Push(Handler{name:prefix+"TextSubmitted";method:"TextSubmitted";payload:"String";signal:"text_submitted";api:kind})
+        }
+    }
+    if kind == "AnimationPlayer" {
+        out.Push(Handler{name:prefix+"AnimationFinished";method:"AnimationFinished";payload:"String";signal:"animation_finished";api:"AnimationMixer"})
+    }
+    if kind == "Timer" { out.Push(Handler{name:prefix+"Timeout";method:"Timeout";signal:"timeout"}) }
+    if Control(kind) {
+        for key in ["focus_entered","focus_exited","mouse_entered","mouse_exited","resized"] {
+            out.Push(Handler{name:prefix+Pascal(key);method:Pascal(key);signal:key})
+        }
+    }
+    out
+}
+
+pub fun Phases() -> List[String] {
+    ["Create","Open","Show","Hide","Close","Destroy","Layout","Refresh","Back","Failed"]
+}

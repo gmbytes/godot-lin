@@ -2,6 +2,17 @@
 //! come from the active game and the validated table snapshot.
 import cfg
 import src.gameplay.bag
+import src.ui
+
+pub fun BagConfig() -> ui.Config {
+    ui.Config{
+        layer:.Page; cache:true; modal:true; focus:"Iron"
+        content:"Content"
+        watch:ui.WATCH_INVENTORY | ui.WATCH_COINS | ui.WATCH_RULES | ui.WATCH_CONFIG
+    }
+}
+
+pub fun BagOnBackPressed() { _ = ui.Back() }
 
 pub struct BagSession {
     pub selected: I64 = 0

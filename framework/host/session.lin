@@ -2,7 +2,8 @@
 @file:Unsafe
 import godot
 import services
-import std.ffi
+import src.ui
+import std.ffi as sffi
 
 struct GameVM {
     node: godot.Node
@@ -25,7 +26,7 @@ fun VmString(value: godot.V) -> String {
     var buf: Array[U8,4096] = Array.Zero()
     let n = value.Copy(buf.AsPtr(),buf.Len())
     if n <= 0 || n > buf.Len() { return "" }
-    ffi.StringFromBytes(buf.AsPtr(),n)
+    sffi.StringFromBytes(buf.AsPtr(),n)
 }
 
 fun CommandVM(vm: ^GameVM, op: I64, first: I64, second: I64) -> I64 {
@@ -37,6 +38,7 @@ fun CommandVM(vm: ^GameVM, op: I64, first: I64, second: I64) -> I64 {
         // A synthetic cancelled release only resets the native GUI capture.
         if services.CancellingPointer() { return 0 }
         if services.PageCommand(op) { return 0 }
+        if ui.IsUICommand(op) { return if DispatchUI(game,op,0,first) { 0 } else { -1 } }
         return OnCommand(game,op,first,second)
     }
     -1
@@ -46,13 +48,16 @@ fun CommandVM(vm: ^GameVM, op: I64, first: I64, second: I64) -> I64 {
 // callback remains in the next pump, never re-entering the current transition.
 fun FlushViews(game: ^Game) {
     services.ScheduleViews()
+    DispatchViewEvents(game)
+}
+
+fun DispatchViewEvents(game: ^Game) {
     let pending = services.PendingUI()
     for _ in 0..pending {
         let mark = godot.Mark()
         let event = services.BeginUIEvent()
         if event.op > 0 {
-            let result = OnCommand(game,event.op,event.phase,event.page.arg)
-            services.EndUIEvent(result > 0)
+            services.EndUIEvent(DispatchUI(game,event.op,event.phase,event.page.arg))
         }
         godot.ReleaseTo(mark)
     }
@@ -134,6 +139,9 @@ fun SetupUpdates() {
 fun ServiceTick(game: ^Game) {
     let pending = services.Updating()
     services.Pump()
+    // A newly visible page must finish OnOpen before commands or OnTick can
+    // select an item. Leave layout and data refresh until after the game step.
+    if services.PendingUI() > 0 { DispatchViewEvents(game) }
     if services.UpdateReady() { _ = ActivateUpdate(game) }
     if pending && !services.Updating() {
         let status = services.UpdateStatus()
@@ -220,6 +228,7 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
                 if services.Ticks() == 1 { RunSmoke(game) } else { services.FinishTest() }
             } else {
                 let start = services.TimingStart()
+                if DebugBuild() { EditorUITick(game) }
                 OnTick(game)
                 FlushViews(game)
                 services.TimingEnd(services.TIME_GAME,start)

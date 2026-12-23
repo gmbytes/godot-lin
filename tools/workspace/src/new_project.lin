@@ -1,7 +1,7 @@
 //! Resolve local paths for explicit external project operations.
 import std.fs
 import std.io
-import std.ffi
+import std.alloc
 import std.strings
 import std.time
 import process
@@ -20,7 +20,7 @@ fun LocalProjectDirectory(output: String, label: String) -> String {
 			dest = Parent(dest)
 			continue
 		}
-		Require(ArchiveName(part) && part.ToLower() != ".git","Invalid " + label + " path: " + output)
+		Require(ArchiveName(part) && part.ToAsciiLower() != ".git","Invalid " + label + " path: " + output)
 		dest += "/" + part
 		CheckLink(dest)
 	}
@@ -50,7 +50,7 @@ fun PublishAcrossDrives(src: String, dest: String) -> Bool {
 	let stage = Parent(dest) + "/.lin_new_" + time.NowNanos().ToString()
 	unsafe {
 		let path = process.Wide(Disk(stage))
-		defer { ffi.Free(path as *ffi.CVoid) }
+		defer { alloc.Free(path) }
 		if CreateProjectDirectory(path,0) == 0 { return false }
 	}
 	let names = Files(src,[])
@@ -83,7 +83,7 @@ fun CreateStandalone(id: String, orientation: String, output: String) {
 	if parent.Len() != 2 { RequireIo(fs.EnsureDir(Disk(parent))) }
 	_ = StandalonePath(dest)
 	SafePath(source)
-	let sameDrive = Absolute(source).Slice(0,2).ToLower() == dest.Slice(0,2).ToLower()
+	let sameDrive = Absolute(source).Slice(0,2).ToAsciiLower() == dest.Slice(0,2).ToAsciiLower()
 	let ok = if sameDrive { MoveOnDisk(source,dest,false) } else { PublishAcrossDrives(source,dest) }
 	RemoveTree(tmp)
 	Require(ok, "Cannot create standalone project. Choose a new writable directory: " + dest)

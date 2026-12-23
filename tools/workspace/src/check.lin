@@ -1,5 +1,4 @@
 import std.fs
-import std.json
 import std.os
 import process
 import std.path
@@ -44,7 +43,7 @@ fun EditorTests(game: String, bench: Bool) {
 	if id == "" && !bench {
 		for name in Games() { Println(name + "\t" + Field(Json(GamePath(name) + "/game.json"), "title")) }
 		os.WriteStdout("请选择游戏目录名 ")
-		id = os.ReadStdinLine().Trim()
+		id = (RequireIo(os.ReadStdinLine()) ?? "").Trim()
 	}
 	Require(ValidID(id), "请指定有效的游戏 ID")
 	PrepareEditor(id)
@@ -54,6 +53,11 @@ fun EditorTests(game: String, bench: Bool) {
 		process.Set("LIN_ARGS", id + " --bench")
 		Run("node", ["tools/editor/dev.mjs"], "", "")
 	} else {
+		let work = Temp(CACHE)
+		defer { RemoveTree(work) }
+		InitGame(work+"/blank","blank","landscape")
+		process.Set("LIN_BLANK_PROJECT",work+"/blank")
+		Run("node", ["--test", "tests/editor/tools.mjs"], "", "")
 		process.Set("LIN_ARGS", id)
 		Run("bin/tools/workspace.exe", ["debug"], "", "")
 		Run("node", ["tests/editor/language.mjs", id], "", "")
@@ -141,7 +145,7 @@ fun CheckApiClasses() {
     defer { RemoveTree(blank) }
     InitGame(blank,"blank","landscape")
     StageFeatures(work,Features(blank),false)
-    StageViews(blank,Features(blank),work)
+    WriteViews(work,CompileViews(blank,Features(blank)))
     Run(Compiler(),["check",work + "/godot","--deny-warnings"],"",API_ROOT + "/classes.log")
     Run(Compiler(),["check",work + "/services","--deny-warnings"],"",API_ROOT + "/services.log")
     let wasm = work + "/wasm"
@@ -171,8 +175,8 @@ fun CheckScenes() {
 	InitGame(folder,id,"landscape")
 	// 容量用例要占满宿主的 256 个连接槽，独立场景无需模板的公共弹窗信号。
 	let config = Json(folder + "/game.json")
-	Items(config.Get("features")).Clear()
-	Write(folder + "/game.json",config.Stringify())
+	(config.GetArr("features") ?? []).Clear()
+	Write(folder + "/game.json",SortedJson(config))
 	Require(Features(folder).order.Len() == 0,"Binding fixture must start with no UI connections")
 	Write(editor + "/main.tscn", Read("tests/runtime/bindings.tscn"))
 	Write(editor + "/project.godot",Read(editor + "/project.godot").Replace("[rendering]","[rendering]\nanti_aliasing/quality/msaa_3d=2"))
@@ -231,7 +235,7 @@ fun LogicChecks(cmd: String,id: String) {
 	// an independently inferred model tree or a copy of the entire game.
 	let selected: Set[String] = Set.New()
 	if cmd == "test-layout" {
-		for item in Items(Json(folder+"/tests/layout.json").Get("sources")) {
+		for item in Items(Json(folder+"/tests/layout.json").Get("sources") ?? .Null) {
 			let file = Text(item)
 			Require(!selected.Has(file),"Duplicate layout input: "+file)
 			selected.Add(file)
@@ -289,9 +293,9 @@ fun CheckBlankMinimum(tmp: String,id: String,keys: String) {
 	InitGame(folder,id,"landscape")
 	let manifest = folder + "/game.json"
 	let cfg = Json(manifest)
-	let low = json.JsonValue.Parse("{\"entities\":8,\"mounts\":8,\"listeners\":8,\"timers\":8,\"requests\":8,\"notices\":16,\"assets\":8,\"leases\":8,\"cache_mib\":1}")
-	Members(cfg).Push(json.JsonEntry{key:"capacity"; val:low})
-	Write(manifest,cfg.Stringify())
+	let low = ParseJson("{\"entities\":8,\"mounts\":8,\"listeners\":8,\"timers\":8,\"requests\":8,\"notices\":16,\"assets\":8,\"leases\":8,\"cache_mib\":1}","test fixture")
+	Members(cfg).Set("capacity",low)
+	Write(manifest,SortedJson(cfg))
 	let plan = Features(folder)
 	Require(plan.capacity.Contains("CAP_ENTITIES: I32 = 8\n") && plan.capacity.Contains("CAP_CACHE_MIB: I32 = 1\n"),
 		"Blank minimum capacity fixture missing")
@@ -356,10 +360,10 @@ fun CheckGameLayout(folder: String) {
 		Require(IsExact(folder + "/" + item), "Missing " + folder + "/" + item)
 	}
 	for module in ModuleNames() {
-		Require(fs.IsDirectory(folder + "/hot/" + module), "Missing " + module)
+		Require(fs.IsDir(folder + "/hot/" + module), "Missing " + module)
 	}
 	for name in Groups() {
-		Require(fs.IsDirectory(folder + "/resources/" + name), "Missing " + name)
+		Require(fs.IsDir(folder + "/resources/" + name), "Missing " + name)
 	}
 	for name in ManagedGameDirs() {
 		let dir = folder + "/godot/" + name
@@ -417,7 +421,7 @@ fun SourceFiles() -> List[String] {
 
 // 只检查仓库维护的文件。bin 下的工具链、下载内容和外部插件由各自上游维护。
 fun BuildFileAllowed(name: String) -> Bool {
-	let file = name.ToLower()
+	let file = name.ToAsciiLower()
 	let leaf = Base(file)
 	if Has(["scsub","sconstruct"],leaf) || HasSuffix(leaf,[".py",".pyw",".pyc",".sh",".bash",".zsh",".fish",".ps1",".psm1",".cmd",".bat",".vbs"]) { return false }
 	if HasSuffix(file,[".mjs",".js",".cjs",".ts"]) {
@@ -429,7 +433,7 @@ fun BuildFileAllowed(name: String) -> Bool {
 }
 
 fun JustLineAllowed(line: String) -> Bool {
-	let s = line.Trim().ToLower()
+	let s = line.Trim().ToAsciiLower()
 	if s.StartsWith("#!") || s.StartsWith("[script") || s.StartsWith("set shell") { return false }
 	if s == "" || s.StartsWith("#") { return true }
 	if s.StartsWith("set windows-shell") { return s == "set windows-shell := [\"cmd.exe\", \"/d\", \"/c\"]" }
@@ -452,7 +456,7 @@ fun CheckBuildFile(file: String) {
 
 fun CheckWorkspace() {
 	for name in Entries(".") {
-		if !fs.IsDirectory(name) { CheckBuildFile(name) }
+		if !fs.IsDir(name) { CheckBuildFile(name) }
 	}
 	// Standalone plugin recipes are kept in their source checkouts, outside SDK archives.
 	for plugin in [BINDING, PLUGIN] {
@@ -478,7 +482,7 @@ fun CheckWorkspace() {
 		Require(IsExact(name), name)
 	}
 	for file in Entries("tools") {
-		Require(file == "readme.md" || fs.IsDirectory("tools/" + file), "Keep each tool in its own folder: " + file)
+		Require(file == "readme.md" || fs.IsDir("tools/" + file), "Keep each tool in its own folder: " + file)
 	}
 	Require(!fs.Exists("templates") && !fs.Exists("platform") && !fs.Exists("runtime"), "Obsolete root folders")
 	for id in ids {
@@ -497,16 +501,16 @@ fun CheckWorkspace() {
 		}
 	}
 	CheckNewLayout(false)
-	for name in ["native.lin", "web.lin", "session.lin", "config.lin", "controls.lin", "bytecode.lin", "preset.lin", "empty_cfg/lin.toml", "empty_cfg/src/tables.lin"] {
+	for name in ["native.lin", "web.lin", "session.lin", "config.lin", "controls.lin", "ui_callbacks.lin", "bytecode.lin", "preset.lin", "empty_cfg/lin.toml", "empty_cfg/src/tables.lin"] {
 		Require(IsExact(GAME_HOST + "/" + name), "Missing game host source: " + name)
 	}
 	let seen: Set[String] = Set.New()
 	for dir in SourceFolders() {
 		for file in Files(dir, skip) {
 			CheckBuildFile(file)
-			Require(!seen.Has(file.ToLower()), "Case conflict: " + file)
-			seen.Add(file.ToLower())
-            let ext = path.Path.New(file.ToLower()).Ext()
+			Require(!seen.Has(file.ToAsciiLower()), "Case conflict: " + file)
+			seen.Add(file.ToAsciiLower())
+            let ext = path.Path.New(file.ToAsciiLower()).Ext()
             Require(!Has([".gd",".gdc",".gde"], ext) && !file.EndsWith(".gd.uid"), "GDScript is outside the Lin runtime contract: " + file)
             // Only the host shares the game's managed Game and cfg.Tables state.
             if file.EndsWith(".lin") && file.StartsWith(FRAMEWORK + "/") && !file.StartsWith(GAME_HOST + "/") {
@@ -515,7 +519,7 @@ fun CheckWorkspace() {
 			for part in file.Split("/") {
 				if part == ".keep" { continue }
 				let stem = part.Split(".")[0]
-				Require(ValidID(stem) && part.ToLower() == part, "Expected lower_snake_case: " + file)
+				Require(ValidID(stem) && part.ToAsciiLower() == part, "Expected lower_snake_case: " + file)
 			}
 			if file.EndsWith(".md") {
 				Links(file)

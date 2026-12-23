@@ -27,7 +27,7 @@ fun MapBuild(g: Game,root: String,game: List[SourceFile],shared: List[SourceFile
     if Preset(g) {
         for version in versions { MapRules(g,root,version,"profiles/profile"+version.version.ToString(),pairs) }
     } else { MapRules(g,root,versions[0],"rules",pairs) }
-    Write(root+"/source_map.json","["+String.Join(pairs,",")+"]\n")
+    Write(root+"/source_map.json","["+String.Join(pairs.AsSlice(),",")+"]\n")
 }
 
 // Lin emits file:line:column diagnostics and indented secondary locations.
@@ -35,7 +35,7 @@ fun MapBuild(g: Game,root: String,game: List[SourceFile],shared: List[SourceFile
 fun SourceDiagnostic(line: String, prefix: String, sources: Map[String,String]) -> String {
     let note = "  note: "
     let start = if line.StartsWith(note) { note.Len() } else { 0 }
-    let marker = line.IndexOf(".lin:")
+    let marker = line.IndexOf(".lin:") ?? -1
     if marker < start { return line }
     let end = marker + 4
     let file = line.Slice(start,end).Replace("\\","/")
@@ -61,7 +61,7 @@ fun MapDiagnostic(cwd: String,output: String) -> String {
     }
     let prefix = Absolute(cwd).Replace("\\","/")+"/"
     for line in output.Split("\n") { lines.Push(SourceDiagnostic(line,prefix,sources)) }
-    String.Join(lines,"\n")
+    String.Join(lines.AsSlice(),"\n")
 }
 
 

@@ -107,7 +107,7 @@ struct Game {
 	target: String
 	root: String
 	packages: String
-	profiles: List[^json.JsonValue]
+	profiles: List[json.JsonValue]
 	suite: String = ""
 	purpose: String = ""
 	emulator: Bool = false
@@ -124,18 +124,18 @@ fun LoadGame(id: String, path: String, output: String, keys: String, platform: S
 	CheckDisplay(path + "/godot",orientation)
 	let title = Field(cfg, "title")
 	let origin = Field(cfg, "update_origin")
-	if cfg.Get("update_origin").Stringify() != "null" {
+	if !(cfg.Get("update_origin") ?? .Null).IsNull() {
 		Require(ValidOrigin(origin), "update_origin must be an HTTPS directory without credentials or query parameters")
-		Require(!Target(platform).EndsWith("-android") || cfg.Get("internet").Stringify() == "true","Set internet to true for Android remote updates")
+		Require(!Target(platform).EndsWith("-android") || cfg.GetBool("internet") == .Some(true),"Set internet to true for Android remote updates")
 	}
 	Require(ValidID(id) && title != "" && !title.Contains("\"") && !title.Contains("\\") && !title.Contains("\n") && !title.Contains("\r"), "Invalid game title or ID")
-	Require(Field(cfg, "product") == id || cfg.Get("product").Stringify() == "null", "Product must match " + id)
+	Require(Field(cfg, "product") == id || (cfg.Get("product") ?? .Null).IsNull(), "Product must match " + id)
 	let pkg = Field(cfg, "android_id").Split(".")
 	Require(pkg.Len() > 1, "Invalid android_id")
 	for part in pkg {
 		Require(ValidID(part), "Invalid android_id: " + part)
 	}
-	let profiles = Items(cfg.Get("profiles"))
+	let profiles = cfg.GetArr("profiles") ?? []
 	Require(profiles.Len() > 0 && Number(profiles[0], "version") == 0, "Profile 0 must be the baseline")
 	var prev = -1
 	for item in profiles {

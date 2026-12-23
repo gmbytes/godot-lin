@@ -60,7 +60,7 @@ setup *$LIN_ARGS: _tools _editor
     {{tool}} setup
     {{if LIN_ARGS =~ '(^| )--core($| )' { '' } else { 'node tools/editor/package.mjs' } }}
 
-# 从各业务模块的 ui.json 和 Godot 场景生成强类型页面、节点与信号绑定
+# 从 ui_*.tscn 的 @lin 节点和 Lin 回调生成强类型绑定及页面清单
 gen-view *$LIN_ARGS: _tools
     {{tool}} gen-view
 

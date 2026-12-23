@@ -11,18 +11,18 @@ fun WebInputs() -> List[String] {
 }
 
 fun WebToolchain() -> String {
-	hash.Sha256Hex(Field(Spec("godot"), "commit") + Spec("emscripten").Stringify() + Spec("uv").Stringify())
+	hash.Sha256Hex((Field(Spec("godot"), "commit") + SortedJson(Spec("emscripten")) + SortedJson(Spec("uv"))).Bytes())
 }
 
 fun WebMetadata(variant: String, zip: String) -> String {
 	let parts = ["\"variant\":" + Quote(variant), "\"sha256\":" + Quote(Digest(zip)), "\"toolchain\":" + Quote(WebToolchain())]
 	for name in WebInputs() { parts.Push(Quote(name) + ":" + Quote(Digest(WEB_ENGINE + "/" + name))) }
-	"{" + String.Join(parts, ",") + "}\n"
+	"{" + String.Join(parts.AsSlice(), ",") + "}\n"
 }
 
 fun TemplateCurrent(dir: String, variant: String) -> Bool {
 	for name in ["godot.zip", "engine.json", "godot_copyright.txt"] {
-		if !fs.Exists(dir + "/" + name) || fs.IsDirectory(dir + "/" + name) { return false }
+		if !fs.Exists(dir + "/" + name) || fs.IsDir(dir + "/" + name) { return false }
 	}
 	let meta = Json(dir + "/engine.json")
 	if Field(meta, "variant") != variant || Field(meta, "toolchain") != WebToolchain() { return false }

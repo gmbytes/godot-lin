@@ -3,7 +3,7 @@ import std.fs
 import std.io
 import std.os
 import std.strings
-import std.ffi
+import std.alloc
 import std.hash
 import std.encoding
 import std.json
@@ -66,36 +66,31 @@ fun Has(values: List[String], word: String) -> Bool {
 	false
 }
 
-fun Text(item: ^json.JsonValue) -> String {
-	match *item {
-		.Str(s) => s
-		_ => ""
+fun Text(value: json.JsonValue) -> String { value.AsStr() ?? "" }
+
+fun Field(obj: json.JsonValue, key: String) -> String { obj.GetStr(key) ?? "" }
+
+fun Number(obj: json.JsonValue, key: String) -> I64 { obj.GetInt(key) ?? -1 }
+
+fun Members(value: json.JsonValue) -> Map[String,json.JsonValue] {
+	value.AsObj() ?? Map.New()
+}
+
+fun Items(value: json.JsonValue) -> List[json.JsonValue] { value.AsArr() ?? [] }
+
+fun ParseJson(raw: String, source: String) -> json.JsonValue {
+	match json.Parse(raw) {
+		.Ok(value) => value
+		.Err(err) => {
+			Println("ERROR: " + source + ": " + err.ToString())
+			os.Exit(1)
+		}
 	}
 }
 
-fun Field(item: ^json.JsonValue, key: String) -> String {
-	Text(item.Get(key))
-}
-
-fun Number(item: ^json.JsonValue, key: String) -> I64 {
-	match *item.Get(key) {
-		.Int(n) => n
-		_ => -1
-	}
-}
-
-fun Members(item: ^json.JsonValue) -> List[json.JsonEntry] {
-	match *item {
-		.Obj(items) => items
-		_ => []
-	}
-}
-
-fun Items(item: ^json.JsonValue) -> List[^json.JsonValue] {
-	match *item {
-		.Arr(items) => items
-		_ => []
-	}
+// Stable output for generated files, cache keys and structural comparisons.
+fun SortedJson(value: json.JsonValue) -> String {
+	value.StringifyWith(json.StringifyOptions{sortKeys:true})
 }
 
 fun Quote(value: String) -> String {
@@ -105,7 +100,7 @@ fun Quote(value: String) -> String {
 fun Parent(p: String) -> String {
 	let parts = p.Split("/")
 	_ = parts.Pop()
-	String.Join(parts, "/")
+	String.Join(parts.AsSlice(), "/")
 }
 
 fun Base(p: String) -> String {
@@ -133,7 +128,7 @@ fun PrepareTempGitCleanup(repo: String) {
 	for object in Files(objects,[]) {
 		unsafe {
 			let ptr = process.Wide(Disk(object))
-			defer { ffi.Free(ptr as *ffi.CVoid) }
+			defer { alloc.Free(ptr) }
 			let attr = Attributes(ptr)
 			Require(attr != 0xFFFFFFFF as U32 && attr & 1024 == 0, "Invalid Git object " + object)
 			if attr & 1 != 0 {
@@ -165,7 +160,7 @@ fun BuildLock(name: String) -> I64 {
 	SafePath(path)
 	unsafe {
 		let file = process.Wide(Disk(path))
-		defer { ffi.Free(file as *ffi.CVoid) }
+		defer { alloc.Free(file) }
 		for i in 0..1200 {
 			// GENERIC_WRITE, no sharing, OPEN_ALWAYS.
 			let handle = OpenExclusive(file, 0x40000000, 0, 0, 4, 0x80, 0)
@@ -196,7 +191,7 @@ fun CheckLink(p: String) {
 	unsafe {
 		let ptr = process.Wide(Disk(p))
 		let attr = Attributes(ptr)
-		ffi.Free(ptr as *ffi.CVoid)
+		alloc.Free(ptr)
 		Require(attr == 0xFFFFFFFF as U32 || attr & 1024 == 0, "Refusing link: " + p)
 	}
 }
@@ -226,8 +221,8 @@ fun MoveError(src: String, dst: String, replace: Bool) -> U32 {
 		let b = process.Wide(Disk(dst))
 		let ok = MoveFile(a, b, if replace { 1 as U32 } else { 0 as U32 })
 		let code = if ok != 0 { 0 as U32 } else { LastWindowsError() }
-		ffi.Free(a as *ffi.CVoid)
-		ffi.Free(b as *ffi.CVoid)
+		alloc.Free(a)
+		alloc.Free(b)
 		return code
 	}
 }
@@ -238,7 +233,7 @@ fun WorkspaceMoveError(src: String, dst: String, replace: Bool) -> U32 {
 	SafePath(src)
 	SafePath(dst)
 	var code = MoveError(src,dst,replace)
-	if code == 0 || replace || !fs.IsDirectory(Disk(src)) { return code }
+	if code == 0 || replace || !fs.IsDir(Disk(src)) { return code }
 	for _ in 0..100 {
 		if (code != 5 && code != 32 && code != 33) || fs.Exists(Disk(dst)) { break }
 		time.SleepMillis(100)
@@ -277,8 +272,8 @@ fun FileSize(p: String) -> I64 {
 	info.size
 }
 
-fun Json(p: String) -> ^json.JsonValue {
-	json.JsonValue.Parse(Read(p))
+fun Json(p: String) -> json.JsonValue {
+	ParseJson(Read(p),p)
 }
 
 // BCRYPT_SHA256_ALG_HANDLE, Windows 10+ (bcrypt.h).
@@ -288,14 +283,14 @@ unsafe fun FileHash(algorithm: USize, key: USize, keySize: U32, data: *U8, size:
 
 fun FileDigest(bytes: String) -> String {
 	// BCryptHash takes a U32 byte count. Never truncate large file sizes.
-	if bytes.Len() == 0 || bytes.Len() > 0xffffffff { return hash.Sha256Hex(bytes) }
+	if bytes.Len() == 0 || bytes.Len() > 0xffffffff { return hash.Sha256Hex(bytes.Bytes()) }
 	var output: Array[U8,32] = Array.Zero()
 	unsafe {
 		fixed (bytes) {
 			let status = FileHash(SHA256_ALGORITHM,0,0,bytes.AsPtr(),bytes.Len() as U32,output.AsPtr(),32)
 			Require(status == 0,"Failed to calculate SHA-256 with Windows CNG")
 		}
-		encoding.HexEncode(ffi.StringFromBytes(output.AsPtr(),32))
+		encoding.HexEncode(output.AsSlice())
 	}
 }
 
@@ -326,7 +321,7 @@ fun Walk(dir: String, skip: List[String], files: List[String]) {
 		let p = dir + "/" + name
 		if Has(skip, name) || Has(skip, p) { continue }
 		CheckLink(p)
-		if fs.IsDirectory(Disk(p)) {
+		if fs.IsDir(Disk(p)) {
 			Walk(p, skip, files)
 		} else {
 			files.Push(p)
@@ -342,13 +337,13 @@ fun Files(dir: String, skip: List[String]) -> List[String] {
 
 fun Tree(src: String, dst: String, skip: List[String]) {
 	SafePath(src)
-	Require(fs.IsDirectory(Disk(src)), "Missing directory " + src)
+	Require(fs.IsDir(Disk(src)), "Missing directory " + src)
 	Dir(dst)
 	for name in Entries(src) {
 		let p = src + "/" + name
 		if Has(skip, name) || Has(skip, p) { continue }
 		CheckLink(p)
-		if fs.IsDirectory(Disk(p)) {
+		if fs.IsDir(Disk(p)) {
 			Tree(p, dst + "/" + name, skip)
 		} else {
 			Copy(p, dst + "/" + name)
@@ -359,7 +354,7 @@ fun Tree(src: String, dst: String, skip: List[String]) {
 // Only called after checking the build boundary or the editor ownership marker.
 fun RemoveTree(p: String) {
 	CheckLink(p)
-	if fs.IsDirectory(Disk(p)) {
+	if fs.IsDir(Disk(p)) {
 		for name in Entries(p) {
 			RemoveTree(p + "/" + name)
 		}

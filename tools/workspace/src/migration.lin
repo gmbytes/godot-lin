@@ -22,7 +22,7 @@ fun DisplayDiff(project: String, orientation: String) -> String {
 		for line in lines {
 			if line.StartsWith("[") { current = line }
 			if current != section { continue }
-			let at = line.IndexOf("=")
+			let at = line.IndexOf("=") ?? -1
 			if at > 0 && line.Slice(0,at).Trim() + "=" == key {
 				found.Push(key + line.Slice(at+1,line.Len()).Trim())
 			}
@@ -40,7 +40,7 @@ fun PreviewMigration(id: String,requested: String) {
 	let path = GamePath(id)
 	let config = path + "/game.json"
 	let cfg = Json(config)
-	let existing = Field(cfg.Get("display"),"orientation")
+	let existing = Field(cfg.Get("display") ?? .Null,"orientation")
 	let orientation = if requested != "" { requested } else if ValidOrientation(existing) { existing } else { "landscape" }
 	Println("Preview only. Keep id=" + id + " android_id=" + Field(cfg,"android_id") + " save root=user://lin/" + id + "/")
 	Println(config)
@@ -50,17 +50,17 @@ fun PreviewMigration(id: String,requested: String) {
 		if existing != "" { Println("- display.orientation = " + Quote(existing)) }
 		Println("+ display.orientation = " + Quote(orientation))
 	}
-	let current = cfg.Get("features")
+	let current = cfg.Get("features") ?? .Null
 	let enabled: List[String] = []
 	for item in Items(current) { enabled.Push(Text(item)) }
 	let spec = Json(FRAMEWORK + "/features.json")
-	if current.Stringify() != "null" && !current.Stringify().StartsWith("[") {
+	if !current.IsNull() && !JsonArray(current) {
 		conflicts = true
 		Println("! features must be an array. Preserve existing values when resolving this conflict.")
 	}
 	let selected: Set[String] = Set.New()
 	for item in enabled {
-		if spec.Get(item).Stringify() == "null" { conflicts = true; Println("! unknown feature " + item) }
+		if (spec.Get(item) ?? .Null).IsNull() { conflicts = true; Println("! unknown feature " + item) }
 		if selected.Has(item) { conflicts = true; Println("! duplicate feature " + item) }
 		selected.Add(item)
 	}
@@ -72,7 +72,7 @@ fun PreviewMigration(id: String,requested: String) {
 	}
 	let assets: List[String] = []
 	for key in order {
-		let scene = Field(spec.Get(key),"scene")
+		let scene = Field(spec.Get(key) ?? .Null,"scene")
 		if scene == "" { continue }
 		IncludeAsset(scene,assets,active)
 		Println("  " + key + " -> res://addons/godot_lin/" + scene)
@@ -101,7 +101,7 @@ fun PreviewMigration(id: String,requested: String) {
 		Println("No configuration changes required. Check game-owned entry points with just validate " + id + " and just test " + id)
 		return
 	}
-	Println("Review game/features/<feature>/ui.json and input. Use ui.Open(ui.SettingsPage()) at the game's entry point.")
+	Println("Review paired ui_*.tscn and ui_*.lin files, @lin groups and input. Use ui.Open(ui.SettingsPage()) at the game's entry point.")
 	Println("Review game/bootstrap/ for layout and input before enabling display. Keep existing game/state/ data and profiles.")
 	Println("After manual edits run just validate " + id + " and just test " + id)
 }

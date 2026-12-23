@@ -2,7 +2,7 @@
 @file:When(BuildTarget.ARCH != .Wasm32)
 @file:NoGC
 @file:Unsafe
-import std.ffi
+import core.ffi
 
 unsafe var hostNotification: USize = 0
 unsafe var hostInput: USize = 0
@@ -24,6 +24,21 @@ fun BindExtraName(signal: Signal, name: *TextArg) -> Bool {
     let text = ExtraSignal(signal.kind,Obj(signal.source))
     if text.Len() == 0 { return false }
     fixed (text) { return InitText(name,text.AsPtr(),text.Len(),21) }
+}
+
+// Keep one owned slot across the synchronous dispatch, including reentrant
+// signals. The engine owns the original argument and can free it on return.
+fun ForwardSignalArgument(receiver: I64, command: I32, value: USize, kind: I32) {
+    if copyVariant == 0 || valueTop >= 8192 { return }
+    let mark = Mark()
+    defer { ReleaseTo(mark) }
+    let slot = mark+1
+    let clone = copyVariant as ffi.CFunc[(USize,USize) -> Unit]
+    clone(DataAt(slot),value)
+    valueKinds[slot] = kind
+    valueObjIds[slot] = 0
+    valueTop = slot
+    _ = SendCommand(receiver,command,slot as I64)
 }
 
 fun HostVirtual(data: USize, name: *USize, hash: U32) -> USize {

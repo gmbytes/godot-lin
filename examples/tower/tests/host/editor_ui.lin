@@ -1,0 +1,52 @@
+//! just test-editor tower drives actual Godot signals through the generated
+//! bindings. Each step sees the previous navigation commit, including OnOpen.
+import godot
+import services
+import src.gameplay.bag
+import src.ui
+import src.ui_bag
+import src.ui_battle
+
+fun EditorPress(button: godot.Button) -> Bool {
+    if !button.IsValid() || !(button.IsVisibleInTree() ?? false) || (button.IsDisabled() ?? true) { return false }
+    let source = godot.Obj(button.id)
+    source.Call("get_signal_connection_list",godot.Key("pressed")).Size() == 1 &&
+        source.EmitSignal("pressed") == 0
+}
+
+fun CheckEditorUI(g: ^Game,tick: I64) -> ?Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
+    if tick == 1 {
+        if !g.layout.ready || !EditorPress(ui_battle.HudView().bag) { return .Some(false) }
+    } else if tick == 2 {
+        if ui.Top() != ui.BAG || !ui.IsVisible(ui.BAG) || !EditorPress(ui_bag.BagView().iron) { return .Some(false) }
+    } else if tick == 3 {
+        if ui.Top() != ui.ITEM_DETAIL || ui.Page(ui.ITEM_DETAIL).arg != bag.IRON ||
+            !EditorPress(ui_bag.ItemDetailView().useButton) { return .Some(false) }
+    } else if tick == 4 {
+        let page = ui_bag.ItemDetailView()
+        if let .Some(row) = g.tables.items.Get(bag.IRON) {
+            if g.inventory.iron != 1 || g.play.b.coins != 180+bag.Reward(row.price) ||
+                !godot.Obj(page.quantity.id).Call("get_text").Is("持有  1") ||
+                !godot.Obj(page.gold.id).Call("get_text").Is("金币  "+N(g.play.b.coins)) { return .Some(false) }
+        } else { return .Some(false) }
+        if !EditorPress(page.back) { return .Some(false) }
+    } else if tick == 5 {
+        if ui.Top() != ui.BAG || ui.Page(ui.ITEM_DETAIL).root != 0 || g.bagSession.selected != bag.IRON ||
+            !EditorPress(ui_bag.BagView().back) { return .Some(false) }
+    } else if tick == 6 {
+        if ui.Top() != 0 || ui.Page(ui.BAG).root == 0 || g.bagSession.selected != 0 ||
+            !EditorPress(ui_battle.HudView().help) { return .Some(false) }
+    } else if tick == 7 {
+        if ui.Top() != ui.REPORT || !ui.IsVisible(ui.REPORT) || g.modal != 1 ||
+            !EditorPress(ui_battle.ReportView().back) { return .Some(false) }
+    } else if tick == 8 {
+        if ui.Top() != 0 || g.modal != 0 || !ui.SceneInputAllowed() || !EditorPress(ui_battle.HudView().bag) { return .Some(false) }
+    } else if tick == 9 {
+        if ui.Top() != ui.BAG || !EditorPress(ui_bag.BagView().back) { return .Some(false) }
+    } else if tick == 10 {
+        return .Some(ui.Top() == 0 && ui.SceneInputAllowed() && g.inventory.iron == 1)
+    }
+    .None
+}

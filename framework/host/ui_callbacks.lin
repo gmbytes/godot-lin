@@ -1,0 +1,81 @@
+//! Managed callback boundary. The generated, NoGC registry only returns
+//! static function references. Game state never enters the services package.
+@file:Unsafe
+import godot
+import std.ffi as sffi
+import std.alloc as heap
+
+enum UICallback {
+    None
+    Call(() -> Unit)
+    GameCall((^Game) -> Unit)
+    CallI64((I64) -> Unit)
+    GameCallI64((^Game,I64) -> Unit)
+    CallBool((Bool) -> Unit)
+    GameCallBool((^Game,Bool) -> Unit)
+    CallF64((F64) -> Unit)
+    GameCallF64((^Game,F64) -> Unit)
+    CallString((String) -> Unit)
+    GameCallString((^Game,String) -> Unit)
+}
+
+// Convert UTF-8 only for a declared text callback. A scoped argument is never
+// retained by generated fields, including when the callback emits a signal.
+fun UISignalText(arg: godot.V) -> ?String {
+    let value = if arg.Type() == 21 { arg.Call("to_utf8_buffer") } else { arg }
+    if value.Type() != 4 && value.Type() != 29 { return .None }
+    var empty: U8 = 0
+    let n = value.Copy(&empty,0)
+    if n == 0 { return .Some("") }
+    if n < 0 || n > 16777216 { return .None }
+    // Reuse a stack buffer for typical input fields. Large submissions still
+    // fit in one owned buffer without growing a byte list in the GC heap.
+    var local: Array[U8,512] = Array.Zero()
+    if n <= local.Len() {
+        if value.Copy(local.AsPtr(),n) != n { return .None }
+        return .Some(sffi.StringFromBytes(local.AsPtr(),n))
+    }
+    let bytes = match heap.TryAlloc[U8](n) {
+        .Some(buffer) => buffer
+        .None => return .None
+    }
+    defer { heap.Free(bytes) }
+    if value.Copy(bytes,n) != n { return .None }
+    .Some(sffi.StringFromBytes(bytes,n))
+}
+
+// A lifecycle event carries the page argument directly. Scalar/text signals
+// use the host's call-scoped Variant stack, except for the native boolean ABI.
+fun DispatchUI(game: ^Game, op: I64, phase: I64, payload: I64) -> Bool {
+    let arg = godot.V{slot:payload as I32}
+    match LookupUI(op,phase) {
+        .None => return false
+        .Call(fn) => fn()
+        .GameCall(fn) => fn(game)
+        .CallBool(fn) => fn(payload != 0)
+        .GameCallBool(fn) => fn(game,payload != 0)
+        .CallI64(fn) => {
+            if phase == 0 && arg.Type() != 2 { return false }
+            fn(if phase == 0 { arg.Integer() } else { payload })
+        }
+        .GameCallI64(fn) => {
+            if phase == 0 && arg.Type() != 2 { return false }
+            fn(game,if phase == 0 { arg.Integer() } else { payload })
+        }
+        .CallF64(fn) => {
+            if arg.Type() != 3 { return false }
+            fn(arg.Number())
+        }
+        .GameCallF64(fn) => {
+            if arg.Type() != 3 { return false }
+            fn(game,arg.Number())
+        }
+        .CallString(fn) => {
+            if let .Some(text) = UISignalText(arg) { fn(text) } else { return false }
+        }
+        .GameCallString(fn) => {
+            if let .Some(text) = UISignalText(arg) { fn(game,text) } else { return false }
+        }
+    }
+    true
+}

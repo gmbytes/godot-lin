@@ -112,7 +112,7 @@ fun ArchiveName(name: String) -> Bool {
 	if name == "" || name.Contains("\\") || name.Contains(":") || name.Contains("\0") { return false }
 	for part in name.Split("/") {
 		if part == "" || part.EndsWith(".") || part.EndsWith(" ") { return false }
-		let word = part.Split(".")[0].ToLower()
+		let word = part.Split(".")[0].ToAsciiLower()
 		if Has(["nul","aux","con","prn","conin$","conout$"],word) { return false }
 		if word.Len() == 4 && (word.StartsWith("com") || word.StartsWith("lpt")) && word.ByteAt(3).IsAsciiDigit() { return false }
 		for i in 0..part.Len() {
@@ -160,10 +160,10 @@ fun ZipDirectory(data: String, local: Bool) -> Map[String,ZipItem] {
 		Require(start+length <= base && ReadLE(data,header+26,2) == n && data.Slice(header+30,header+30+n) == raw,"ZIP 目录与本地文件头不一致 " + raw)
 		if local && raw.EndsWith("/") && mode == 0x4000 { continue }
 		let name = if local && raw.StartsWith("./") { raw.Slice(2,raw.Len()) } else { raw }
-		Require((mode == 0 || mode == 0x8000) && ArchiveName(name) && !seen.Has(name.ToLower()),"非法或重复的 ZIP 路径 " + name)
+		Require((mode == 0 || mode == 0x8000) && ArchiveName(name) && !seen.Has(name.ToAsciiLower()),"非法或重复的 ZIP 路径 " + name)
 		total += size
 		Require(local || total <= 268435456,"SDK 解压超过 256 MiB")
-		seen.Add(name.ToLower())
+		seen.Add(name.ToAsciiLower())
 		entries.Set(name,ZipItem{start: start; length: length; size: size; crc: crc; method: method})
 	}
 	Require(off == end,"无效的 ZIP 目录长度")
@@ -211,7 +211,7 @@ fun UnpackKit(archive: String, dir: String) {
 		let name = names[i]
 		let item = files.GetOr(name,ZipItem{})
 		let bytes = Read(tmp+"/out/"+i.ToString())
-		Require(bytes.Len() == item.size && hash.Crc32(bytes) as I64 == item.crc,"SDK 校验失败 " + name)
+		Require(bytes.Len() == item.size && hash.Crc32(bytes.Bytes()) as I64 == item.crc,"SDK 校验失败 " + name)
 		Write(dir+"/"+name,bytes)
 	}
 	RemoveTree(tmp)

@@ -430,7 +430,7 @@ pub fun Main() -> I64 {
 	}
 	if cmd == "dev-build" || cmd == "dev-patch" {
 		let name = os.Env("LIN_DEV_SESSION")
-		Require(name.StartsWith("tmp_") && ValidID(name.ToLower()) && Channel() == "local", "Use just dev <game>")
+		Require(name.StartsWith("tmp_") && ValidID(name.ToAsciiLower()) && Channel() == "local", "Use just dev <game>")
 		let session = g.output + "/dev/" + name
 		var game = LoadGame(g.id,session + "/snapshot",session + "/out","keys/tests/dev/" + g.id,"windows")
 		game.purpose = "dev"
@@ -469,7 +469,7 @@ pub fun Main() -> I64 {
 	}
 	if cmd == "fixture-patch" {
 		let name = os.Env("LIN_FIXTURE")
-		Require(ValidID(name.ToLower()) && name.StartsWith("tmp_"), "Invalid test directory")
+		Require(ValidID(name.ToAsciiLower()) && name.StartsWith("tmp_"), "Invalid test directory")
 		let tmp = g.output + "/suites/" + name
 		var fixture = LoadGame(g.id, tmp + "/sources", tmp + "/out", g.keys, "windows")
 		fixture.editor = g.editor

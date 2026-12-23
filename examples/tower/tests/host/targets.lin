@@ -50,9 +50,11 @@ fun TraceTargets(g: ^Game) {
         TraceButton(a,"quick_rule2",hud.quickSolar)
     }
     for i in 0..3 { TraceButton(a,"rule"+N(i),ui_battle.Rule(hud,i)) }
+    let report = ui_battle.ReportView()
+    let plots: Array[godot.Button,8] = [report.plot0,report.plot1,report.plot2,report.plot3,report.plot4,report.plot5,report.plot6,report.plot7]
     for i in 0..battle.PLOTS {
         let p = g.play.b.lane.plots[i]
         TracePoint(a,"plot"+N(i),g.world.X(p.x as F64),g.world.Y(p.y as F64))
-        if g.modal == 4 { TraceButton(a,"candidate"+N(i),g.report.GetButton("%Plot"+N(i))) }
+        if g.modal == 4 { TraceButton(a,"candidate"+N(i),plots[i]) }
     }
 }

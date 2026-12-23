@@ -61,7 +61,7 @@ fun ApplyLayout(g: ^Game) {
     g.menuOpen = false
     _ = g.roster.fieldNode.AsCanvasItem().SetVisible(a.ready)
     _ = g.report.AsCanvasItem().SetVisible(a.ready && ui.IsVisible(ui.REPORT))
-    ui_battle.Arrange(g.hud,g.report,a)
+    ui_battle.Arrange(g.hud,a)
     if !a.ready { return }
     g.world = services.FitWorld(a.field,reference)
     _ = services.PlaceWorld(g.roster.fieldNode,g.world)
@@ -146,7 +146,7 @@ fun OnTick(g: ^Game) {
     }
     g.frameNo += 1
     if g.capture && g.frameNo == 8 {
-        if services.HasArg("--menu") { _ = HudAction(g,ui.ShowMore) }
+        if services.HasArg("--menu") { HudOnMorePressed(g) }
         if services.HasArg("--settings") { _ = ui.Open(ui.SettingsPage()) }
         if services.HasArg("--instructions") { Popup(g,1) }
         if services.HasArg("--report") { Popup(g,2) }
@@ -205,7 +205,7 @@ fun RefreshUI(g: ^Game) {
         "QA    触控 "+N(services.Touches())+"    音频 "+(if g.audioOk { "✓" } else { "–" })+"    写入 "+(if g.writeOk { "✓" } else { "–" })+"    读档 "+N(g.lastSave)+"    恢复 "+N(services.Resumes())
     } else { "" }
     let model = UIStatus(g,device)
-    ui_battle.Refresh(g.hud,model,g.marker,ProjectSelection(g,g.selection))
+    ui_battle.Refresh(model,g.marker,ProjectSelection(g,g.selection))
     g.dirty = false
 }
 
@@ -334,61 +334,156 @@ fun Dismiss(g: ^Game) {
     if g.modal == 3 { Restart(g) } else { Popup(g,0) }
 }
 
-fun HudAction(g: ^Game,op: I64) -> I64 {
+fun BeginHudAction(g: ^Game, menu: Bool) -> Bool {
     ApplyLayout(g)
-    if !g.layout.ready || (ui.HasModal() && ui.Top() != ui.REPORT) || services.ExclusiveActive() || services.IsPaused() { return -1 }
-    if g.modal > 0 {
-        let plot = ui_battle.PlotIndex(op)
-        if op == ui.DismissReport { Dismiss(g) } else if g.modal == 4 && plot >= 0 && plot < battle.PLOTS {
-            Popup(g,0)
-            _ = Command(g,30+plot)
-        }
-        return 0
-    }
+    if !g.layout.ready || g.modal > 0 || ui.HasModal() || services.ExclusiveActive() || services.IsPaused() { return false }
     if DeviceTest() && !g.writeOk { DeviceCue(g) }
-    if op >= ui_battle.DROP && op < ui_battle.DROP+3 {
-        // Godot 保留按钮的拖动捕获。松开时只检查战场地块，不检查任何 UI 矩形。
-        if g.dragging != op-ui_battle.DROP { return 0 }
-        AdvanceCard(g,services.LastInput())
-        let drop = g.gesture
-        CancelCard(g)
-        if drop.change == services.GESTURE_DROP && services.PressLayout() == g.layout.version {
-            SelectPlot(g,drop.x,drop.y,true)
-        }
-        return 0
-    }
     CancelCard(g)
-    g.menuOpen = op == ui.ShowMore && !g.menuOpen
+    g.menuOpen = menu && !g.menuOpen
     if g.menuOpen { g.traces = 1; _ = services.Host().AsNode2D().QueueRedraw() }
     g.dirty = true
-    if op == ui.QuickSelect { Popup(g,4) }
-    if op == ui.OpenBag { _ = ui.Open(ui.BagPage()) }
-    if op == ui.OpenSettings { _ = ui.Open(ui.SettingsPage()) }
-    if op == ui.ShowHelp || op == ui.QuickHelpPage { Popup(g,1) }
-    if op == ui.OpenHistory || op == ui.ShowHistory || op == ui.QuickShowHistory { Popup(g,2) }
-    if op == ui.StartWave { Go(g) }
-    if op == ui.ToggleAuto || op == ui.QuickToggleAuto { _ = Command(g,42) }
-    if op == ui.ChangeSpeed || op == ui.QuickChangeSpeed { _ = Command(g,45) }
-    if op == ui.PauseGame { _ = Command(g,46) }
-    if op == ui.InitialRules || op == ui.QuickInitialRules { _ = Choose(g,0) }
-    if op == ui.BloomRules || op == ui.QuickBloomRules { _ = Choose(g,1) }
-    if op == ui.SolarRules || op == ui.QuickSolarRules { _ = Choose(g,2) }
-    if op >= ui_battle.CARD && op < ui_battle.CARD+3 {
-        let i = op-ui_battle.CARD
-        if g.play.slot >= 0 {
-            _ = Command(g,if i == 2 { 43 } else { 40+i })
-        } else {
-            let e = services.LastInput()
-            if e.kind == 1 && e.pressed && e.key == 1 {
-                g.gesture = services.StartGesture(e,g.layout.version,services.Milliseconds(),g.layout.touch*0.12,500)
-                if g.gesture.active { g.dragging = i }
-            }
-            _ = Command(g,20+i)
+    true
+}
+
+fun HudOnMorePressed(g: ^Game) {
+    if !BeginHudAction(g,true) { return }
+    RefreshUI(g)
+}
+fun HudOnQuickClosePressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    RefreshUI(g)
+}
+fun HudOnQuickPickPressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    Popup(g,4)
+    RefreshUI(g)
+}
+fun HudOnBagPressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    _ = ui.Open(ui.BagPage())
+    RefreshUI(g)
+}
+fun HudOnSettingsPressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    _ = ui.Open(ui.SettingsPage())
+    RefreshUI(g)
+}
+fun HudOnHelpPressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    Popup(g,1)
+    RefreshUI(g)
+}
+fun HudOnHistoryPressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    Popup(g,2)
+    RefreshUI(g)
+}
+fun HudOnGoPressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    Go(g)
+    RefreshUI(g)
+}
+fun HudOnAutoPressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    _ = Command(g,42)
+    RefreshUI(g)
+}
+fun HudOnSpeedPressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    _ = Command(g,45)
+    RefreshUI(g)
+}
+fun HudOnPausePressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    _ = Command(g,46)
+    RefreshUI(g)
+}
+fun HudOnInitialPressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    _ = Choose(g,0)
+    RefreshUI(g)
+}
+fun HudOnBloomPressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    _ = Choose(g,1)
+    RefreshUI(g)
+}
+fun HudOnSolarPressed(g: ^Game) {
+    if !BeginHudAction(g,false) { return }
+    _ = Choose(g,2)
+    RefreshUI(g)
+}
+
+fun HudOnReportPressed(g: ^Game) { HudOnHistoryPressed(g) }
+fun HudOnQuickHistoryPressed(g: ^Game) { HudOnHistoryPressed(g) }
+fun HudOnQuickHelpPressed(g: ^Game) { HudOnHelpPressed(g) }
+fun HudOnQuickAutoPressed(g: ^Game) { HudOnAutoPressed(g) }
+fun HudOnQuickSpeedPressed(g: ^Game) { HudOnSpeedPressed(g) }
+fun HudOnQuickInitialPressed(g: ^Game) { HudOnInitialPressed(g) }
+fun HudOnQuickBloomPressed(g: ^Game) { HudOnBloomPressed(g) }
+fun HudOnQuickSolarPressed(g: ^Game) { HudOnSolarPressed(g) }
+
+fun PressCard(g: ^Game, i: I64) {
+    if !BeginHudAction(g,false) { return }
+    if g.play.slot >= 0 {
+        _ = Command(g,if i == 2 { 43 } else { 40+i })
+    } else {
+        let e = services.LastInput()
+        if e.kind == 1 && e.pressed && e.key == 1 {
+            g.gesture = services.StartGesture(e,g.layout.version,services.Milliseconds(),g.layout.touch*0.12,500)
+            if g.gesture.active { g.dragging = i }
         }
+        _ = Command(g,20+i)
     }
     RefreshUI(g)
-    0
 }
+
+// Godot 保留按钮的拖动捕获。松开时只检查战场地块。
+fun ReleaseCard(g: ^Game, i: I64) {
+    ApplyLayout(g)
+    if g.dragging != i { return }
+    AdvanceCard(g,services.LastInput())
+    let drop = g.gesture
+    CancelCard(g)
+    if drop.change == services.GESTURE_DROP && services.PressLayout() == g.layout.version {
+        SelectPlot(g,drop.x,drop.y,true)
+    }
+}
+
+fun HudOnWindButtonDown(g: ^Game) { PressCard(g,0) }
+fun HudOnWindButtonUp(g: ^Game) { ReleaseCard(g,0) }
+fun HudOnFrostButtonDown(g: ^Game) { PressCard(g,1) }
+fun HudOnFrostButtonUp(g: ^Game) { ReleaseCard(g,1) }
+fun HudOnFlameButtonDown(g: ^Game) { PressCard(g,2) }
+fun HudOnFlameButtonUp(g: ^Game) { ReleaseCard(g,2) }
+
+fun HudOnRefresh(g: ^Game) {
+    if let .Some(updated) = ui_battle.RefreshStats(g.shown,g.play.b,g.layout.grid.stacked) {
+        g.shown = updated
+    } else { Trace("ERROR: Tower HUD refresh failed") }
+}
+
+fun ReportOnLayout(g: ^Game) { ui_battle.ArrangeReport(g.layout) }
+fun ReportOnRefresh(g: ^Game) { ui_battle.Report(UIStatus(g,"")) }
+fun ReportOnFailed(g: ^Game) { g.modal = 0; g.dirty = true }
+fun ReportOnBack(g: ^Game) { Dismiss(g) }
+fun ReportOnBackPressed(g: ^Game) { Dismiss(g) }
+
+fun ChoosePlot(g: ^Game, plot: I64) {
+    ApplyLayout(g)
+    if !g.layout.ready || g.modal != 4 || plot < 0 || plot >= battle.PLOTS { return }
+    Popup(g,0)
+    _ = Command(g,30+plot)
+}
+
+fun ReportOnPlot0Pressed(g: ^Game) { ChoosePlot(g,0) }
+fun ReportOnPlot1Pressed(g: ^Game) { ChoosePlot(g,1) }
+fun ReportOnPlot2Pressed(g: ^Game) { ChoosePlot(g,2) }
+fun ReportOnPlot3Pressed(g: ^Game) { ChoosePlot(g,3) }
+fun ReportOnPlot4Pressed(g: ^Game) { ChoosePlot(g,4) }
+fun ReportOnPlot5Pressed(g: ^Game) { ChoosePlot(g,5) }
+fun ReportOnPlot6Pressed(g: ^Game) { ChoosePlot(g,6) }
+fun ReportOnPlot7Pressed(g: ^Game) { ChoosePlot(g,7) }
 
 fun OnInput(g: ^Game,event: services.Input) {
     ApplyLayout(g)
@@ -425,21 +520,6 @@ fun OnPause(g: ^Game, hidden: Bool) {
 }
 
 fun BattleAction(t: ^Game,op: I64,param1: I64,param2: I64) -> I64 {
-    if op == ui.HudLifecycle {
-        if param1 == services.UI_REFRESH {
-            if let .Some(updated) = ui_battle.RefreshStats(t.shown,t.play.b,t.layout.grid.stacked) {
-                t.shown = updated
-            } else { return -2 }
-        }
-        return 0
-    }
-    if op == ui.ReportLifecycle {
-        if param1 == services.UI_REFRESH { ui_battle.Report(t.report,UIStatus(t,"")) }
-        if param1 == services.UI_FAILED { t.modal = 0; t.dirty = true }
-        return 0
-    }
-    if op == ui.ReturnReport { Dismiss(t); return 1 }
-    if ui.IsBattleCommand(op) || (op >= ui_battle.CARD && op < ui_battle.DROP+3) { return HudAction(t,op) }
     if DebugBuild() { EditorCommand(op) }
     let result = battle.Dispatch(t.play,op,param1,param2)
     if result < 0 || op == 6 || op == 7 || op == 60 || op == 61 { return result }

@@ -12,14 +12,14 @@ mouse_filter = 0
 color = Color(0.055, 0.153, 0.110, 0.67)
 theme = ExtResource("theme")
 
-[node name="Card" type="Panel" parent="."]
+[node name="Card" type="Panel" parent="." groups=["@lin"]]
 layout_mode = 0
 offset_left = 530.0
 offset_top = 300.0
 offset_right = 1390.0
 offset_bottom = 780.0
 
-[node name="Content" type="VBoxContainer" parent="Card"]
+[node name="Content" type="VBoxContainer" parent="Card" groups=["@lin"]]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -32,8 +32,7 @@ offset_right = -28.0
 offset_bottom = -28.0
 theme_override_constants/separation = 12
 
-[node name="Title" type="Label" parent="Card/Content"]
-unique_name_in_owner = true
+[node name="Title" type="Label" parent="Card/Content" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 1
@@ -46,14 +45,12 @@ theme_override_font_sizes/font_size = 38
 text = "对局战报"
 custom_minimum_size = Vector2(0, 65)
 
-[node name="Lines" type="VBoxContainer" parent="Card/Content"]
-unique_name_in_owner = true
+[node name="Lines" type="VBoxContainer" parent="Card/Content" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 
-[node name="Line0" type="Label" parent="Card/Content/Lines"]
-unique_name_in_owner = true
+[node name="Line0" type="Label" parent="Card/Content/Lines" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -66,8 +63,7 @@ theme_override_font_sizes/font_size = 24
 autowrap_mode = 3
 text = "当前规则  初始"
 
-[node name="Line1" type="Label" parent="Card/Content/Lines"]
-unique_name_in_owner = true
+[node name="Line1" type="Label" parent="Card/Content/Lines" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -80,8 +76,7 @@ theme_override_font_sizes/font_size = 24
 autowrap_mode = 3
 text = "剩余生命  12"
 
-[node name="Line2" type="Label" parent="Card/Content/Lines"]
-unique_name_in_owner = true
+[node name="Line2" type="Label" parent="Card/Content/Lines" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -94,8 +89,7 @@ theme_override_font_sizes/font_size = 24
 autowrap_mode = 3
 text = "通关  0 次"
 
-[node name="Choices" type="GridContainer" parent="Card/Content"]
-unique_name_in_owner = true
+[node name="Choices" type="GridContainer" parent="Card/Content" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -104,8 +98,7 @@ theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 10
 visible = false
 
-[node name="Plot0" type="Button" parent="Card/Content/Choices"]
-unique_name_in_owner = true
+[node name="Plot0" type="Button" parent="Card/Content/Choices" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -113,8 +106,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "1 空地"
 
-[node name="Plot1" type="Button" parent="Card/Content/Choices"]
-unique_name_in_owner = true
+[node name="Plot1" type="Button" parent="Card/Content/Choices" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -122,8 +114,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "2 空地"
 
-[node name="Plot2" type="Button" parent="Card/Content/Choices"]
-unique_name_in_owner = true
+[node name="Plot2" type="Button" parent="Card/Content/Choices" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -131,8 +122,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "3 空地"
 
-[node name="Plot3" type="Button" parent="Card/Content/Choices"]
-unique_name_in_owner = true
+[node name="Plot3" type="Button" parent="Card/Content/Choices" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -140,8 +130,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "4 空地"
 
-[node name="Plot4" type="Button" parent="Card/Content/Choices"]
-unique_name_in_owner = true
+[node name="Plot4" type="Button" parent="Card/Content/Choices" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -149,8 +138,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "5 空地"
 
-[node name="Plot5" type="Button" parent="Card/Content/Choices"]
-unique_name_in_owner = true
+[node name="Plot5" type="Button" parent="Card/Content/Choices" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -158,8 +146,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "6 空地"
 
-[node name="Plot6" type="Button" parent="Card/Content/Choices"]
-unique_name_in_owner = true
+[node name="Plot6" type="Button" parent="Card/Content/Choices" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -167,8 +154,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "7 空地"
 
-[node name="Plot7" type="Button" parent="Card/Content/Choices"]
-unique_name_in_owner = true
+[node name="Plot7" type="Button" parent="Card/Content/Choices" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -176,8 +162,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "8 空地"
 
-[node name="Back" type="Button" parent="Card/Content"]
-unique_name_in_owner = true
+[node name="Back" type="Button" parent="Card/Content" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 1

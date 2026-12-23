@@ -8,7 +8,7 @@ just vscode
 code godot_lin.code-workspace
 ```
 
-工作区与独立 SDK 的语言服务都使用项目锁定的 Lin 0.19.4。Just 和语言服务代理为子进程设置 `LIN_TOOLCHAIN=local`，避免机器上的其他工具链接管编译和诊断。升级后运行 `just lin version` 与 `just test-editor tower` 核对当前工作区。独立工程直接运行 `just test-editor`。
+工作区与独立 SDK 的语言服务都使用项目锁定的 Lin 0.20.2。Just 和语言服务代理为子进程设置 `LIN_TOOLCHAIN=local`，避免机器上的其他工具链接管编译和诊断。升级后运行 `just lin version` 与 `just test-editor tower` 核对当前工作区。独立工程直接运行 `just test-editor`。
 
 ## 改动源码
 
@@ -70,13 +70,14 @@ just dev tower --check
 一次运行一条命令。`just dev` 为该会话生成隔离的 Windows 开发包和本机更新目录。修改 `resources/` 或 `hot/` 后连续保存会合并。单独修改一份配置时自动选对应版本，热规则默认使用最后一个版本，`--version` 可锁定。游戏确认激活后终端才显示耗时。编译失败或更早的构建已过期时保留原对局，配置更新只复用运行中游戏已经确认的规则。
 
 - Excel 表由 [lin-xlsx-config](https://github.com/gmbytes/lin-xlsx-config) 导出。首次导出会生成 Lin 类型，预览自动重建并重新开始游戏。以后只改数据会保留当前对局和规则档位。新增表或修改字段类型后输入 `r` 回车重建。VS Code 工作区扩展监听生成的 Lin 源码，只有类型代码变化才刷新表索引。手动刷新可用 `just index <id>`。
+- 保存 `ui_*.tscn`、`ui_*.lin` 或模块的 `controller.lin` 会触发索引刷新。使用 `just gen-view <id>` 检查 `bin/games/<id>/generated/ui/manifest.json` 中的控件与连接，具体约定见[页面绑定](ui.md)。
 - 固定源码、共享页面、场景和绑定变化需要重建，在终端输入 `r` 回车。输入 `q` 回车结束。开发会话独立于正式存档和 `bin/dist/`。
 - 在有共享弹窗的项目中按 F4 开启本地网络检查。关闭页面即可取消。`--check` 也会运行同样一组请求，核对成功、超时、503 后重试、取消，再验证规则和资源激活。
 - `just validate <id>` 检查静态资源路径、场景引用、依赖图与语言键。`just check --blank` 在临时目录创建并验证空工程。
 
 ## 升级后复查
 
-`just test-editor <id>` 会启动真实 LSP 和 Godot 进程，验证版本、诊断、未保存编辑、撤销、补全、跳转、断点、单步、继续、暂停与退出。若提示编译器版本不符，先执行 `just lin version` 与 `just editor`，再检查 VS Code 是否打开了工作区文件。
+`just test-editor <id>` 先用临时空工程回归 `@lin` 生成规则，包括重复导出、签名错误、继承与节点移动。随后启动真实 LSP 和 Godot 进程，验证版本、诊断、未保存编辑、撤销、补全、跳转、断点、单步、继续、暂停与退出。无窗口调试会在窗口过小时使用工程的预览尺寸。游戏可提供 `tests/host/editor_ui.lin` 验证真实信号和业务结果，详见[页面交互示例](ui.md#让编辑器验证操作结果)。若提示编译器版本不符，先执行 `just lin version` 与 `just editor`，再检查 VS Code 是否打开了工作区文件。
 
 不传 ID 时，交互式终端会提示选择游戏。每个项目用 `tests/editor.json` 描述自己的源码、符号、监视值与可选的命令回放。`definition` 指定用于验证跳转和补全的服务符号，默认 `services.Host`。`just bench-editor <id>` 分别对补全、诊断和配置保存做一次预热及 50 次测量。声明 `preview_rule` 的游戏额外测量规则保存。用例修改隔离副本，实际预览终点为运行进程确认激活。`bin/reports/<id>_*.json` 保留原始毫秒值、失败数和各分位数。若出现未确认的更新则停止该项，避免把后续样本混入统计。
 

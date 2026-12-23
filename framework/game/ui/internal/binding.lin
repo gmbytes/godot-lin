@@ -4,34 +4,34 @@
 @file:Unsafe
 import godot
 
-fun BindField(id: I32, root: godot.Node, slot: I32, path: String, kind: String, command: I32) -> Bool {
+fun BindField(id: I32, root: godot.Node, slot: I32, path: String, kind: String) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
     let node = root.GetNode(path)
     if !node.IsValid() || !godot.Obj(node.id).Call("is_class",godot.Str(kind)).Boolean() { return false }
-    if command != 0 {
-        let pressed = godot.Button{id:node.id}.Pressed()
-        let target = godot.Callable.New(Host(),command)
-        if pressed.IsConnected(target) || !pressed.Connect(target) { return false }
-    }
+    Current().views[id].nodes[slot] = node.id
+    true
+}
+
+fun BindSignal(id: I32, signal: godot.Signal, command: I32) -> Bool {
+    let mark = godot.Mark()
+    defer { godot.ReleaseTo(mark) }
     let view = &Current().views[id]
-    view.nodes[slot] = node.id
-    view.signals[slot] = command
+    let target = godot.Callable.New(Host(),command)
+    if view.count >= VIEW_SIGNALS || signal.IsConnected(target) || !signal.Connect(target) { return false }
+    view.signals[view.count] = signal
+    view.commands[view.count] = command
+    view.count += 1
     true
 }
 
 fun UnbindFields(id: I32) {
     let view = &Current().views[id]
-    for i in 0..VIEW_WIDTH {
-        let op = view.signals[i]
-        if op == 0 { continue }
+    for i in 0..view.count {
         let mark = godot.Mark()
-        let button = godot.Button{id:view.nodes[i]}
-        if button.IsValid() {
-            let pressed = button.Pressed()
-            let target = godot.Callable.New(Host(),op)
-            if pressed.IsConnected(target) { _ = pressed.Disconnect(target) }
-        }
+        let signal = view.signals[i]
+        let target = godot.Callable.New(Host(),view.commands[i])
+        if signal.IsConnected(target) { _ = signal.Disconnect(target) }
         godot.ReleaseTo(mark)
     }
     Current().views[id] = UIView{}
@@ -63,7 +63,10 @@ fun AttachView(id: I32, path: String, mount: String) -> Bool {
             return false
         }
     }
-    if !BindFields(id,root) || (plan.layer != UI_MAIN && !RegisterUI(ViewName(id),root)) {
+    // A HUD borrows UIMain for visibility. Paths in its inherited scene
+    // are relative to the CanvasLayer and may also reach popup/feedback.
+    let origin = if plan.layer == UI_MAIN { UIRoot() } else { root }
+    if !BindFields(id,origin) || (plan.layer != UI_MAIN && !RegisterUI(ViewName(id),root)) {
         UnbindFields(id)
         if !plan.borrowed { FreeViewNode(root) }
         return false
@@ -132,11 +135,8 @@ pub fun ViewStats() -> UIStats {
             result.owners += 1
             if ViewPolicy(i as I32).watch != 0 { result.subscriptions += 1 }
         }
-        for j in 0..VIEW_WIDTH {
-            let command = view.signals[j]
-            if command == 0 { continue }
-            let signal = godot.Button{id:view.nodes[j]}.Pressed()
-            if signal.IsConnected(godot.Callable.New(Host(),command)) { result.connections += 1 }
+        for j in 0..view.count {
+            if view.signals[j].IsConnected(godot.Callable.New(Host(),view.commands[j])) { result.connections += 1 }
         }
     }
     result

@@ -45,13 +45,13 @@ _ = node.FreeDetached()
 
 ## 添加 HUD 按钮
 
-`just new` 默认生成空场景。下面以 [Tower](../examples/tower/game/features/bag/ui.json) 的背包为例，按钮与交互范围都在 Godot 中编辑。
+`just new` 默认生成空场景。下面以 [Tower](../examples/tower/game/features/bag/ui_bag.lin) 的背包为例，按钮与交互范围都在 Godot 中编辑。
 
-1. 在 [HUD](../examples/tower/godot/features/battle/ui_hud.tscn) 的 `UIMain/SafeArea/TopRight` 放置一个 `Button`，命名为 `Bag`，启用“作为场景唯一名称访问”。由 Godot 处理布局、点击和焦点。
-2. 在[战斗声明](../examples/tower/game/features/battle/ui.json)的 `hud` 中添加 `"Bag": "Button"` 和 `"%Bag.pressed": "OpenBag"`。在[背包声明](../examples/tower/game/features/bag/ui.json)中定义 `bag` 为 `Page`，指定 `scene`、`modal`、`cache` 和默认 `focus`。
-3. 执行 `just gen-view tower` 检查 `bin/games/tower/generated/ui/`。编译与编辑器索引自动调用同一生成器。[战斗控制器](../examples/tower/game/features/battle/controller.lin)收到 `ui.OpenBag` 时只发出 `ui.Open(ui.BagPage())`。背包控制器用 `ui.Open(ui.ItemDetailPage(1002))` 传递物品 ID。
+1. 在 [HUD](../examples/tower/godot/features/battle/ui_hud.tscn) 的 `UIMain/SafeArea/TopRight/System` 下添加 `Button`，命名为 `Bag`，在分组中加入 `@lin`。由 Godot 布局、命中和绘制。
+2. 在[战斗控制器](../examples/tower/game/features/battle/controller.lin)中定义 `HudOnBagPressed(g: ^Game)`，调用 `ui.Open(ui.BagPage())`。[背包页面](../examples/tower/game/features/bag/ui_bag.lin)通过 `BagConfig` 选择缓存、焦点和订阅。选择物品后用 `ui.Open(ui.ItemDetailPage(1002))` 传递 ID。
+3. 运行 `just gen-view tower`。在 `bin/games/tower/generated/ui/manifest.json` 中确认 `Bag` 的 `pressed` 已连接。编译与编辑器索引自动调用同一生成器。
 4. [库存模型](../examples/tower/game/features/bag/model.lin)只验证和结算数据。[背包控制器](../examples/tower/game/features/bag/controller.lin)在提交库存与金币后调用 `ui.Invalidate(ui.WATCH_INVENTORY | ui.WATCH_COINS)`，由[页面控制器](../examples/tower/game/features/bag/ui_bag.lin)使用 `BagView()` 和 `ItemDetailView()` 刷新控件。
-5. `just test tower -p windows` 从真实按钮进入背包并验证结算、规则切换、焦点和重复开关。声明格式、回调和缓存约定见[UI 接入](ui.md)。
+5. `just test-editor tower` 检查页面生成和编辑器调试。场景格式、回调和缓存约定见[UI 接入](ui.md)。
 
 ## 接入页面
 

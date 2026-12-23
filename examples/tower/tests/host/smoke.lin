@@ -5,7 +5,7 @@ import src.gameplay.battle
 import services
 import rules
 import std.strings
-import std.ffi
+import std.runtime
 import src.ui_battle
 
 fun ReturnFromPage() -> Bool {
@@ -133,12 +133,14 @@ fun CheckControls(c: ^Checks,g: ^Game) {
     defer { godot.ReleaseTo(mark) }
     let a = g.layout
     // 在 Godot 容器完成排版后抽查实际可点击区域，包含边缘按钮和卡片。
-    let names = ["%Settings","%Pause","%Wind","%Frost","%Flame","%Initial","%Bloom","%Solar","%Go","%More","%Report","%Help","%Auto"]
+    let controls = ui_battle.HudView()
+    let names = ["Settings","Pause","Wind","Frost","Flame","Initial","Bloom","Solar","Go","More","Report","Help","Auto"]
+    let buttons = [controls.settings,controls.pause,controls.wind,controls.frost,controls.flame,controls.initial,controls.bloom,controls.solar,controls.go,controls.more,controls.report,controls.help,controls.auto]
     let slots = [services.TOP_RIGHT,services.TOP_LEFT,services.BOTTOM,services.BOTTOM,services.BOTTOM,
         services.RIGHT,services.RIGHT,services.RIGHT,services.BOTTOM_RIGHT,services.BOTTOM_LEFT,services.TOP,services.LEFT,services.LEFT]
     for i in 0..names.Len() {
         let name = names[i]
-        let button = godot.Obj(g.hud.GetButton(name).id)
+        let button = godot.Obj(buttons[i].id)
         let r = button.Call("get_global_rect").AsRect2() ?? godot.Rect2{}
         let slot = slots[i]
         let area = services.SlotRect(a,slot)
@@ -155,10 +157,10 @@ fun CheckControls(c: ^Checks,g: ^Game) {
     }
     // 把设置按钮临时移到可建造的地块上。只允许 GUI 响应这次真实触摸。
     _ = TestButton(ui_battle.Card(ui_battle.HudView(),0))
-    let header = godot.Obj(g.hud.GetNode("%System").id)
+    let header = godot.Obj(ui_battle.HudView().system.id)
     let old = header.Call("get_position")
     let origin = old.Position()
-    let center = ButtonCenter(g.hud.GetButton("%Settings"))
+    let center = ButtonCenter(ui_battle.HudView().settings)
     let p = g.play.b.lane.plots[0]
     let x = g.world.X(p.x as F64)
     let y = g.world.Y(p.y as F64)
@@ -175,15 +177,15 @@ fun CheckControls(c: ^Checks,g: ^Game) {
 fun ArrangeChoices(g: ^Game) {
     PageFrame(g)
     // 同一物理帧内完成整个同步回放，显式触发容器的排序通知。
-    _ = godot.Obj(g.report.GetNode("Card/Content").id).Call("notification",godot.Int(51))
-    _ = godot.Obj(g.report.GetNode("%Choices").id).Call("notification",godot.Int(51))
+    _ = godot.Obj(ui_battle.ReportView().content.id).Call("notification",godot.Int(51))
+    _ = godot.Obj(ui_battle.ReportView().choices.id).Call("notification",godot.Int(51))
 }
 
 fun ConfirmFirstPlot(g: ^Game) -> Bool {
     if g.modal != 4 { return g.modal == 0 }
     // 紧凑窗口下多个地块共享触控范围，确认前不得扣费。
     ArrangeChoices(g)
-    if g.play.b.coins != 180 || !TestButton(g.report.GetButton("%Plot0")) { return false }
+    if g.play.b.coins != 180 || !TestButton(ui_battle.ReportView().plot0) { return false }
     services.Pump()
     g.modal == 0
 }
@@ -191,27 +193,27 @@ fun ConfirmFirstPlot(g: ^Game) -> Bool {
 fun CheckOverlayActions(c:^Checks,g:^Game) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
-    let menu = godot.Obj(g.hud.GetNode("%Menu").id)
-    let actions = godot.Obj(g.hud.GetNode("%Actions").id)
-    let enter = TestButton(g.hud.GetButton("%More"))
+    let menu = godot.Obj(ui_battle.HudView().menu.id)
+    let actions = godot.Obj(ui_battle.HudView().actions.id)
+    let enter = TestButton(ui_battle.HudView().more)
     _ = menu.Call("notification",godot.Int(51))
     _ = actions.Call("notification",godot.Int(51))
     Check(c,enter && g.menuOpen && menu.Call("is_visible_in_tree").Boolean() &&
         menu.Call("get_parent").Id() == services.UILayer(services.UI_POPUP).id,"open shortcut popup")
     let before = g.play.b.coins
-    let pick = TestButton(g.hud.GetButton("%QuickPick"))
+    let pick = TestButton(ui_battle.HudView().quickPick)
     ArrangeChoices(g)
     Check(c,pick && !g.menuOpen && !menu.Call("is_visible").Boolean() && g.modal == 4 &&
         services.TopUI().Is("report") && g.play.b.coins == before,"popup opens choice modal without spending")
-    _ = TestButton(g.report.GetButton("%Back"))
+    _ = TestButton(ui_battle.ReportView().back)
     services.Pump()
-    let history = g.hud.GetButton("%History")
-    let button = if godot.Obj(history.id).Call("is_visible_in_tree").Boolean() { history } else { g.hud.GetButton("%Report") }
+    let history = ui_battle.HudView().history
+    let button = if godot.Obj(history.id).Call("is_visible_in_tree").Boolean() { history } else { ui_battle.HudView().report }
     _ = TestButton(button)
     services.Pump()
     Check(c,g.modal == 2 && services.TopUI().Is("report") && g.report.GetParent().id == services.UILayer(services.UI_MODAL).id,
         "open game report in shared modal layer")
-    _ = TestButton(g.report.GetButton("%Back"))
+    _ = TestButton(ui_battle.ReportView().back)
     services.Pump()
     Check(c,g.modal == 0 && !services.TopUI().Valid() && g.play.b.coins == before,"return from report without side effects")
 }
@@ -224,7 +226,7 @@ fun CheckGestures(c: ^Checks,g: ^Game) {
     let y = g.world.Y(p.y as F64)
     TestTouch(card.x as F64,card.y as F64,true,false)
     Check(c,g.dragging == 0 && g.play.card == 0,"press starts card drag")
-    let go = ButtonCenter(g.hud.GetButton("%Go"))
+    let go = ButtonCenter(ui_battle.HudView().go)
     TestFinger(9,go.x as F64,go.y as F64,true,false)
     TestFinger(9,go.x as F64,go.y as F64,false,false)
     Check(c,g.dragging == 0 && g.play.b.state == battle.READY && services.LastInput().pointer == 7,"secondary finger cannot start a wave")
@@ -265,11 +267,11 @@ fun CheckGestures(c: ^Checks,g: ^Game) {
     Popup(g,4)
     ArrangeChoices(g)
     let opened = g.modal == 4 && services.TopUI().Is("report")
-    _ = TestButton(g.report.GetButton("%Back"))
+    _ = TestButton(ui_battle.ReportView().back)
     Check(c,opened && g.modal == 0 && g.play.b.coins == 180,"dismiss candidate panel without building")
     Popup(g,4)
     services.Pump()
-    _ = TestButton(g.report.GetButton("%Plot0"))
+    _ = TestButton(ui_battle.ReportView().plot0)
     Check(c,g.modal == 0 && g.play.b.coins == 120 && g.play.b.guards[0].rank == 1,"candidate commits only once")
     services.Pump()
     Restart(g)
@@ -332,14 +334,14 @@ fun RunSmoke(g: ^Game) {
         safe.x >= 0.0 && safe.y >= 0.0 && safe.w > 0.0 && safe.h > 0.0 &&
         safe.x+safe.w <= layout.width+0.01 && safe.y+safe.h <= layout.height+0.01,
         "both roots and the safe area fit the active design axis")
-    _ = TestButton(g.hud.GetButton("%Settings"))
+    _ = TestButton(ui_battle.HudView().settings)
     services.Pump()
     Check(c,services.TopUI().Is("settings") && ui.HasModal(),"shared settings from HUD")
     // 小窗口里开波按钮可能恰好被弹窗的返回按钮盖住。先检查遮罩，再检查最上层接收触摸。
     TestTap(layout.safe.x+1.0,layout.safe.y+1.0)
     let covered = ui.HasModal()
     let back = services.PageRoot("settings").GetButton("Card/Back")
-    let go = ButtonCenter(g.hud.GetButton("%Go"))
+    let go = ButtonCenter(ui_battle.HudView().go)
     let overBack = godot.Obj(back.id).Call("get_global_rect").Call("has_point",godot.XY(go.x as F64,go.y as F64)).Boolean()
     TestTap(go.x as F64,go.y as F64)
     services.Pump()
@@ -347,7 +349,7 @@ fun RunSmoke(g: ^Game) {
     if ui.HasModal() { _ = TestButton(back); services.Pump() }
     Check(c,covered && blocked && !ui.HasModal(),"modal blocked start")
     _ = Command(g,46)
-    _ = TestButton(g.hud.GetButton("%Settings"))
+    _ = TestButton(ui_battle.HudView().settings)
     services.Pump()
     Check(c,ReturnFromPage() && g.play.paused,"closing settings preserves prior pause")
     _ = Command(g,46)
@@ -412,7 +414,7 @@ fun RunSmoke(g: ^Game) {
     Check(c,!a.Return() && !a.Node().IsValid() && next.Node().id == previous && next.Return(),"stale return cannot release next owner")
     // Android loads the library and executes callbacks on separate threads.
     // Force a collection here even when the replay stays below the size threshold.
-    if TargetId() != "wasm32-none" { ffi.GcCollect() }
+    if TargetId() != "wasm32-none" { runtime.GcCollect() }
     ReplayWaves(c,g)
     DeviceCue(g)
     Check(c,g.audioOk && g.writeOk,"audio and persistence")

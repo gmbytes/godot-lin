@@ -45,7 +45,7 @@ examples/tower/
   godot/common/             公共字体与主题
   game/
     bootstrap/              游戏启动、宿主回调分派
-    features/<模块>/        model*.lin、view_*.lin、ui_*.lin、controller.lin 和 ui.json
+    features/<模块>/        model*.lin、view_*.lin、ui_*.lin、controller.lin
     state/                  地图格式、进度、存档与迁移
     rules/                  首包规则与可替换函数
   tests/             场景快照、回放、布局与平台期望
@@ -73,14 +73,14 @@ examples/tower/
 
 ### 与现行 UI 框架的兼容方式
 
-游戏的 `godot/features/battle/ui_hud.tscn` 继承 `res://addons/godot_lin/ui/mount/ui_root.tscn`。主场景实例化 HUD。已有项目从 `Interface/HUD` 迁入 `UIRoot/UIMain`，保留游戏控件的场景唯一名。新建项目的 `SceneRoot` 留空，Tower 在这里挂 `Battlefield`。
+游戏的 `godot/features/battle/ui_hud.tscn` 继承 `res://addons/godot_lin/ui/mount/ui_root.tscn`。主场景实例化 HUD。已有项目从 `Interface/HUD` 迁入 `UIRoot/UIMain`，给需要导出的控件加 `@lin` 分组。新建项目的 `SceneRoot` 留空，Tower 在这里挂 `Battlefield`。
 
-**已验证的导出约束**　`main.tscn` 只组合 `SceneRoot`、游戏 HUD 的 `UIRoot` 实例与 `Runtime`。战报由 Tower 的 `hud.tscn` 声明，父级为 `UIModal`。从 `main.tscn` 跨实例向 `UIRoot/UIModal` 塞入 `Report` 在早期隔离版 Windows 通过，导出 Web 后该节点却查找失败。改为 HUD 内声明后两种 Web 模板与微信模拟均通过。公共场景不引用 Tower 的资源。
+**已验证的导出约束**　`main.tscn` 只组合 `SceneRoot`、游戏 HUD 的 `UIRoot` 实例与 `Runtime`。战报由 Tower 的 `ui_hud.tscn` 声明，父级为 `UIModal`。从 `main.tscn` 跨实例向 `UIRoot/UIModal` 塞入 `Report` 在早期隔离版 Windows 通过，导出 Web 后该节点却查找失败。改为 HUD 内声明后两种 Web 模板与微信模拟均通过。公共场景不引用 Tower 的资源。
 
 | 入口 | 使用方式 |
 |---|---|
 | `services.Screen()` | 唯一布局快照。`header`、`field`、`dock`、`dialog` 从轨道和安全区派生。按 `version` 更新 |
-| `ui.Open / Close / Back` | 战报由 `ui.json` 声明并复用已在场景中的节点。共享页面和游戏页走同一队列，使用 [页面 API](../ui.md) |
+| `ui.Open / Close / Back` | 战报由 `ReportConfig` 指定挂载点并复用已有场景节点。共享页面和游戏页走同一队列，使用 [页面 API](../ui.md) |
 | `ui.Top / HasModal / SceneInputAllowed` | 查询栈顶、模态请求与场景输入状态。异步回调需核对原页面快照的 `Owner()` |
 | `just new` | 生成 `game.json`、空的模块目录、空场景、Lin 游戏入口和自测，直接引用框架 |
 
@@ -244,7 +244,7 @@ safe      = (pixel − S.origin) / s + offsetUI
 
 | 业务情景 | 共享框架负责 | 游戏负责与通过条件 |
 |---|---|---|
-| 选卡、建造、升级、出售 | 按钮信号、捕获与取消，按作用域派发事件 | `HudAction → SelectPlot → Command → battle.Dispatch`。点选、拖放与候选路径最终提交同一 `30 + index` 指令。校验金币、占用和规则后只扣一次。取消或重复抬起不产生第二条指令 |
+| 选卡、建造、升级、出售 | 按钮信号、捕获与取消，按作用域派发事件 | `ReleaseCard → SelectPlot → Command → battle.Dispatch`。点选、拖放与候选路径最终提交同一 `30 + index` 指令。校验金币、占用和规则后只扣一次。取消或重复抬起不产生第二条指令 |
 | 开波、暂停、战报 | 排序、遮罩、返回、焦点，发布打开和关闭事件 | `Go` 根据对局决定开波、技能、继续或重开。游戏区分主动暂停、页面暂停和系统后台。关闭一层不能解除另一个暂停原因 |
 | 设置与进度 | 通用设置页、作用域订阅、一次性事件、设置存储、音频和本地化 | 切换音效只触发一次 `effects_changed`。重开页面、重启游戏验证设置。胜场和击杀保持业务存档结构，损坏存档回退备份 |
 | 请求、重连及下载 | HTTP、WebSocket、超时取消、进度、错误分类和重试页 | 使用本地故障样本演练“请求 → 断线 → 重试或退出”。协议、幂等性和重试许可由游戏决定。关闭后迟到结果不得重开页面。Tower 正常开局继续离线可玩 |

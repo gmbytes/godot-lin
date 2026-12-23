@@ -7,8 +7,8 @@ import process
 const DEPENDENCIES = "plugins/third-party/dependencies.json"
 const DEPS = "bin/deps"
 
-fun Spec(name: String) -> ^json.JsonValue {
-	Json(DEPENDENCIES).Get(name)
+fun Spec(name: String) -> json.JsonValue {
+	Json(DEPENDENCIES).Get(name) ?? .Null
 }
 
 fun Version() -> String {
@@ -28,7 +28,7 @@ fun Checksum(path: String, expected: String) {
 	let log = tmp + "/digest.txt"
 	let alg = if expected.Len() == 128 { "SHA512" } else { "SHA256" }
 	Run("certutil.exe", ["-hashfile", path, alg], "", log)
-	Require(expected.Len() >= 64 && Read(log).ToLower().Contains(expected), "Unexpected " + alg + " for " + path)
+	Require(expected.Len() >= 64 && Read(log).ToAsciiLower().Contains(expected), "Unexpected " + alg + " for " + path)
 	RemoveTree(tmp)
 }
 
@@ -79,13 +79,13 @@ fun InstallEngine() {
 	let folder = DEPS + "/godot"
 	Dir(folder)
 	let missing: List[String] = []
-	for e in Members(spec.Get("windows_sha256")) {
-		let file = folder + "/" + e.key
+	for eKey, e in Members(spec.Get("windows_sha256") ?? .Null) {
+		let file = folder + "/" + eKey
 		SafePath(file)
 		if fs.Exists(file) {
-			Checksum(file, Text(e.val))
+			Checksum(file, Text(e))
 		} else {
-			missing.Push(e.key)
+			missing.Push(eKey)
 		}
 	}
 	if missing.Len() > 0 {
@@ -95,7 +95,7 @@ fun InstallEngine() {
 		let tmp = Temp(folder)
 		Run("tar.exe", ["-xf", zip, "-C", tmp], "", "")
 		for name in missing {
-			Checksum(tmp + "/" + name, Field(spec.Get("windows_sha256"), name))
+			Checksum(tmp + "/" + name, Field(spec.Get("windows_sha256") ?? .Null, name))
 		}
 		for name in missing {
 			Rename(tmp + "/" + name, folder + "/" + name, false)
@@ -122,7 +122,7 @@ fun IsHex(s: String, length: I64) -> Bool {
 	true
 }
 
-fun Repository(name: String, spec: ^json.JsonValue) -> String {
+fun Repository(name: String, spec: json.JsonValue) -> String {
 	let rev = Field(spec, "commit")
 	let url = Field(spec, "repository")
 	Require(ValidID(name) && IsHex(rev, 40) && url.StartsWith("https://"), "Expected pinned Git repository")
@@ -138,13 +138,13 @@ fun Repository(name: String, spec: ^json.JsonValue) -> String {
 		Rename(repo, folder, false)
 		RemoveTree(tmp)
 	}
-	Require(fs.IsDirectory(folder + "/.git"), "Invalid checkout " + folder)
+	Require(fs.IsDir(folder + "/.git"), "Invalid checkout " + folder)
 	Run("git", ["-C", folder, "cat-file", "-e", rev + "^{commit}"], "", "")
 	folder
 }
 
 // Use a Git archive so local checkout edits never change the pinned build.
-fun Snapshot(repo: String, spec: ^json.JsonValue, dest: String, files: List[String]) {
+fun Snapshot(repo: String, spec: json.JsonValue, dest: String, files: List[String]) {
 	let path = dest + "/source.zip"
 	Dir(dest)
 	let args = ["-C", repo, "archive", "--format=zip", "-o", Absolute(path), Field(spec, "commit"), "--"]

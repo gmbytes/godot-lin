@@ -86,7 +86,7 @@ fun PagePhases(page: I32, expected: List[I64]) -> Bool {
         let event = services.BeginUIEvent()
         if event.op == 0 { ok = false; continue }
         if event.page.id == page {
-            let op = if page == ui.BAG { ui.BagLifecycle } else { ui.DetailLifecycle }
+            let op = if page == ui.BAG { ui.BagLifecycle } else { ui.ItemDetailLifecycle }
             ok = ok && event.op == op && index < expected.Len() && expected[index] == event.phase &&
                 services.CurrentUIEvent().page.root == event.page.root
             if page == ui.ITEM_DETAIL && event.phase != services.UI_CREATE {
@@ -117,8 +117,8 @@ fun CheckPageOrder(c: ^Checks) {
     Check(c,PagePhases(ui.BAG,[services.UI_DESTROY]) && ui.Top() == 0,"cache releases its instance exactly once")
 }
 
-// Deliberately occupy one signal on a borrowed page. Earlier connections
-// from the same failed attempt must be undone without touching this one.
+// Remove the final node before the first attach. Earlier connections must
+// roll back without losing the caller's own connection or hiding the bag.
 fun CheckPageBoundaries(c: ^Checks,g: ^Game) {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
@@ -133,16 +133,21 @@ fun CheckPageBoundaries(c: ^Checks,g: ^Game) {
     let bagPage = ui.Page(ui.BAG)
     let list = ui_bag.BagView()
     _ = list.silver.GrabFocus()
-    let occupied = g.report.GetButton("%Plot0").Pressed()
-    let existing = godot.Callable.New(services.Host(),ui.SelectPlot0 as I32)
-    let started = occupied.Connect(existing) && ui.Open(ui.ReportPage())
+    // This fault injection acts before typed fields exist.
+    let last = g.report.GetNode("Card/Content/Back")
+    let parent = last.GetParent()
+    let plot = g.report.GetButton("Card/Content/Choices/Plot0")
+    let occupied = plot.Pressed()
+    let existing = godot.Callable.New(services.Host(),908)
+    let started = occupied.Connect(existing) && parent.RemoveChild(last) && ui.Open(ui.ReportPage())
     PageFrame(g)
     Check(c,open && started && occupied.IsConnected(existing) &&
-        !g.report.GetButton("%Back").Pressed().IsConnected(godot.Callable.New(services.Host(),ui.DismissReport as I32)) &&
+        godot.Obj(plot.id).Call("get_signal_connection_list",godot.Key("pressed")).Size() == 1 &&
         ui.Top() == ui.BAG && !ui.IsOpen(ui.REPORT) && ui.Page(ui.BAG).Owner() == bagPage.Owner() &&
         ui.Page(ui.BAG).refreshes == bagPage.refreshes && (list.silver.HasFocus() ?? false),
         "failed binding restores candidate connections without hiding the open page")
     _ = occupied.Disconnect(existing)
+    Check(c,parent.AddChild(last),"restore report button after binding fault")
     let pushed = ui.Open(ui.SettingsPage())
     PageFrame(g)
     _ = list.silver.SetVisible(false)
@@ -215,7 +220,7 @@ fun CheckInventory(c: ^Checks,g: ^Game) {
     Check(c,accepted && ui.HasModal() && !ui.SceneInputAllowed() && !ui.IsOpen(ui.BAG),"queued bag blocks world before creation")
     PageFrame(g)
     RefreshUI(g)
-    Check(c,!(g.hud.GetNode("%Notice").AsCanvasItem().IsVisible() ?? true),"battle notices never cover the active dialog")
+    Check(c,!(ui_battle.HudView().notice.IsVisible() ?? true),"battle notices never cover the active dialog")
     let page = ui.Page(ui.BAG)
     let items = ui_bag.BagView()
     Check(c,page.visible && page.Owner() > 0 && page.refreshes == 1 && services.ViewStats().depth == 1 &&
@@ -230,8 +235,8 @@ fun CheckInventory(c: ^Checks,g: ^Game) {
     // Force the deferred Container sort in this single-tick test. A zero range
     // would turn the scroll restoration assertion into a false positive.
     _ = godot.Obj(items.items.id).Call("notification",godot.Int(51))
-    let scrolled = items.items.ScrollTo(18)
-    let offset = items.items.Offset()
+    let scrolled = items.items.SetVScroll(18)
+    let offset = (items.items.GetVScroll() ?? -1)
     Check(c,scrolled && offset == 18,"scroll container has a real nonzero offset")
     _ = TestButton(items.iron)
     PageFrame(g)
@@ -272,7 +277,7 @@ fun CheckInventory(c: ^Checks,g: ^Game) {
     PageFrame(g)
     Check(c,ui.IsVisible(ui.BAG) && !ui.IsOpen(ui.ITEM_DETAIL) && detail.Owner() == 0 &&
         ui.Page(ui.BAG).refreshes == page.refreshes+1 && ui.Page(ui.BAG).Owner() == page.Owner() &&
-        items.items.Offset() == offset && g.bagSession.selected == bag.IRON && (items.iron.HasFocus() ?? false) &&
+        (items.items.GetVScroll() ?? -1) == offset && g.bagSession.selected == bag.IRON && (items.iron.HasFocus() ?? false) &&
         godot.LabelApi.GetText(godot.Obj(items.gold.id)).Is("金币  "+N(coins+2*reward)) &&
         godot.LabelApi.GetText(godot.Obj(ui_battle.HudView().coins.id)).Is(N(coins+2*reward)),
         "back restores selection, scroll, focus and pending data")

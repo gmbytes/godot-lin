@@ -1,9 +1,9 @@
-import {id,cfg,recipe,source as origin} from './project.mjs'
+import {id,cfg,recipe,base,source as origin} from './project.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {root} from '../../tools/shared/host.mjs'
+import {root,exists} from '../../tools/shared/host.mjs'
 import {frame,decode} from '../../tools/editor/protocol.mjs'
 
 const child = spawn(process.execPath,['tools/editor/adapter.mjs'],{windowsHide:true,stdio:['pipe','pipe','inherit']})
@@ -34,7 +34,8 @@ const read=expression=>send('evaluate',{expression}).then(result=>result.result)
 try {
     const caps=await send('initialize',{adapterID:'godot-lin',linesStartAt1:true})
     assert(caps.supportsConfigurationDoneRequest)
-    await send('launch',{cwd:root,game:id,headless:true,testCommand:recipe.command_test?.op})
+    const testUI=exists(base+'/tests/host/editor_ui.lin')
+    await send('launch',{cwd:root,game:id,headless:true,testUI,testCommand:recipe.command_test?.op})
     await event('initialized')
     await send('configurationDone')
     assert.equal((await event('stopped')).reason,'entry')
@@ -126,6 +127,12 @@ try {
     await event('terminated')
     assert.match(output.join(''),/LIN_HANDLES 0/)
     assert.match(output.join(''),/LIN_CONTEXTS 0/)
+    const uiLog=output.filter(line=>line.includes('LIN_EDITOR_UI'))
+    if(testUI) {
+        assert.equal(uiLog.length,1,'UI regression must finish once before disconnect')
+        assert.match(uiLog[0],/^LIN_EDITOR_UI PASS tick=\d+/)
+        console.log('PASS editor UI interactions',uiLog[0].trim())
+    } else assert.deepEqual(uiLog,[])
     assert.doesNotMatch(output.join(''),/ERROR:/)
     console.log('PASS resumed, paused at tick',after,'and exited without live handles')
 } catch (e) { console.error(output.slice(-10)); throw e }

@@ -11,7 +11,7 @@
 | 能力 | 框架维护，升级时共享 | 游戏维护，升级时保留 |
 |---|---|---|
 | 游戏逻辑 | 提供时钟、输入和服务接口，框架不依赖具体玩法 | `game/features/<模块>/` 执行命令、校验条件、改变状态和结算。初始可替换规则放在 `game/rules/` |
-| UI 管理入口 | `game/ui/ui_manager.lin` 统一导航，`game/ui/internal/` 管理挂载、页面栈、返回、焦点和清理 | `game/features/<模块>/ui.json` 声明页面，`game/features/<模块>/ui_*.lin` 维护显示逻辑 |
+| UI 管理入口 | `game/ui/ui_manager.lin` 统一导航，`game/ui/internal/` 管理挂载、页面栈、返回、焦点和清理 | `godot/features/<模块>/ui_*.tscn` 标记 `@lin` 节点，同名 Lin 文件维护显示逻辑 |
 | 屏幕与输入 | `game/ui/internal/` 计算设计坐标和安全区，并转换对象标记，`game/services/input/` 管理触点捕获与取消 | `game.json` 声明方向，`game/features/battle/view_input.lin` 将手势解释为玩法命令 |
 | 通用页面 | `game/ui/ui_*.lin` 提供设置、确认、加载、重试，`game/ui/assets/` 提供场景与主题 | `godot/features/` 专属场景与主题，`game/features/<模块>/ui_*.lin` 控制器 |
 | 事件与计时 | `game/services/events/` 排队、订阅、一次性监听、取消、计时器 | 各模块 `controller.lin` 处理业务事件和参数 |
@@ -80,7 +80,7 @@ framework/
 | `controller.lin` | 宿主的 `src/feature_<模块>_controller.lin` | 协调数据与本模块页面。控制器函数按业务命名，避免在宿主内重名 |
 | `ui_*.lin` | `src.ui_<模块>` | 读取本模块的强类型节点并刷新控件 |
 | `view_*.lin` | `src.view_<模块>` | 同步场景实例、动画、位置和对象池租约 |
-| `ui.json` | 生成 `src.ui`、`services` 与各模块的节点访问器 | 页面、节点、信号、生命周期和数据订阅 |
+| `ui_*.tscn` 与同名 `ui_*.lin` | 生成 `src.ui`、`services` 与各模块的节点访问器 | 页面、节点、信号、生命周期和数据订阅 |
 
 每个文件按需要创建。模块内平铺，未知文件在校验阶段报错。公共能力放 `game/common/`，与框架能力 `framework/features.json` 分开。构建、编辑器、诊断和纯逻辑回放共用[源码映射](../../tools/workspace/src/sources.lin)。
 

@@ -9,14 +9,14 @@ struct FeaturePlan {
 	capacity: String
 }
 
-fun ResolveFeature(spec: ^json.JsonValue,key: String,stack: Set[String],order: List[String]) {
+fun ResolveFeature(spec: json.JsonValue,key: String,stack: Set[String],order: List[String]) {
 	Require(ValidID(key) && !stack.Has(key),"Invalid or cyclic framework feature: " + key)
 	if Has(order,key) { return }
-	let entry = spec.Get(key)
+	let entry = spec.Get(key) ?? .Null
 	Require(Number(entry,"version") == 1,"Unknown framework feature or unsupported version: " + key)
 	stack.Add(key)
-	let dependencies = entry.Get("requires")
-	Require(dependencies.Stringify() == "null" || dependencies.Stringify().StartsWith("["),"Invalid feature dependencies: " + key)
+	let dependencies = entry.Get("requires") ?? .Null
+	Require(dependencies.IsNull() || JsonArray(dependencies),"Invalid feature dependencies: " + key)
 	let unique: Set[String] = Set.New()
 	for dep in Items(dependencies) {
 		let name = Text(dep)
@@ -55,12 +55,12 @@ fun IncludeAsset(relative: String,files: List[String],seen: Set[String]) {
 fun Features(folder: String) -> FeaturePlan {
 	let spec = Json(FRAMEWORK + "/features.json")
 	let raw = Read(folder + "/game.json")
-	let cfg = json.JsonValue.Parse(raw)
-	let list = cfg.Get("features")
+	let cfg = ParseJson(raw,folder+"/game.json")
+	let list = cfg.Get("features") ?? .Null
 	let capacity = ServiceCapacity(raw)
 	Require(capacity.error == "",folder + "/game.json " + capacity.error)
 	let result = FeaturePlan{capacity:capacity.source; order:[]; assets:[]; autoRotate:Orientation(cfg) == "auto"}
-	Require(list.Stringify() == "null" || list.Stringify().StartsWith("["),"Expected features array in " + folder + "/game.json")
+	Require(list.IsNull() || JsonArray(list),"Expected features array in " + folder + "/game.json")
 	let requested: Set[String] = Set.New()
 	let active: Set[String] = Set.New()
 	for item in Items(list) {
@@ -73,17 +73,17 @@ fun Features(folder: String) -> FeaturePlan {
 	let eventNames: Set[String] = Set.New()
 	let scenes: Set[String] = Set.New()
 	for name in result.order {
-		let entry = spec.Get(name)
-		let events = entry.Get("events")
-		Require(events.Stringify() == "null" || events.Stringify().StartsWith("["),"Invalid event list: " + name)
+		let entry = spec.Get(name) ?? .Null
+		let events = entry.Get("events") ?? .Null
+		Require(events.IsNull() || JsonArray(events),"Invalid event list: " + name)
 		for item in Items(events) {
 			let event = Text(item)
 			Require(ValidID(event) && !eventNames.Has(event),"Invalid or duplicate shared event: " + event)
 			eventNames.Add(event)
 		}
 		// Shared resources can be inherited by a game without registering a dialog.
-		let assets = entry.Get("assets")
-		Require(assets.Stringify() == "null" || assets.Stringify().StartsWith("["),"Invalid feature assets: " + name)
+		let assets = entry.Get("assets") ?? .Null
+		Require(assets.IsNull() || JsonArray(assets),"Invalid feature assets: " + name)
 		let added: Set[String] = Set.New()
 		for item in Items(assets) {
 			let asset = Text(item)
@@ -92,7 +92,7 @@ fun Features(folder: String) -> FeaturePlan {
 			IncludeAsset(asset,result.assets,active)
 		}
 		let scene = Field(entry,"scene")
-		if entry.Get("scene").Stringify() != "null" {
+		if !(entry.Get("scene") ?? .Null).IsNull() {
 			Require(scene != "" && !scenes.Has(scene),"Invalid or duplicate shared page: " + name)
 			scenes.Add(scene)
 			IncludeAsset(scene,result.assets,active)
@@ -109,7 +109,7 @@ fun StageFeatures(work: String,plan: FeaturePlan,preview: Bool) {
 	source.Append("pub fun AutoRotate() -> Bool { " + plan.autoRotate.ToString() + " }\n")
 	source.Append("pub fun InitializePages() -> Bool {\n")
 	for name in plan.order {
-		let scene = Field(spec.Get(name),"scene")
+		let scene = Field(spec.Get(name) ?? .Null,"scene")
 		if scene != "" {
 			source.Append("    if !RegisterPage(" + Quote(name) + "," + Quote(ADDON_RES + scene) + ") { return false }\n")
 		}
@@ -131,13 +131,13 @@ fun CheckFeatureContracts() {
 		if code.StartsWith("Test") && code.Contains("(t") { invoked.Add(code.Split("(")[0]) }
 	}
 	let checks: Set[String] = Set.New()
-	for entry in Members(spec) {
-		let names = Items(entry.val.Get("checks"))
-		Require(names.Len() > 0,"Feature has no regression check: " + entry.key)
+	for entryKey, entry in Members(spec) {
+		let names = entry.GetArr("checks") ?? []
+		Require(names.Len() > 0,"Feature has no regression check: " + entryKey)
 		for item in names {
 			let name = Text(item)
-			Require(name.StartsWith("Test") && suite.Contains("fun " + name + "(") && invoked.Has(name),"Missing service check " + entry.key + " " + name)
-			let key = entry.key + "/" + name
+			Require(name.StartsWith("Test") && suite.Contains("fun " + name + "(") && invoked.Has(name),"Missing service check " + entryKey + " " + name)
+			let key = entryKey + "/" + name
 			Require(!checks.Has(key),"Repeated check " + key)
 			checks.Add(key)
 		}
@@ -152,7 +152,7 @@ fun FeatureReport(root: String, plan: FeaturePlan, services: List[SourceFile]) {
     let order: List[String] = []
     for feature in plan.order {
         order.Push(Quote(feature))
-        entries.Push(Quote(feature)+":"+spec.Get(feature).Stringify())
+        entries.Push(Quote(feature)+":"+SortedJson(spec.Get(feature) ?? .Null))
     }
     for entry in services {
         hashes.Push(Quote(entry.source)+":"+Quote(Digest(entry.source)))
@@ -161,5 +161,5 @@ fun FeatureReport(root: String, plan: FeaturePlan, services: List[SourceFile]) {
         let file = SharedAsset(path)
         hashes.Push(Quote(file)+":"+Quote(Digest(file)))
     }
-    Write(root+"/features.json","{\"order\":["+String.Join(order,",")+"],\"features\":{"+String.Join(entries,",\n")+"},\"sha256\":{"+String.Join(hashes,",\n")+"}}\n")
+    Write(root+"/features.json","{\"order\":["+String.Join(order.AsSlice(),",")+"],\"features\":{"+String.Join(entries.AsSlice(),",\n")+"},\"sha256\":{"+String.Join(hashes.AsSlice(),",\n")+"}}\n")
 }

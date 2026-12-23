@@ -2,7 +2,8 @@
 //! The A groups call the workspace's shipped API. Only D1 uses a private ptrcall probe.
 @file:NoGC
 @file:Unsafe
-import std.ffi
+import core.ffi
+import std.alloc
 
 @Extern("memset", lib: "msvcrt")
 unsafe fun BenchFill(ptr: *ffi.CVoid, value: I32, bytes: USize) -> *ffi.CVoid
@@ -402,12 +403,13 @@ pub fun MeasureBatch(op: I64, n: I64, id: I64) -> I64 {
     }
     if op == 45 {
         for i in 0..n {
-            let ptr = ffi.AllocBytes(1048576)
-            if ptr as USize == 0 { return -1 }
-            _ = BenchFill(ptr,((i % 251)+1) as I32,1048576)
-            let bytes = ptr as *U8
-            score += bytes[0] as I64 + bytes[1048575] as I64
-            ffi.Free(ptr)
+            let ptr = match alloc.TryAlloc[U8](1048576) {
+                .Some(buffer) => buffer
+                .None => return -1
+            }
+            _ = BenchFill(ptr as *ffi.CVoid,((i % 251)+1) as I32,1048576)
+            score += ptr[0] as I64 + ptr[1048575] as I64
+            alloc.Free(ptr)
         }
         return score
     }

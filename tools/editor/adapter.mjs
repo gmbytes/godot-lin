@@ -50,7 +50,7 @@ function project(args) {
         if (!file.startsWith(folder+path.sep)) continue
         assert.equal(fs.realpathSync.native(file).toLowerCase(),file.toLowerCase(),'Unexpected link in source map')
         const line = fs.readFileSync(file,'utf8').split('\n').findIndex(l=>/^\s*fun\s+OnTick\s*\(/.test(l))+1
-        if (line>0) return {root,id,file,line,dir,engine,op,control:dir+'/.godot/lin_control',
+        if (line>0) return {root,id,file,line,dir,engine,op,testUI:args.headless===true && args.testUI===true,control:dir+'/.godot/lin_control',
             labels:get(game+'/game.json').debug_view ?? [],headless:args.headless===true,entry:args.stopOnEntry!==false}
     }
     throw Error('Cannot locate OnTick in '+folder)
@@ -82,7 +82,8 @@ function start() {
     if (debug.headless) args.unshift('--headless')
     if (fs.existsSync(debug.control)) fs.unlinkSync(debug.control)
     child=spawn(debug.engine,args,{cwd:debug.root,stdio:['ignore','pipe','pipe'],windowsHide:true,
-        env:{...process.env,LIN_DEBUG_TEST_COMMAND:String(debug.op),LIN_DEBUG_TEST_PANELS:debug.headless?'1':'0',APPDATA:path.join(debug.root,'bin/editor/appdata',debug.id)}})
+        env:{...process.env,LIN_DEBUG_TEST_COMMAND:String(debug.op),LIN_DEBUG_TEST_PANELS:debug.headless?'1':'0',
+            LIN_DEBUG_TEST_UI:debug.testUI?'1':'0',APPDATA:path.join(debug.root,'bin/editor/appdata',debug.id)}})
     createInterface({input:child.stdout}).on('line',handleLine)
     createInterface({input:child.stderr}).on('line',line=>output(line,'stderr'))
     child.on('error',e=>output(e.message,'stderr'))

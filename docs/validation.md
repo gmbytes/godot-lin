@@ -1,6 +1,6 @@
 # 构建和验证
 
-本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.19.4 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
+本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.20.2 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
 
 ## Godot API 调用性能
 
@@ -92,9 +92,9 @@ A1 用 `V.Get`、`V.Set`、`V.HasSignal` 访问属性和信号，动态方法使
 
 ## Lin 工具链
 
-版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 核对官方下载地址，首次解压前校验 SDK 压缩包，每次安装时校验 `lin.exe` 和配套 VSIX。运行 `just setup` 重建工具和[编辑工程](editor.md)，再用 `just lin version` 确认输出 `lin 0.19.4 (x86_64-windows)`。
+版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 核对官方下载地址，首次解压前校验 SDK 压缩包，每次安装时校验 `lin.exe` 和配套 VSIX。运行 `just setup` 重建工具和[编辑工程](editor.md)，再用 `just lin version` 确认输出 `lin 0.20.2 (x86_64-windows)`。
 
-各包的 `[package]` 声明 `lin = "=0.19.4"`。Just 使用 `LIN_TOOLCHAIN=local` 禁止委派到机器上的其他编译器。工作区、插件、独立 SDK、按平台生成的规则和测试使用同一版本。版本变更后重建每个平台的固定包和[累计补丁](updates.md)，存档仍由游戏自己的 schema 管理。
+各包的 `[package]` 声明 `lin = "=0.20.2"`。Just 使用 `LIN_TOOLCHAIN=local` 禁止委派到机器上的其他编译器。工作区、插件、独立 SDK、按平台生成的规则和测试使用同一版本。版本变更后重建每个平台的固定包和[累计补丁](updates.md)，存档仍由游戏自己的 schema 管理。
 
 | 目标 | 编译与链接 | 验证要点 |
 |---|---|---|
@@ -191,7 +191,7 @@ just verify-tower
 
 - `just unit` 用热更记录验证 Lin 的嵌套泛型字段布局、复制后追加列表、列表扩容和下标函数调用。还会检查源码包只带当前版本的工具链补丁，并在隔离副本执行 `just new my_game --orientation portrait --output ../my_game`，验证新工程、SDK 摘要、目录保护和原工作区隔离。测试会移动含中文和空格的项目目录，调用 `just update-framework` 验证相对路径，并用临时 Git 仓库检查游戏源码可跟踪、密钥和构建结果已忽略。
 - `just binding` 运行生成器单测，检查无 GC 包并编译 Windows 与 WASM 独立验证工程。`just unit` 还会运行 WASM 测试，并从独立副本移除 `hosted.lin`，强制引用全部生成的场景入口和数学构造器进行 `--bare` 链接。
-- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。`--api` 对照 Godot 4.8 核对 72 个 ABI 字段偏移、36 个 C 接口、1,102 个基础 MethodBind 哈希、6 个内置容器方法、93 个类、400 组属性和 50 个信号。它还会检查 985 个运行时类的 15,214 个固定签名方法，逐一比对原生与 WASM 的公开签名和哈希，编译实际 WASM 并核对导入。15,211 个原生方法走 `ptrcall`，Web 与微信走 `gd_typed`。`GDExtensionManager.load_extension_from_function`、`OpenXRAPIExtension.transform_from_pose` 和 `OpenXRAPIExtension.set_custom_play_space` 的声明包含不透明指针，继续保留 Variant 入口，不提供从普通 Lin 值构造这些指针的能力。另会编译 15 个故意违反 NoGC 的用例，要求编译器拒绝。`--blank` 使用与 `just new` 相同的流程建项，验证无玩法空场景、视口、共享设置与配置重载。追加 `--orientation` 时只验证指定方向的首包。完整服务、首次更新和回退回归由不带方向的 Windows 命令执行。浏览器支持 `-p web`、`-p web-2d` 和 `-p wechat`。
+- `just check` 校验目录、命名、资源引用、文档链接和同步目录的生成标记。`--api` 对照 Godot 4.8 核对 72 个 ABI 字段偏移、36 个 C 接口、1,138 个基础 MethodBind 哈希、6 个内置容器方法、115 个类、411 组属性和 50 个信号。它还会检查 985 个运行时类的 15,214 个固定签名方法，逐一比对原生与 WASM 的公开签名和哈希，编译实际 WASM 并核对导入。15,211 个原生方法走 `ptrcall`，Web 与微信走 `gd_typed`。`GDExtensionManager.load_extension_from_function`、`OpenXRAPIExtension.transform_from_pose` 和 `OpenXRAPIExtension.set_custom_play_space` 的声明包含不透明指针，继续保留 Variant 入口，不提供从普通 Lin 值构造这些指针的能力。另会编译 15 个故意违反 NoGC 的用例，要求编译器拒绝。`--blank` 使用与 `just new` 相同的流程建项，验证无玩法空场景、视口、共享设置与配置重载。追加 `--orientation` 时只验证指定方向的首包。完整服务、首次更新和回退回归由不带方向的 Windows 命令执行。浏览器支持 `-p web`、`-p web-2d` 和 `-p wechat`。
 - `just binding-scenes` 需要 `just setup`、Node.js 24、Chrome、微信导出插件和两种 LinHost 引擎。检查 UI、窗口和视口、子节点排序、节点与资源释放、道路批量换点、延迟属性、失效对象读取、名称表已满时的信号回退、物理、动画、输入、音频及一万次移动。生成器还必须拒绝 24 份故意破坏的引擎接口描述和 7 份生成文件的托管分配反例。临时工程写入 `bin/games/`，成功后清理。交叉编译产物位于 `bin/reports/bindings/`。
   - Windows 无窗口运行和完整 WebGL 2 运行[独立 3D 场景](../plugins/godot-lin-binding/tests/project/stage_3d.tscn)，分别通过 135、133 项检查，计数包含通用和 2D 检查。覆盖相机投影、光照与材质、Lin 构造的网格与碰撞体、128 份资源的容量上限、骨骼动画、曲线、寻路、触发区信号、射线与形状投射、角色滑动接触和场景释放。WebGL 还会校验 MultiMesh 实际变换和画面颜色，保存 `bin/reports/bindings/stage_3d.png`。
   - 精简 Web 和微信浏览器模拟各通过 111 项，检查缺少 3D 类时返回空句柄且无引擎错误。三个 Web 入口共用同一份 Lin WASM，测试要求摘要一致。微信模拟不包含手机 3D 验收。
@@ -210,6 +210,17 @@ just verify-tower
 | 编辑和预览 | 入口与帧断点、命令命中、只读监视、LLDB 函数调用栈、配置与规则更新、失败保留原对局 | 原生逐行单步、LBC 单步、WASM 源码断点 |
 
 `just test-layout` 用 `--bare` 链接 Windows 动态库，执行没有宿主导入的 WASM，再把每个样本与 Windows 命令行程序的结果比对。`just test-layout tower` 追加地块坐标往返与消歧检查。两套测试还覆盖 15 项布局变化，包含实测视口取整和关卡参考框偏移。`just test tower` 通过 `Viewport.push_input` 注入触控，临时把设置按钮移到地块上验证不会扣费或造塔。`just replay tower` 和 `just test-layout tower` 先用无窗口 Godot 在独立副本中导出同一份[地图输入](tower_maps.md)，然后脱离引擎执行 Windows x64 与 WASM 检查。两次 `scene fixture` 摘要可直接比对，玩家存档不参与。没有定义 `tests/fixture.lin` 的游戏和不带游戏名的 `just test-layout` 跳过场景准备。`just verify-tower` 读取各平台的所有现有日志，需先完成对应平台的测试。用 `just verify-tower -p windows,web,web-2d,wechat` 可以只核对指定平台。每个平台至少要有一份完整记录，重复名称、缺日志、八波结果不一致或任意记录失败均报错。该命令不启动游戏，也不判断日志是否由当前版本生成。已有手机记录只对当时的包有效。
+
+### Lin 0.20.2 编辑器验证
+
+2026-12-23 在 Windows x64、Godot 4.8 Standard 上验证。框架、绑定、导表工具和独立 SDK 直接使用 [Lin 0.20.2](https://github.com/linlang-dev/lin/releases/tag/0.20.2)。升级时请先按[快速运行](../README.md)重新导出 Tower 的配置包，再运行以下编辑器检查。
+
+| 场景 | 命令 | 结果 |
+| --- | --- | --- |
+| Tower | `just test-editor tower` | 121 个源码映射，跳转到 Excel 生成的 `cfg.Tables`，Godot API 补全与原版 SDK 一致。调试构建生成两版累计补丁。 |
+| 独立竖屏工程 | `just new linfresh --orientation portrait --output bin/qa/lin_0202_editor`，进入输出目录依次运行 `just setup`、`just test-editor` | SDK 还原成功，82 个源码映射，跳转到内置空配置。 |
+
+两次语言服务均报告 0.20.2 和零源码错误。未保存编辑、撤销、断点、单步、监视及进程退出通过。本次只验收编辑器。以下各历史记录的结果对应各自的编译器和平台。
 
 ### Lin 0.19.0 框架与插件升级
 

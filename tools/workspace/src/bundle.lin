@@ -13,12 +13,12 @@ fun ContainsPrivateKey(data: String) -> Bool {
 	let prefix = "-----BEGIN "
 	var cursor = 0
 	for cursor < data.Len() {
-		let at = data.Slice(cursor,data.Len()).IndexOf(prefix)
+		let at = data.Slice(cursor,data.Len()).IndexOf(prefix) ?? -1
 		if at < 0 { break }
 		cursor += at + prefix.Len()
 		let limit = if data.Len()-cursor < 96 { data.Len() } else { cursor+96 }
 		let header = data.Slice(cursor,limit)
-		let line = header.IndexOf("\n")
+		let line = header.IndexOf("\n") ?? -1
 		if line < 0 { continue }
 		let kind = header.Slice(0,line).Trim()
 		if !kind.EndsWith("PRIVATE KEY-----") { continue }
@@ -40,8 +40,8 @@ fun ContainsPrivateKey(data: String) -> Bool {
 }
 
 fun PublicFile(name: String, file: String, data: String) -> Bool {
-	let key = name.ToLower()
-	if !ArchiveName(name) || key.StartsWith("keys/") || key.StartsWith("bin/") || file.ToLower().StartsWith("keys/") { return false }
+	let key = name.ToAsciiLower()
+	if !ArchiveName(name) || key.StartsWith("keys/") || key.StartsWith("bin/") || file.ToAsciiLower().StartsWith("keys/") { return false }
 	if HasSuffix(key,[".pem",".pfx",".p12",".key",".keystore",".jks",".env",".linmeta",".idsig"]) || Base(key) == "export_credentials.cfg" { return false }
 	if Base(key) == "project.private.config.json" {
 		return name == "project.private.config.json" && file.Contains("wechat_wasm32/") && data.Trim() == "{}"
@@ -57,7 +57,7 @@ fun PublicCopy(name: String, file: String, dest: String) {
 }
 
 fun IgnoreSource(name: String) -> Bool {
-	let path = name.ToLower()
+	let path = name.ToAsciiLower()
 	if path.StartsWith("tests/bench_api/") { return true }
 	let leaf = Base(path)
 	if HasSuffix(path,[".gd",".gdc",".gde",".gd.uid",".gdc.uid",".gde.uid"]) { return true }

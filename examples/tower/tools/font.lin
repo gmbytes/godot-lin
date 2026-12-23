@@ -42,11 +42,18 @@ fun Collect(root: String, out: StringBuilder) {
 	for name in RequireIo(fs.ListEntries(root)) {
 		if name.StartsWith(".") { continue }
 		let file = root + "/" + name
-		if fs.IsDirectory(file) { Collect(file, out) } else if name.EndsWith(".lin") || name.EndsWith(".tscn") { Text(RequireIo(fs.ReadText(file)), out) } else if name.EndsWith(".json") {
-			match *json.JsonValue.Parse(RequireIo(fs.ReadText(file))) {
+		if fs.IsDir(file) { Collect(file, out) } else if name.EndsWith(".lin") || name.EndsWith(".tscn") { Text(RequireIo(fs.ReadText(file)), out) } else if name.EndsWith(".json") {
+			let doc = match json.Parse(RequireIo(fs.ReadText(file))) {
+				.Ok(value) => value
+				.Err(err) => {
+					Println(file + ": " + err.ToString())
+					os.Exit(1)
+				}
+			}
+			match doc {
 				.Obj(entries) => {
-					for entry in entries {
-						match *entry.val {
+					for _, value in entries {
+						match value {
 							.Str(s) => out.Append(s)
 							_ => Check(false)
 						}

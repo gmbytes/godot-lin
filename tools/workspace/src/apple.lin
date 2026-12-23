@@ -17,7 +17,7 @@ fun DarwinLinker() -> String {
 	let custom = EnvOr("LIN_GAME_LLD","")
 	if custom != "" { return custom }
 	let root = EnvOr("USERPROFILE","") + "/.rustup/toolchains"
-	if !fs.IsDirectory(root) { return "ld64.lld" }
+	if !fs.IsDir(root) { return "ld64.lld" }
 	for name in Entries(root) {
 		let local = root + "/" + name + "/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-lld.exe"
 		if name.StartsWith("stable-") && fs.Exists(local) { return local }
@@ -71,7 +71,7 @@ fun AppleProbe(g: Game, work: String) {
 	let log = tmp + "/headers.log"
 	Run(Llvm("llvm-objdump"),["--macho","--private-headers",trial],"",log)
 	let header = Read(log)
-	Require(header.Contains("ARM64") && header.ToLower().Contains("platform " + g.platform),"Incorrect Mach-O platform")
+	Require(header.Contains("ARM64") && header.ToAsciiLower().Contains("platform " + g.platform),"Incorrect Mach-O platform")
 	let file = if ios { lib } else { tmp + "/libgame.dylib" }
 	if !ios {
 		Run(Absolute(Compiler()),["build","--no-cache","--target",g.target,"--shared","-o",Absolute(file)],work,"")
@@ -81,7 +81,7 @@ fun AppleProbe(g: Game, work: String) {
 	Require(InspectSymbols(file,tmp).Contains(" T _lin_godot_init"),"Missing GDExtension entry")
 	Copy(file,Binary(g))
 	Write(g.root + "/link_report.json","{\"game\":" + Quote(g.id) + ",\"target\":" + Quote(g.target) + ",\"lin\":" + Quote(Version()) +
-		",\"mode\":\"preset\",\"platform_minimum\":" + Quote(min) + ",\"imports\":[" + String.Join(imports,",") +
+		",\"mode\":\"preset\",\"platform_minimum\":" + Quote(min) + ",\"imports\":[" + String.Join(imports.AsSlice(),",") +
 		"],\"entry\":\"lin_godot_init\",\"sha256\":" + Quote(Digest(file)) + ",\"device_tested\":false,\"xcode_exported\":false}\n")
 	RemoveTree(tmp)
 	Println("PASS " + g.target + " Mach-O entry and static link")

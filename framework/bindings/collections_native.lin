@@ -3,7 +3,7 @@
 @file:NoGC
 @file:Unsafe
 @file:When(BuildTarget.ARCH != .Wasm32)
-import std.ffi
+import core.ffi
 
 unsafe var collectionBinds: Array[USize,4] = Array.Zero()
 

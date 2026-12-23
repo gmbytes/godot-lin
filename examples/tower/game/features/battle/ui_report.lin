@@ -1,15 +1,23 @@
 import godot
 import src.gameplay.battle
+import src.ui
 
-pub fun Report(root: godot.Node,g: Status) {
+pub fun ReportConfig() -> ui.Config {
+    ui.Config{
+        layer:.Modal; mount:"UIModal/Report"; focus:"Back"
+        watch:ui.WATCH_STATS | ui.WATCH_COINS | ui.WATCH_RULES | ui.WATCH_CONFIG | ui.WATCH_REPORT
+    }
+}
+
+pub fun Report(g: Status) {
     if g.modal == 0 { return }
     let b = g.b
     let view = ReportView()
     let title = if g.modal == 1 { "玩法说明" } else if g.modal == 2 { "对局战报" } else if g.modal == 4 { "选择建造位置" } else if b.state == battle.WON { "胜利" } else { "防线失守" }
     _ = view.title.SetText(title)
     _ = view.back.SetText(if g.modal == 3 { "重新开局" } else { "返回战场" })
-    _ = root.GetNode("%Choices").AsCanvasItem().SetVisible(g.modal == 4)
-    _ = root.GetNode("%Lines").AsCanvasItem().SetVisible(g.modal != 4)
+    _ = view.choices.SetVisible(g.modal == 4)
+    _ = view.lines.SetVisible(g.modal != 4)
     if g.modal == 4 {
         let plots: Array[godot.Button,8] = [view.plot0,view.plot1,view.plot2,view.plot3,view.plot4,view.plot5,view.plot6,view.plot7]
         for i in 0..8 {

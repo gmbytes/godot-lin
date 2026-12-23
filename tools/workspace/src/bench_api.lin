@@ -9,7 +9,7 @@ const BENCH_DEPS = "bin/deps/bench_api"
 const BENCH_REPORTS = "bin/reports/perf/bindings"
 
 fun BenchInstall(id: String) -> String {
-	let spec = Json(BENCH + "/dotnet.json").Get(id)
+	let spec = Json(BENCH + "/dotnet.json").Get(id) ?? .Null
 	let url = Field(spec, "url")
 	let path = BENCH_DEPS + "/" + id + "_" + Field(spec,"version")
 	let program = path + "/" + Field(spec, "executable")
@@ -132,7 +132,7 @@ fun BenchApi(args: String) {
 		}
 	}
 	Write(destination + "/samples.csv",csv.Build())
-	let data = "{\"id\":" + Quote(Base(destination)) + ",\"lin\":" + Quote(Version()) + ",\"sha256\":{" + String.Join(inputs,",") + "},\"cases\":" + Read(project + "/cases.json") + ",\"runs\":[" + String.Join(captures,",") + "]}"
+	let data = "{\"id\":" + Quote(Base(destination)) + ",\"lin\":" + Quote(Version()) + ",\"sha256\":{" + String.Join(inputs.AsSlice(),",") + "},\"cases\":" + Read(project + "/cases.json") + ",\"runs\":[" + String.Join(captures.AsSlice(),",") + "]}"
 	Write(destination + "/data.json",data)
 	Write(destination + "/report.html",Read(BENCH + "/report.html").Replace("/*BENCH_STATS*/",Read(BENCH + "/stats.mjs")).Replace("BENCH_DATA",data.Replace("<","\\u003c")))
 	Run("node",[BENCH + "/verify.mjs",destination],"",destination + "/verify.log")
@@ -165,7 +165,7 @@ fun BenchProfile(engine: String, project: String, destination: String) {
 		Println(output.Trim())
 		let capture = project + "/profile.json"
 		let result = Json(capture)
-		let rows = Items(result.Get("rows"))
+		let rows = result.GetArr("rows") ?? []
 		Require(Number(result,"process") == i && Number(result,"n") == 200000 &&
 			Field(result,"instances") == "passed" && rows.Len() == (controls.Len()+writes.Len())*9,"Invalid profile " + log)
 		let seen: Set[String] = Set.New()
@@ -183,22 +183,22 @@ fun BenchProfile(engine: String, project: String, destination: String) {
 	let file = destination + "/data.json"
 	Write(file,"{\"lin\":" + Quote(Version()) + ",\"engine\":" + Quote(Field(Spec("godot"),"commit")) +
 		",\"dll\":" + Quote(Digest(project + "/api.dll")) + ",\"probe\":" + Quote(Digest(BENCH + "/profile.lin")) +
-		",\"driver\":" + Quote(Digest(project + "/profile.gd")) + ",\"runs\":[" + String.Join(captures,",") + "]}")
-	Require(Items(Json(file).Get("runs")).Len() == 3,"Incomplete profile")
+		",\"driver\":" + Quote(Digest(project + "/profile.gd")) + ",\"runs\":[" + String.Join(captures.AsSlice(),",") + "]}")
+	Require(Items(Json(file).Get("runs") ?? .Null).Len() == 3,"Incomplete profile")
 	Println("PASS " + file)
 }
 
-fun BenchSamples(run: ^json.JsonValue, flavor: String, part: I64, quick: Bool) -> String {
+fun BenchSamples(run: json.JsonValue, flavor: String, part: I64, quick: Bool) -> String {
 	let rounds = if quick { 1 } else { 6 }
 	let warm = if quick { 1 } else { 3 }
 	let langs = if flavor == "managed" { ["gd","lin","cs"] } else { ["gd","lin"] }
 	let cases = Items(Json(BENCH + "/cases.json"))
 	Require(Field(run,"commit") == Field(Spec("godot"),"commit") && Field(run,"flavor") == flavor && Number(run,"process") == part,"Unexpected benchmark identity")
 	let total = cases.Len() * (rounds+warm)
-	Require(cases.Len() == 46 && Items(run.Get("rows")).Len() == total && Number(run,"checks") == total*langs.Len(),"Incomplete benchmark")
+	Require(cases.Len() == 46 && (run.GetArr("rows") ?? []).Len() == total && Number(run,"checks") == total*langs.Len(),"Incomplete benchmark")
 	let csv = StringBuilder.New()
 	let seen: Set[String] = Set.New()
-	for row in Items(run.Get("rows")) {
+	for row in run.GetArr("rows") ?? [] {
 		let id = Number(row,"id")
 		let turn = Number(row,"round")
 		let n = Number(row,"n")
@@ -207,18 +207,18 @@ fun BenchSamples(run: ^json.JsonValue, flavor: String, part: I64, quick: Bool) -
 		seen.Add(token)
 		let item = cases[id]
 		let count = if quick { if id == 45 { 16 } else { 4096 } } else { Number(item,"count") }
-		Require(id == Number(item,"id") && count == n && n > 0 && Items(row.Get("order")).Len() == langs.Len(),token)
+		Require(id == Number(item,"id") && count == n && n > 0 && (row.GetArr("order") ?? []).Len() == langs.Len(),token)
 		let order: List[String] = []
-		for entry in Items(row.Get("order")) {
+		for entry in row.GetArr("order") ?? [] {
 			let language = Text(entry)
 			Require(Has(langs,language) && !Has(order,language),"Unexpected language " + token)
 			order.Push(language)
-			let sample = row.Get("samples").Get(language)
+			let sample = (row.Get("samples") ?? .Null).Get(language) ?? .Null
 			let elapsed = Number(sample,"us")
 			let checksum = Number(sample,"score")
-			Require(elapsed > 0 && checksum >= 0 && checksum == Number(row.Get("samples").Get("gd"),"score"),"Bad timing or checksum " + token)
+			Require(elapsed > 0 && checksum >= 0 && checksum == Number((row.Get("samples") ?? .Null).Get("gd") ?? .Null,"score"),"Bad timing or checksum " + token)
 			let phase = if turn < 0 { "warmup" } else { "sample" }
-			csv.Append(String.Join([flavor,part.ToString(),turn.ToString(),phase,Field(item,"group"),id.ToString(),Quote(Field(item,"name")),order.Len().ToString(),language,n.ToString(),elapsed.ToString(),checksum.ToString()],",") + "\n")
+			csv.Append(String.Join([flavor,part.ToString(),turn.ToString(),phase,Field(item,"group"),id.ToString(),Quote(Field(item,"name")),order.Len().ToString(),language,n.ToString(),elapsed.ToString(),checksum.ToString()].AsSlice(),",") + "\n")
 		}
 	}
 	csv.Build()

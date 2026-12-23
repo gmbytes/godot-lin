@@ -11,7 +11,7 @@ fun LinkerDigest() -> String {
 	let parts = StringBuilder.New()
 	parts.Append(Field(spec,"compiler_sha256") + Field(spec,"commit"))
 	for file in Files(LINKER,[]) { parts.Append(file + "\0" + Digest(file)) }
-	hash.Sha256Hex(parts.Build())
+	hash.Sha256Hex(parts.Build().Bytes())
 }
 
 fun HostLinker() -> String {

@@ -1,119 +1,159 @@
-# 在游戏里接入 Godot 页面
+# 用 Godot 场景和 Lin 回调创建页面
 
-`just new my_game --orientation portrait` 创建一个空场景。默认的 `godot/main.tscn` 已挂载共享 UI 根节点和 LinHost，`game/features/` 和 `godot/features/` 尚无业务模块。运行时看见深色背景是预期结果。无需复制 UI 服务、主题或宿主代码。
+每个业务页面有两个源文件。Godot 场景决定控件、层级、布局和类型，Lin 文件定义显示逻辑和回调。涉及库存、战斗或存档时，同模块的 `controller.lin` 读取或提交游戏状态。生成器只读取这几份源文件。
 
-如果游戏在工作区外，可用 `just new my_game --orientation portrait --output ../my_game`。在 `../my_game/games/my_game/` 编辑下文的文件。命令在 `../my_game/` 执行，首次运行先执行 `just setup`，其余命令省略游戏 ID。
+| 要改什么 | 在哪里改 |
+| --- | --- |
+| 按钮、文案、布局、主题、动画 | `godot/features/bag/ui_item_detail.tscn` |
+| 页面策略、订阅、控件刷新、纯界面回调 | `game/features/bag/ui_item_detail.lin` |
+| 需要访问 `^Game` 的信号或生命周期 | `game/features/bag/controller.lin` |
+| 库存结算和校验 | `game/features/bag/model.lin` |
 
-## 先试共享页面
+`just new my_game --orientation portrait` 创建空场景，已挂载 `UIRoot`、`SceneRoot` 和 `Runtime`。初次启动只有背景。独立工程可用 `just new my_game --orientation portrait --output ../my_game`。在新目录运行 `just setup`，到 `games/my_game/` 中编辑源文件。独立工程的命令省略游戏 ID。
 
-在新游戏的 `game/bootstrap/main.lin` 加上 `import src.ui`，在 `OnReady` 里调用 `ui.Open(ui.SettingsPage())`，重新运行 `just run my_game`。框架从 `game.json` 的 `features` 选取共享设置页、加载页、确认页和重试页。测试完可删掉这次调用。默认不主动打开任何页面。
+## 从空项目接入第一个弹窗
 
-想看完整业务流程可执行 `just run tower`，点击 HUD 的「背包」，选择一件物品，点使用，再逐层返回。Tower 的物品、价格和结算规则都在示例工程里。
+页面由同一模块下同名的两个文件组成。场景放在 `godot/features/<模块>/ui_<页面>.tscn`，回调放在 `game/features/<模块>/ui_<页面>.lin`。页面名在游戏内唯一。普通组件用 `card.tscn` 这样的文件名。只有需要注册到页面栈或作为常驻 HUD 的场景使用 `ui_` 前缀。
 
-## Tower 如何使用 Godot 控件
+以下两个文件可以直接放进空工程。在 `godot/features/bag/ui_item_detail.tscn` 创建详情弹窗。
 
-[HUD 的背包按钮](../examples/tower/godot/features/battle/ui_hud.tscn)是 Godot `Button`。Godot 处理点击，发出 `pressed` 信号。[战斗页面声明](../examples/tower/game/features/battle/ui.json) 将信号映射为 `OpenBag`，[Lin 页面逻辑](../examples/tower/game/features/battle/controller.lin) 调用 `ui.Open(ui.BagPage())` 打开[背包场景](../examples/tower/godot/features/bag/ui_bag.tscn)。Godot 负责绘制、容器排版、焦点和滚动。Lin 的[布局适配](../examples/tower/game/features/battle/ui_layout.lin)根据屏幕空间调整排列方向、字号和部分控件尺寸。
+```tscn
+[gd_scene format=3]
 
-- `just test tower -p windows` 启动 Godot，向视口发送触控事件，检查按钮响应、页面开关和焦点恢复。
-- `just test-layout tower` 用 31 组屏幕宽高分别组合 3 档密度、2 个设计方向、安全区开关和胶囊开关，得到 744 个输入。先从 Godot 场景提取地图数据，再由 Windows x64 和 WASM 分别执行纯 Lin 计算，逐项比对坐标与布局结果。控件数量与此计数无关。
+[node name="ItemDetail" type="CenterContainer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 
-## 做一个自己的弹窗
+[node name="Card" type="VBoxContainer" parent="."]
+layout_mode = 2
+custom_minimum_size = Vector2(320, 0)
 
-1. 在游戏的 `godot/features/info/ui_info.tscn` 创建铺满父节点的 `Control`。添加两个子节点 `Title`（Label）和 `Back`（Button），在 Godot 编辑器中为两者启用「作为唯一名称访问」。用容器和锚点排版，为按钮设置返回文字。保留 `pressed` 给生成器连接。
-2. 创建 `game/features/info/ui.json`，让 `scene` 指向同名 Godot 功能目录中的场景。`focus` 指向首次展示时的按钮，`back` 走框架返回流程。
+[node name="Title" type="Label" parent="Card" groups=["@lin"]]
+layout_mode = 2
+horizontal_alignment = 1
 
-```json
-{
-  "pages": {
-    "info": {
-      "scene": "res://features/info/ui_info.tscn",
-      "layer": "Modal",
-      "args": { "itemId": "I64" },
-      "events": "InfoLifecycle",
-      "watch": ["inventory", "config"],
-      "focus": "%Back",
-      "nodes": { "Title": "Label", "Back": "Button" },
-      "signals": { "%Back.pressed": "back" }
-    }
-  }
-}
+[node name="Back" type="Button" parent="Card" groups=["@lin"]]
+layout_mode = 2
+text = "Back"
 ```
 
-3. 创建 `game/features/info/ui_info.lin`。生成器会把本模块的 `InfoView()` 写进同一编译包，页面可以直接调用。
-
-```lin
-pub fun Refresh(itemId: I64) {
-    _ = InfoView().title.SetText("Item " + itemId.ToString())
-}
-```
-
-4. 在 `game/bootstrap/main.lin` 导入 `src.ui` 和 `src.ui_info`，修改已有的两个函数。这里直接从入口转发刷新事件。业务操作变多时，可以像 [Tower 背包](../examples/tower/game/features/bag/controller.lin)一样在本模块的 `controller.lin` 里处理。
+在 `game/features/bag/ui_item_detail.lin` 声明策略和回调。
 
 ```lin
 import src.ui
-import src.ui_info
 
-fun OnReady(g: ^Game) -> Bool {
-    ui.Open(ui.InfoPage(1002))
+pub fun ItemDetailConfig() -> ui.Config {
+    ui.Config{layer:.Modal; focus:"Back"; watch:ui.WATCH_INVENTORY}
 }
 
-fun OnCommand(g: ^Game, op: I64, first: I64, second: I64) -> I64 {
-    if DebugBuild() { EditorCommand(op) }
-    if op == ui.InfoLifecycle {
-        if first == services.UI_REFRESH { ui_info.Refresh(second) }
-        return 0
-    }
-    if op == 0 { return 0 }
-    -1
+pub fun ItemDetailOnRefresh(itemId: I64) {
+    _ = ItemDetailView().title.SetText("Item " + I64ToString(itemId))
 }
+
+pub fun ItemDetailOnBackPressed() { _ = ui.Back() }
 ```
 
-5. 从框架根目录运行以下命令。独立 SDK 在游戏项目根目录执行相同命令，省略游戏 ID。
+在 `game/bootstrap/main.lin` 加上 `import src.ui`，将已有的 `OnReady` 改为 `fun OnReady(g: ^Game) -> Bool { ui.Open(ui.ItemDetailPage(1002)) }`。运行后标题应为 `Item 1002`，点击 Back 返回。库存更新后调用 `ui.Invalidate(ui.WATCH_INVENTORY)`，可见页面会合并刷新。
 
-```text
-just validate my_game
-just gen-view my_game
-just index my_game
-just run my_game
-```
+如果只需要共享设置页，直接调用 `ui.Open(ui.SettingsPage())`。在 `game.json` 的 `features` 中选择 `ui_mount` 和需要的共享页。业务页由目录发现，不需要登记到游戏清单。
 
-构建和索引都会自动生成绑定。`just gen-view` 将检查用的副本写入 `bin/games/my_game/generated/ui/`。所有生成的 Lin 文件均使用 `@file:NoGC`，无需手改或提交。
+## AI 编辑流程
 
-| 生成文件 | 使用方式 |
-|---|---|
-| `src/ui/_views.lin` | 共享导航、页面请求、命令和订阅常量，使用 `ui.Open(ui.InfoPage(1002))` 请求打开 |
-| `src/ui_info/_views.lin` | `info` 模块专属的节点类型和 `InfoView()`。仅为有控件声明的模块生成 |
-| `services/_views.lin` | 页面策略、信号路由与挂载时节点校验 |
+1. 先读游戏的 `framework_rules.md`。在工程根目录运行 `just gen-view my_game`，打开 `bin/games/my_game/generated/ui/manifest.json`，按 `feature` 和 `page` 找到目标。点开节点的 `scene`（省略时取页面的 `scene`）和 `line` 可定位到实际定义。这个文件只用于核对。
+2. 在 Godot 的节点分组中加入 `@lin`，或直接修改文本场景的节点头。例如 `groups=["qa", "@lin"]`。保留原有分组、资源 ID、节点名、主题和其他页面。不要把标记写进节点名、属性行或注释。无需设置 Unique Name，也不按控件种类添加前缀。
+3. 只标记 Lin 需要访问的节点。用正常的语义名，例如 `Confirm`、`Title`、`Volume`。同一页的导出名不能重复。生成器把 `Title` 转为 `title: godot.Label`，把 `Confirm` 转为 `confirm: godot.Button`。移动节点时更新场景内的 `parent`、连接和动画路径，保持节点名即可保留 Lin 访问方式。
+4. 重新生成。在 `signals` 中按控件类型查找信号，把节点的 `prefix` 与信号的 `suffix` 连起来就是回调名，`payload` 给出参数类型。纯界面回调写在同名 Lin 文件，使用 `pub`。需要状态时，改写到同模块的 `controller.lin` 并把 `g: ^Game` 放在首位。每个回调只写一次。
+5. 再次生成并检查差异。在对应节点的 `connections` 中确认预期的信号和回调，未涉及的节点和回调仍在。重命名节点时还要检查 Lin 引用、`focus` 和 `content`。最后运行 `just test-editor my_game`。生成器检查声明，编译器检查方法调用和类型。视觉效果仍需在 Godot 里查看。
 
-`game/features/<模块>/ui.json` 按模块名排序后一起验证。页面名、命令名、挂载点和唯一 HUD 在全游戏内检查，节点名在各自场景内检查。不同模块订阅同一个 `watch` 主题只占一位。修改声明、场景或 Lin 代码后需重建固定包，在 `just dev` 中按 `r`。
+可以把下面这一段作为编辑要求交给 AI。
 
-在 [Tower 游戏入口](../examples/tower/game/bootstrap/main.lin)中，`ui.IsBagCommand(op)` 将背包页面的生命周期和按钮信号统一交给 [背包控制器](../examples/tower/game/features/bag/controller.lin)。每个声明页面的模块都会生成 `Is<模块名>Command`。新增同一模块内的按钮只需修改该模块的场景、声明和处理函数。命令编号由生成器分配，禁止写入存档。
+> 给背包详情页添加一个使用按钮。先读取游戏规范并核对现有页面清单。在原有容器里加入名为 UseButton 的 Godot Button，添加 @lin 分组。复用原来的主题、排版和库存结算函数。让按钮的 pressed 信号只处理一次。不要改生成物、其他页面或框架代码。重新生成并核对字段、类型和回调，再运行编辑器验证，说明实际检查了哪些交互。
 
-## 声明和边界
+### 输出在哪里
 
-| 选项 | 行为 |
+`just gen-view <id>` 会更新工程根目录下的 `bin/games/<id>/generated/ui/`。重复生成的结果稳定。场景或声明不合法时，命令报错并清理该目录里上一次受管理的结果。构建和编辑器索引在各自的工作目录调用同一生成器。所有生成的 Lin 文件都有 `@file:NoGC`。无需手动复制、编辑或提交它们。
+
+| 文件 | 用途 |
 | --- | --- |
-| `Main` | 常驻 HUD，声明对应的 CanvasLayer 场景，由框架借用 `UIMain`，不进入返回栈。每个游戏最多一个。 |
-| `Page`、`Popup`、`Modal` | 分别用于普通页面、浮层和阻挡场景操作的弹窗。普通页面设置 `modal: true` 后挂在模态层。 |
-| `mount` | 借用已挂在 `UIPanel/`、`UIPopup/` 或 `UIModal/` 下的节点，路径相对 UI 根。其他页面首次打开时从场景实例化。 |
-| `cache` | 动态页面默认关闭后销毁。开启缓存后保留实例和一次性信号连接，每次打开分配新的所有者。`ui.ClearCache()` 只回收已关闭的动态页面。 |
-| `content` | 指向已声明、固定设计尺寸且左上角锚定的 Control。框架在安全区内缩放、居中它，背景仍铺满。已自行用安全区布局的页面请省略。 |
-| `nodes` | 支持 Control、Label、Button、TextureRect、ScrollContainer。短写 `"Title": "Label"` 查找 `%Title`。跨实例写 `"Title": {"path":"Card/%Title","type":"Label"}`。 |
-| `signals` | 支持 Button 的 `pressed`。写 `"UseItem"` 生成 `ui.UseItem` 命令，写 `"back"` 触发返回。拖拽等特殊输入仍由游戏处理。 |
-| `args` | 每页零个或一个 I64 参数。传入业务 ID，用当前数据重新查询。页面 ID 和命令编号仅在本次构建内有效。 |
-| `events`、`onBack` | 指定独立、合法且不冲突的 Lin 名称，生成命令常量。自定义返回回调返回正数表示已处理，返回 0 走默认关闭。 |
-| `watch` | 列出需要订阅的主题。`config` 和 `rules` 在对应版本成功切换后通知。游戏通过 `ui.Invalidate(ui.WATCH_INVENTORY)` 通知自有数据变化。 |
+| `manifest.json` | 页面与源码位置、策略、生命周期、导出字段、可用信号、签名和连接状态 |
+| `src/ui/_views.lin` | 共享页面 ID、请求构造函数、订阅常量和导航 API |
+| `src/ui_bag/ui_item_detail.generated.lin` | 模块内的 `ItemDetailNodes` 和 `ItemDetailView()`，有导出节点时生成 |
+| `src/_ui_dispatch.generated.lin` | 将连接和生命周期匹配到已声明的函数 |
+| `services/_views.lin` | 挂载、路径解析、类型校验、连接和清理策略 |
 
-当前支持单例页面。一个工程最多 128 个声明页（含启用的共享页），每页最多 128 个字段，合计最多 62 个主题。生成器按场景所有者校验唯一名和类型，拒绝重复连接、命名冲突与无效参数。声明中的节点名和生成的符号使用英文标识符，页面名、主题名用小写下划线命名。
+页面文件名使用小写下划线，例如 `ui_item_detail` 生成 `ItemDetail`。同一游戏内页面名唯一，业务模块之间可以复用控件名。场景的继承基类参与解析。嵌套实例只导出显式标记的实例根，内部节点由子场景管理。普通组件使用 `card.tscn` 这样的名字。布局辅助文件如 `ui_layout.lin` 不需要同名场景。
 
-## 生命周期和数据
+## 回调和参数
 
-- `ui.Open(req)`、`ui.Close(id)`、`ui.Back()` 返回请求是否入队。模态请求入队成功即阻止场景输入。游戏在 `ui.SceneInputAllowed()` 通过后再处理场景交互。`ui.Top()` 返回栈顶声明页 ID，空栈返回 0，HUD 始终在栈外。
-- 初次创建时通知 `UI_CREATE`，每次打开通知 `UI_OPEN`、`UI_SHOW`。布局有效后按需通知 `UI_LAYOUT` 和 `UI_REFRESH`。页面覆盖时收到 `UI_HIDE`，返回时再次 `UI_SHOW`。关闭会通知 `UI_CLOSE`，销毁时通知 `UI_DESTROY`。创建或绑定失败会回滚并通知 `UI_FAILED`。
-- 生命周期回调的 `first` 是阶段，`second` 是页面参数。`services.CurrentUIEvent().page` 提供当次快照。计时器、订阅和租约使用 `ui.Page(id).Owner()` 归属当前打开周期。异步请求要保存原快照，回调前检查它的 `Owner() > 0`，防止旧请求操作重开的页面。
-- 业务层先验证，再一次性提交数据，最后发送变化通知。可见页面每帧合并刷新，隐藏期间只记录待刷新，关闭后停止订阅。重新显示时从最新模型读数。配置切换不应重置玩家数据。
-- 布局、控件、焦点和输入由 Godot 与框架处理。Lin 的业务模型不读控件文本来结算，也不手算按钮命中范围。
+命名规则是 `页面名On节点名信号名`，信号名转成 PascalCase。空参数写成 `()`。函数返回 `Unit`。只声明需要处理的信号，标记控件本身不会自动触发游戏操作。不要再给同一节点的同一信号添加场景连接或手动调用 `Connect`。
 
-## 参考代码
+| 控件例子 | Godot 信号 | 页面名为 Options 时的函数 |
+| --- | --- | --- |
+| Button / TextureButton | pressed | `OptionsOnSavePressed()` |
+| Button | button_down、button_up | `OptionsOnCardButtonDown()`、`OptionsOnCardButtonUp()` |
+| CheckBox / CheckButton | toggled | `OptionsOnMusicToggled(enabled: Bool)` |
+| HSlider / VSlider | value_changed | `OptionsOnVolumeValueChanged(value: F64)` |
+| OptionButton | item_selected | `OptionsOnLanguageItemSelected(index: I64)` |
+| LineEdit | text_changed、text_submitted | `OptionsOnNameTextChanged(text: String)`、`OptionsOnNameTextSubmitted(text: String)` |
+| TextEdit | text_changed | `OptionsOnMemoTextChanged()` |
+| AnimationPlayer | animation_finished | `OptionsOnPlayerAnimationFinished(name: String)` |
+| Control | focus_entered、focus_exited、mouse_entered、mouse_exited、resized | `OptionsOnCardFocusEntered()` 等 |
+| Timer | timeout | `OptionsOnCountdownTimeout()` |
 
-从 [Tower 声明](../examples/tower/game/features/bag/ui.json) 跟到 [背包场景](../examples/tower/godot/features/bag/ui_bag.tscn)、[页面显示](../examples/tower/game/features/bag/ui_bag.lin)、[命令处理](../examples/tower/game/features/bag/controller.lin) 和 [库存模型](../examples/tower/game/features/bag/model.lin)。[场景回归](../examples/tower/tests/host/inventory_smoke.lin) 使用真实 Godot 控件。框架的 [页面入口](../framework/game/ui/ui_manager.lin) 和 [生命周期](../framework/game/ui/internal/page_lifecycle.lin) 不包含 Tower 的物品定义。
+框架只向可见、仍有有效所有者且允许交互的页面分派控件信号。蒙层、暂停、导航等待及页面离场可能阻止分派。用生命周期处理必要的初始化与清理。写回滑条或按钮状态时，可用 `SetValueNoSignal`、`SetPressedNoSignal` 避免反馈循环。原生调用和 Web 宿主对带参数的信号使用同步传参，文本在业务回调边界转换成 Lin 字符串。
+
+## 策略和生命周期
+
+默认值是单例 `.Page`。需要额外策略时，在页面 Lin 文件里声明 `pub fun 页面名Config() -> ui.Config`，只返回静态的 `ui.Config{...}` 字面量。生成时不会执行游戏代码。配置中的 `focus` 和 `content` 都使用节点原名。
+
+| 字段 | 写法与作用 |
+| --- | --- |
+| `layer` | `.Page` 为普通页面，`.Popup` 为浮层，`.Modal` 自动阻断下层交互。`.Main` 是唯一的常驻 HUD，继承共享 UI 根并挂在主场景里 |
+| `modal`、`cache` | 普通页可指定 `modal:true`。默认关闭时销毁，`cache:true` 保留节点和一组连接 |
+| `focus` | 首次显示时尝试聚焦的控件，例如 `"Back"` |
+| `content` | 在安全区里按场景尺寸居中的内容节点。使用有明确尺寸的 Control，避免其位置再由父容器控制 |
+| `watch` | 用 `ui.WATCH_INVENTORY \| ui.WATCH_COINS` 订阅。规则或配置成功切换会通知 `WATCH_RULES`、`WATCH_CONFIG` |
+| `mount` | 复用已在 UI 根下放置的页面，例如战报使用 `"UIModal/Report"`。常驻 HUD 自动使用 `UIMain` |
+
+页面最多接收一个 `I64` 业务 ID。生成器从生命周期的参数推断请求签名。有多个生命周期接收 ID 时，参数名要相同。控制器可以额外接收首位的 `^Game`。信号参数与页面参数独立，按钮操作可以用 `ui.Page(ui.ITEM_DETAIL).arg` 读取本次打开的 ID。初次创建和最终销毁回调不接收业务 ID。
+
+- 导航提交后先处理打开和关闭回调，再进入本帧游戏逻辑。布局与数据刷新在 `OnTick` 后按需合并。
+- `OnCreate` 按实例初始化。`OnOpen` 重置本次临时状态。`OnShow` 在首次展示或重新露出时执行。布局可用后按需调用 `OnLayout`、`OnRefresh`。
+- `OnHide` 表示当前不可见。`OnClose` 结束本次打开周期。`OnDestroy` 清理实例资源。缓存页重新打开会获得新的所有者。创建或连接失败时回滚并通知 `OnFailed`。
+- `ui.Open`、`ui.Close` 和 `ui.Back` 返回请求是否入队。没有 `OnBack` 时返回会关闭栈顶。声明 `OnBack` 后由回调决定下一步，需要关闭时调用 `ui.Close`。避免在 `OnBack` 里再次调用 `ui.Back`。名为 Back 的按钮对应 `OnBackPressed`，由按钮回调发起返回请求。
+- 输入前检查 `ui.SceneInputAllowed()`。当前页快照由 `services.CurrentUIEvent().page` 提供。计时器和租约使用 `ui.Page(id).Owner()`。异步结果写回前，检查发起时保存的快照仍有有效所有者。
+- 数据提交后调用 `ui.Invalidate(mask)`。可见页每帧合并刷新，隐藏时记录变化，关闭后停止订阅。单个游戏最多 128 页（含共享页），每页最多 128 个导出字段，最多 62 个订阅主题。宿主的 256 个信号连接由页面和其他系统共同使用。
+
+## 让编辑器验证操作结果
+
+`just test-editor <id>` 会检查生成规则，再启动 Godot 调试进程。游戏可以在 `tests/host/editor_ui.lin` 中提供 `CheckEditorUI(g: ^Game, tick: I64) -> ?Bool`。编辑器在每次物理更新的导航提交后、`OnTick` 前调用它。返回 `.None` 等待下一步，`.Some(true)` 表示通过，`.Some(false)` 表示失败。测试断开前必须给出结果。普通调试会话不执行这些操作，发布构建不编译这个文件。
+
+假设前面的空工程在 `OnReady` 打开详情页，可以用以下回归检查文案、返回信号和页面释放。
+
+```lin
+import godot
+import src.ui
+import src.ui_bag
+
+fun CheckEditorUI(g: ^Game, tick: I64) -> ?Bool {
+    if tick < 2 { return .None }
+    if tick == 2 {
+        let page = ui_bag.ItemDetailView()
+        if !godot.Obj(page.title.id).Call("get_text").Is("Item 1002") { return .Some(false) }
+        if godot.Obj(page.back.id).EmitSignal("pressed") != 0 { return .Some(false) }
+        return .None
+    }
+    .Some(ui.Top() == 0 && ui.Page(ui.ITEM_DETAIL).root == 0)
+}
+```
+
+测试在无窗口模式触发真实 Godot 信号，可验证生成的连接、业务结果和生命周期。按钮是否被遮挡、触控位置和视觉效果需要额外的界面检查。
+
+## Tower 中的完整流程
+
+运行 `just run tower`，从 [HUD](../examples/tower/godot/features/battle/ui_hud.tscn) 的背包按钮进入 [背包](../examples/tower/godot/features/bag/ui_bag.tscn)，选择物品并打开 [详情](../examples/tower/godot/features/bag/ui_item_detail.tscn)。[战斗控制器](../examples/tower/game/features/battle/controller.lin) 处理按下、抬起和页面打开。[背包控制器](../examples/tower/game/features/bag/controller.lin) 从当前页面读物品 ID，交给 [库存模型](../examples/tower/game/features/bag/model.lin) 校验并结算。控件文本只负责显示。
+
+[编辑器回归](../examples/tower/tests/host/editor_ui.lin) 验证使用物品、数据刷新、选中状态、返回、战报与缓存重开。[场景回归](../examples/tower/tests/host/inventory_smoke.lin) 检查真实控件、焦点、缓存和所有者。框架的 [导航入口](../framework/game/ui/ui_manager.lin) 与 [生命周期](../framework/game/ui/internal/page_lifecycle.lin) 在所有游戏间共享。

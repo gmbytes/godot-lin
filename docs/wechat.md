@@ -76,7 +76,7 @@ Tower 选用[自动横竖屏](framework.md#自动横竖屏)。导出器在 `game
 
 验收游戏按钮时先收起胶囊。点击后展开的服务提供方提示由微信绘制。游戏会[读取胶囊位置](https://developers.weixin.qq.com/minigame/dev/api/ui/menu/wx.getMenuButtonBoundingClientRect.html)避让，无法单独移动它。无传感器读数的开发者工具会显示正向竖排。更新验收包后重新编译并生成普通预览码，退出手机上一次预览后再扫新码。
 
-### Lin 0.19.4 模拟记录
+### Lin 0.19.4 历史模拟记录
 
 2026-12-22，`just test tower -p wechat` 在 Chrome 运行 Godot 与 Lin WASM，通过 186 项 Tower 检查、18 个 WASM 场景和 13 项触控检查。覆盖三种握持方向、胶囊、安全区和前后台恢复。打开背包、选择物品、旋转、使用并返回的截图位于 `bin/games/tower/wechat_wasm32/` 下的 `wechat_bag.png`、`wechat_item_detail.png` 和 `wechat_item_used.png`。
 

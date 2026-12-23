@@ -9,7 +9,7 @@ struct SourceFile {
 }
 
 fun AddSource(out: List[SourceFile], seen: Map[String,String], file: String, relative: String) {
-	let key = relative.ToLower()
+	let key = relative.ToAsciiLower()
 	Require(!seen.Has(key), "Module conflict " + relative + ": " + seen.GetOr(key,"") + " and " + file)
 	seen.Set(key,file)
 	out.Push(SourceFile{source:file;relative:relative})
@@ -42,24 +42,48 @@ fun GameFeatures(folder: String) -> List[String] {
 	let root = folder + "/game/features"
 	let out: List[String] = []
 	SafePath(root)
-	Require(!fs.Exists(folder+"/ui.json"),"Move page declarations to game/features/<feature>/ui.json: "+folder)
+	Require(!fs.Exists(folder+"/ui.json"),folder+"/ui.json: remove this file and pair ui_*.tscn with ui_*.lin")
 	if !fs.Exists(root) { return out }
 	for name in Entries(root) {
 		if name == ".keep" || name == ".lin" { continue }
 		let path = root+"/"+name
 		CheckLink(path)
-		Require(ValidID(name) && viewgen.LinIdentifier(name) && fs.IsDirectory(Disk(path)),"Invalid game feature directory: "+path)
+		Require(ValidID(name) && viewgen.LinIdentifier(name) && fs.IsDir(Disk(path)),"Invalid game feature directory: "+path)
 		out.Push(name)
 	}
 	out
 }
 
+// UI pages are flat, deterministic pairs. Non-page helpers (ui_layout.lin,
+// ui_drag.lin) may live in the same package without declaring a page.
 fun FeatureViews(folder: String) -> List[String] {
 	let out: List[String] = []
-	for name in GameFeatures(folder) {
+	let root = folder+"/godot/features"
+	let owners = GameFeatures(folder)
+	for name in owners {
 		let file = folder+"/game/features/"+name+"/ui.json"
 		CheckLink(file)
-		if fs.Exists(Disk(file)) { out.Push(file) }
+		Require(!fs.Exists(file),file+": remove this file and pair ui_*.tscn with ui_*.lin")
+	}
+	SafePath(root)
+	if !fs.Exists(root) { return out }
+	for name in Entries(root) {
+		let path = root+"/"+name
+		CheckLink(path)
+		if !fs.IsDir(Disk(path)) { continue }
+		for file in Entries(path) {
+			if !file.ToAsciiLower().StartsWith("ui_") || !file.ToAsciiLower().EndsWith(".tscn") { continue }
+			let stem = file.Slice(0,file.Len()-5)
+			let page = stem.Slice(3,stem.Len())
+			let scene = path+"/"+file
+			SafePath(scene)
+			Require(ValidID(name) && ValidID(page) && file == "ui_"+page+".tscn" && FeatureSource(name,stem+".lin")!="",
+				scene+": expected godot/features/<feature>/ui_<page>.tscn in lower_snake_case")
+			let source = folder+"/game/features/"+name+"/"+stem+".lin"
+			SafePath(source)
+			Require(Has(owners,name) && IsExact(source),scene+": missing paired Lin file "+source)
+			out.Push(scene)
+		}
 	}
 	out
 }
@@ -89,7 +113,8 @@ fun GameSources(folder: String) -> List[SourceFile] {
 	let out: List[SourceFile] = []
 	let seen: Map[String,String] = Map.New()
 	seen.Set("ui/_views.lin","generated UI")
-	for name in ["host","config","profiles","policy","inspector","build","session","controls","case","qa","probe_common","probe_scenes"] {
+	seen.Set("_test_editor_ui.lin","editor UI test")
+	for name in ["host","config","profiles","policy","inspector","build","session","controls","ui_callbacks","ui_dispatch.generated","case","qa","probe_common","probe_scenes"] {
 		seen.Set("_" + name + ".lin","generated host")
 	}
 	let root = folder+"/game"
@@ -115,16 +140,16 @@ fun GameSources(folder: String) -> List[SourceFile] {
 			if !file.EndsWith(".lin") { continue }
 			let local = file.Slice(host.Len()+1,file.Len())
 			Require(!local.Contains("/") && ValidID(local.Slice(0,local.Len()-4)),"Invalid host test file: "+file)
-			AddSource(out,seen,file,"_test_"+local)
+			if local != "editor_ui.lin" { AddSource(out,seen,file,"_test_"+local) }
 		}
 	}
 	for name in GameFeatures(folder) {
 		let dir = root+"/features/"+name
 		for file in Files(dir,[".lin"]) {
 			let local = file.Slice(dir.Len()+1,file.Len())
-			if local == "ui.json" || local == ".keep" || local.EndsWith(".md") { continue }
+			if local == ".keep" || local.EndsWith(".md") { continue }
 			let relative = FeatureSource(name,local)
-			Require(relative != "","Unknown feature file: "+file+" (use model[_*].lin, controller.lin, ui_*.lin, view_*.lin or ui.json)")
+			Require(relative != "","Unknown feature file: "+file+" (use model[_*].lin, controller.lin, ui_*.lin or view_*.lin)")
 			CheckFeatureSource(name,file,relative)
 			AddSource(out,seen,file,relative)
 		}
@@ -135,9 +160,15 @@ fun GameSources(folder: String) -> List[SourceFile] {
 // The host and the game share the src package. Compile and map the same files.
 fun GameModuleSources(g: Game) -> List[SourceFile] {
 	let out = if g.suite == "bindings" { List[SourceFile].New() } else { GameSources(g.path) }
+	// The optional UI regression is visible to the language server and local
+	// debugger only. No scripted actions are linked into a distribution.
+	let probe = g.path+"/tests/host/editor_ui.lin"
+	if (g.purpose == "index" || g.purpose == "debug") && fs.Exists(probe) {
+		out.Push(SourceFile{source:probe;relative:"_test_editor_ui.lin"})
+	}
 	let backend = if g.target == WEB { "web" } else { "native" }
 	let policy = if Preset(g) { "preset" } else { "bytecode" }
-	for name in ["session","config","controls"] {
+	for name in ["session","config","controls","ui_callbacks"] {
 		out.Push(SourceFile{source:GAME_HOST+"/"+name+".lin";relative:"_"+name+".lin"})
 	}
 	out.Push(SourceFile{source:GAME_HOST+"/"+backend+".lin";relative:"_host.lin"})

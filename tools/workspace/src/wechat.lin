@@ -7,7 +7,7 @@ const MINI_VERSION = "godot-lin-for-mini-game@0.2.0-preview"
 
 fun Fingerprints(dir: String) -> Map[String,String] {
 	SafePath(dir)
-	Require(fs.IsDirectory(Disk(dir)), "Missing folder " + dir)
+	Require(fs.IsDir(Disk(dir)), "Missing folder " + dir)
 	let result: Map[String,String] = Map.New()
 	for file in Files(dir,[]) { result.Set(file.Slice(dir.Len()+1,file.Len()), Digest(file)) }
 	result
@@ -21,12 +21,12 @@ fun HashTable(files: Map[String,String], managed: Bool) -> String {
 		if managed && Has(["project.config.json","project.private.config.json"],name) { continue }
 		pairs.Push(Quote(name) + ":" + Quote(files.GetOr(name,"")))
 	}
-	"{" + String.Join(pairs,",") + "}"
+	"{" + String.Join(pairs.AsSlice(),",") + "}"
 }
 
-fun SameFiles(record: ^json.JsonValue, files: Map[String,String], managed: Bool) -> Bool {
+fun SameFiles(record: json.JsonValue, files: Map[String,String], managed: Bool) -> Bool {
 	let expected: Map[String,String] = Map.New()
-	for entry in Members(record) { expected.Set(entry.key,Text(entry.val)) }
+	for entryKey, entry in Members(record) { expected.Set(entryKey,Text(entry)) }
 	HashTable(expected,false) == HashTable(files,managed) && Members(record).Len() == expected.Keys().Len()
 }
 
@@ -36,7 +36,7 @@ fun VerifyWechatGlue(source: String) {
 	let name = "js/libs/godot.js"
 	let report = Json(source+"/.godot-mini-game-export.json")
 	Require(Field(report,"exporter")+"@"+Field(report,"version") == MINI_VERSION, "Unexpected WeChat exporter. Rebuild the plugin and export again")
-	let artifact = report.Get("output_artifacts").Get(name)
+	let artifact = (report.Get("output_artifacts") ?? .Null).Get(name) ?? .Null
 	Require(Field(artifact,"sha256") == Digest(source+"/"+name),"Modified engine glue")
 	let patch = Read(runtime+"/event_targets.js").Trim()
 	Require(patch.Len() > 0 && Read(source+"/"+name).Split(patch).Len() == 2,"Outdated canvas adapter")
@@ -46,7 +46,7 @@ fun VerifyWechat(id: String, folder: String) -> Map[String,String] {
 	let files = Fingerprints(folder+"/packages/fixed")
 	let identity = Json(folder+"/identity.json")
 	let report = Json(folder+"/wechat_report.json")
-	Require(Field(report,"plugin") == MINI_VERSION && SameFiles(report.Get("files"),files,false) && Field(identity,"game") == id && files.Has("lin.wasm") && Field(identity,"build") == files.GetOr("lin.wasm",""),"WeChat export changed. Run just export " + id + " -p wechat")
+	Require(Field(report,"plugin") == MINI_VERSION && SameFiles(report.Get("files") ?? .Null,files,false) && Field(identity,"game") == id && files.Has("lin.wasm") && Field(identity,"build") == files.GetOr("lin.wasm",""),"WeChat export changed. Run just export " + id + " -p wechat")
 	files
 }
 
@@ -70,7 +70,7 @@ fun WechatReport(g: Game, dir: String) {
 	for name in ["main","engine","subpacks"] {
 		if totals.Has(name) { bytes.Push(Quote(name)+":"+totals.GetOr(name,0).ToString()) }
 	}
-	let sizes = "{"+String.Join(bytes,",")+"}"
+	let sizes = "{"+String.Join(bytes.AsSlice(),",")+"}"
 	Write(g.root+"/wechat_report.json","{\"plugin\":"+Quote(MINI_VERSION)+",\"bytes\":"+sizes+",\"files\":"+HashTable(files,false)+",\"device_tested\":false}\n")
 	Println(dir+" "+sizes)
 }
@@ -122,7 +122,7 @@ fun SyncWechat(id: String, folder: String, base: String, legacy: String, fresh: 
 		Require(fs.Exists(state),"Unmanaged project: " + dest)
 		before = Fingerprints(dest)
 		let old = Json(state)
-		Require(Field(old,"game") == id && SameFiles(old.Get("files"),before,true),"Local files changed outside IDE settings: " + dest)
+		Require(Field(old,"game") == id && SameFiles(old.Get("files") ?? .Null,before,true),"Local files changed outside IDE settings: " + dest)
 		if !fresh && HashTable(before,true) == HashTable(hashes,true) && before.Has(settings[0]) && before.Has(settings[1]) { return }
 		if !fresh { from = dest }
 	} else if !fresh && !fs.Exists(state) {
@@ -137,11 +137,8 @@ fun SyncWechat(id: String, folder: String, base: String, legacy: String, fresh: 
 	if fresh {
 		let config = Json(stage+"/"+settings[0])
 		Require(Field(config,"compileType") == "game","Invalid mini game")
-		let fields = ["\"appid\":\"touristappid\""]
-		for item in Members(config) {
-			if item.key != "appid" { fields.Push(Quote(item.key)+":"+item.val.Stringify()) }
-		}
-		Write(stage+"/"+settings[0],"{"+String.Join(fields,",")+"}\n")
+		Members(config).Set("appid",json.JsonValue.Str("touristappid"))
+		Write(stage+"/"+settings[0],SortedJson(config)+"\n")
 		Write(stage+"/"+settings[1],"{}\n")
 	} else if from != "" {
 		for file in settings {
@@ -156,7 +153,7 @@ fun SyncWechat(id: String, folder: String, base: String, legacy: String, fresh: 
 		let newNames = hashes.Keys()
 		oldNames.Sort()
 		newNames.Sort()
-		if !fresh && String.Join(oldNames,"\0") == String.Join(newNames,"\0") {
+		if !fresh && String.Join(oldNames.AsSlice(),"\0") == String.Join(newNames.AsSlice(),"\0") {
 			UpdateWechatFiles(dest,stage,previous,before,hashes,state,commit)
 			RemoveTree(tmp)
 			return

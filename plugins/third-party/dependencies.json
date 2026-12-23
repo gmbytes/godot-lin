@@ -12,13 +12,13 @@
     "repository": "https://github.com/godotengine/godot.git"
   },
   "lin": {
-    "version": "0.19.4",
+    "version": "0.20.2",
     "repository": "https://github.com/linlang-dev/lin.git",
-    "commit": "932ce95d2fa69262948d82b01e62ce10c961aedc",
-    "windows_url": "https://github.com/linlang-dev/lin/releases/download/0.19.4/lin-0.19.4-windows-x86_64.zip",
-    "windows_sha256": "acf62888c24bbc8400faf38cf19ee4c73176a926062aa29c8d31c6a0d17b3a39",
-    "compiler_sha256": "8dcafdb2ec7a13c20185fdd16a59b4b92ada928653cb48546c1f40231c362cb0",
-    "vscode_sha256": "f87e3ee7d12a8179811e60840f4da13b80ddd204d54aca6f127f43fbea63f209"
+    "commit": "d5c38f113a29f0015bc126feb943ded42153e7e9",
+    "windows_url": "https://github.com/linlang-dev/lin/releases/download/0.20.2/lin-0.20.2-windows-x86_64.zip",
+    "windows_sha256": "b29138ff63e0eac49ac943854169b624d8acdbabae996ff02a15f6b72a025c7b",
+    "compiler_sha256": "e1756c880c811203cfc7ef24a538fe0452029bc37384195bf0354e9b1e50260a",
+    "vscode_sha256": "1a4428b14f8b29ba08cfa951f9673149745c56b0be1745f9c7e2b3dfce96becf"
   },
   "noto_sans_sc": {
     "repository": "https://github.com/google/fonts.git",

@@ -3,7 +3,8 @@
 import cfg
 import godot
 import services
-import std.ffi
+import std.alloc as heap
+import std.ffi as sffi
 
 fun ReadConfigBytes(name: String) -> String {
     let mark = godot.Mark()
@@ -12,11 +13,13 @@ fun ReadConfigBytes(name: String) -> String {
     if bytes.Type() != 29 { return "" }
     let n = bytes.Size()
     if n <= 0 || n > 16777216 { return "" }
-    let ptr = ffi.AllocBytes(n)
-    if ptr as USize == 0 { return "" }
-    defer { ffi.Free(ptr) }
-    if bytes.Copy(ptr as *U8,n) != n { return "" }
-    ffi.StringFromBytes(ptr as *U8,n)
+    let ptr = match heap.TryAlloc[U8](n) {
+        .Some(buffer) => buffer
+        .None => return ""
+    }
+    defer { heap.Free(ptr) }
+    if bytes.Copy(ptr,n) != n { return "" }
+    sffi.StringFromBytes(ptr,n)
 }
 
 fun ReadTables(previous: ?^cfg.Tables) -> ?^cfg.Tables {

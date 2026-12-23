@@ -1,12 +1,11 @@
 @file:When(BuildTarget.IS_TEST)
 
 import std.testing
-import std.ffi
+import std.alloc
 import std.time
 import std.hash
 import std.os
 import process
-import std.json
 
 @Test
 fun TestFileDigest(t: ^testing.Test) {
@@ -16,7 +15,7 @@ fun TestFileDigest(t: ^testing.Test) {
 	for raw.Len() < 65538 { raw += raw }
 	for size in [0,1,2,3,15,16,31,32,55,56,63,64,65,127,128,4096,65536] {
 		let data = raw.Slice(1,size+1)
-		let expected = hash.Sha256Hex(data)
+		let expected = hash.Sha256Hex(data.Bytes())
 		t.Equal(FileDigest(data),expected)
 		Write(tmp+"/payload",data)
 		t.Equal(Digest(tmp+"/payload"),expected)
@@ -35,7 +34,7 @@ fun TestToolDirectoryInstall(t: ^testing.Test) {
 	// Open a directory without FILE_SHARE_DELETE, then release it during the retry.
 	let handle = unsafe {
 		let name = process.Wide(Disk(src))
-		defer { ffi.Free(name as *ffi.CVoid) }
+		defer { alloc.Free(name) }
 		OpenExclusive(name,0x80000000 as U32,0,0,3,0x02000000,0)
 	}
 	t.Assert(handle != -1, "open tool directory")
@@ -57,6 +56,15 @@ fun TestToolDirectoryInstall(t: ^testing.Test) {
 }
 
 @Test
+fun TestJsonOrdering(t: ^testing.Test) {
+	let a = ExactJson("{\"b\":{\"y\":2,\"x\":1},\"a\":[3,1]}","fixture")
+	let b = ExactJson("{\"a\":[3,1],\"b\":{\"x\":1,\"y\":2}}","fixture")
+	t.Equal(SortedJson(a),SortedJson(b))
+	t.Equal(SortedJson(b),"{\"a\":[3,1],\"b\":{\"x\":1,\"y\":2}}")
+	t.Assert(!ReleaseValue(ParseJson("{\"nested\":[1.5]}","fixture")),"release metadata requires integers")
+}
+
+@Test
 fun TestCapacityGeneration(t: ^testing.Test) {
     let pressure = StressCapacity()
     t.Assert(pressure.error == "" && pressure.source.Contains("CAP_ENTITIES: I32 = 1024\n"),"stress profile")
@@ -67,6 +75,9 @@ fun TestCapacityGeneration(t: ^testing.Test) {
         custom.source.Contains("CAP_NOTICES: I32 = 117\n"),"allow non-power-of-two storage")
     t.Assert(ServiceCapacity("{ \"title\": \"A \\\"3.5\\\" { ok }\", \"capacity\": { \"assets\": 8 } }").error == "", "ignore numeric text")
     t.Assert(ServiceCapacity("{\"capacity\":{},\"capacity\":{}}").error != "", "repeated specification")
+    for invalid in ["[]","{} trailing","{\"capacity\":{","{\"capacity\":{},}"] {
+        t.Assert(ServiceCapacity(invalid).error != "","malformed game.json "+invalid)
+    }
     for value in ["null","[]","{\"requests\":0}","{\"mounts\":129}","{\"cache_mib\":257}","{\"assets\":32.5}","{\"leases\":16e2}","{\"assets\":48,\"assets\":32}",
             "{\"listeners\":\"12\"}","{\"typo\":100}","{\"notices\":16}","{\"notices\":256,\"assets\":128}"] {
         let plan = ServiceCapacity("{\"capacity\":"+value+"}")
@@ -202,9 +213,9 @@ fun TestOptions(t: ^testing.Test) {
 	t.Equal(Parse("new",["demo","--orientation","portrait"]).orientation,"portrait")
 	t.Assert(DisplaySettings("portrait").Contains("viewport_height=1920"),"portrait")
 	t.Assert(DisplaySettings("landscape").Contains("viewport_width=1920"),"landscape")
-	t.Equal(Orientation(json.JsonValue.Parse("{}")),"")
+	t.Equal(Orientation(ParseJson("{}","test fixture")),"")
 	t.Equal(Parse("new",["demo","--orientation","auto"]).orientation,"auto")
-	t.Equal(Orientation(json.JsonValue.Parse("{\"display\":{\"orientation\":\"auto\"}}")),"auto")
+	t.Equal(Orientation(ParseJson("{\"display\":{\"orientation\":\"auto\"}}","test fixture")),"auto")
 	let auto = DisplaySettings("auto")
 	t.Assert(auto.Contains("viewport_width=1920") && auto.Contains("orientation=6") &&
 		auto.Contains("[input_devices]\nsensors/enable_gravity=true\nsensors/enable_accelerometer=true"),"auto uses native rotation and gravity")
@@ -335,7 +346,7 @@ fun TestZipHeaders(t: ^testing.Test) {
 	let bytes = Read(tmp+"/test.zip")
 	t.Equal(ZipDirectory(bytes,false).Len(),3)
 	// Freeze the complete ZIP32 bytes, including UTF-8 lengths, mode and offsets.
-	t.Equal(hash.Sha256Hex(bytes),"d86c2d0547fadb4fe68af7cc88a31fac3072fc316dc82f8b4de6581afcb2f89c")
+	t.Equal(hash.Sha256Hex(bytes.Bytes()),"d86c2d0547fadb4fe68af7cc88a31fac3072fc316dc82f8b4de6581afcb2f89c")
 }
 
 @Test
@@ -346,7 +357,7 @@ fun TestTemplateRange(t: ^testing.Test) {
 	let name = "templates/demo"
 	let payload = "hello"
 	let compressed = LE(1,1) + LE(5,2) + LE(65530,2) + payload
-	let header = LE(0x04034b50,4) + LE(20,2) + LE(2,2) + LE(8,2) + LE(0,4) + LE(hash.Crc32(payload) as I64,4)
+	let header = LE(0x04034b50,4) + LE(20,2) + LE(2,2) + LE(8,2) + LE(0,4) + LE(hash.Crc32(payload.Bytes()) as I64,4)
 	let size = LE(compressed.Len(),4) + LE(payload.Len(),4) + LE(name.Len(),2) + LE(2,2)
 	UnpackTemplate(header + size + name + "xx" + compressed + "unused", "demo", compressed.Len(), tmp)
 	t.Equal(Read(tmp + "/out"), payload)
@@ -480,7 +491,7 @@ fun TestFeaturePackages(t: ^testing.Test) {
 		t.Equal(FeatureSource("bag",bad),"")
 	}
 	let model = FeatureSource("bag","model.lin")
-	for pkg in ["godot","std.ffi","services","src","src.ui","src.ui_bag","src.view_bag","src.common"] {
+	for pkg in ["godot","core.ffi","std.ffi","std.alloc","services","src","src.ui","src.ui_bag","src.view_bag","src.common"] {
 		t.Assert(!FeatureImport("bag",model,pkg),"unexpected host dependency "+pkg)
 	}
 	t.Assert(FeatureImport("bag",model,"rules"),"allow deterministic rule functions")

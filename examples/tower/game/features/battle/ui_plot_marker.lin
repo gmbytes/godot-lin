@@ -9,7 +9,7 @@ pub struct PlotMarker {
 }
 
 pub fun NewMarker() -> PlotMarker {
-    let scene = godot.Load("res://features/battle/ui_plot_marker.tscn")
+    let scene = godot.Load("res://features/battle/plot_marker.tscn")
     if !scene.Valid() { return PlotMarker{} }
     let node = godot.Node{id:scene.Call("instantiate").Id()}
     let handle = services.MountUI("plot_marker",node,services.MountSpec{layer:services.UI_MAIN;slot:services.PROJECTED})

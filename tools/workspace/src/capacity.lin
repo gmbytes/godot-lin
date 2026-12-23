@@ -13,54 +13,31 @@ fun StressCapacity() -> CapacityPlan {
     ServiceCapacity("{\"capacity\":{\"entities\":1024,\"mounts\":127,\"listeners\":71,\"timers\":255,\"requests\":31,\"notices\":97,\"assets\":30,\"leases\":255}}")
 }
 
-// std.json accepts an integer prefix (e.g. 32 in 32.5) and may silently
-// discard subsequent fields. Compare the non-string tokens before using it.
-fun ConfigTokens(raw: String) -> String {
-    let out = StringBuilder.New()
-    var quoted = false
-    var escape = false
-    for i in 0..raw.Len() {
-        let b = raw.ByteAt(i)
-        if escape { escape = false; continue }
-        if quoted && b == b'\\' { escape = true; continue }
-        if b == b'"' { quoted = !quoted; out.Append("\""); continue }
-        if !quoted && b > b' ' { out.Append(raw.Slice(i,i+1)) }
-    }
-    out.Build()
-}
-
 fun ServiceCapacity(raw: String) -> CapacityPlan {
-    let cfg = json.JsonValue.Parse(raw)
-    if ConfigTokens(raw) != ConfigTokens(cfg.Stringify()) {
-        return CapacityPlan{error:"invalid game.json structure or non-integer number"}
+    let cfg = match json.Parse(raw) {
+        .Ok(value) => value
+        .Err(err) => return CapacityPlan{error:"invalid game.json: " + err.ToString()}
     }
-    let spec = cfg.Get("capacity")
+    if !JsonObject(cfg) { return CapacityPlan{error:"game.json must be an object"} }
+    let spec = match cfg.Get("capacity") {
+        .None => json.JsonValue.Obj(Map.New())
+        .Some(value) => value
+    }
+    if !JsonObject(spec) { return CapacityPlan{error:"capacity must be an object"} }
     let names = ["entities","mounts","listeners","timers","requests","notices","assets","leases","cache_mib"]
     let symbols = ["ENTITIES","MOUNTS","LISTENERS","TIMERS","REQUESTS","NOTICES","ASSETS","LEASES","CACHE_MIB"]
     let defaults = [64,32,32,32,32,64,32,64,24]
     let minimum = [8,8,8,8,8,16,8,8,1]
     let maximum = [1024,128,128,256,64,256,128,256,256]
-    let seen: Set[String] = Set.New()
-    var declared = false
-    for member in Members(cfg) {
-        if member.key != "capacity" { continue }
-        if declared { return CapacityPlan{error:"repeated capacity"} }
-        declared = true
-        if !spec.Stringify().StartsWith("{") {
-            return CapacityPlan{error:"capacity must be an object"}
-        }
-    }
-    for member in Members(spec) {
-        if !Has(names,member.key) || seen.Has(member.key) {
-            return CapacityPlan{error:"Unknown or repeated capacity." + member.key}
-        }
-        seen.Add(member.key)
+    let limits = Members(spec)
+    for key, _ in limits {
+        if !Has(names,key) { return CapacityPlan{error:"Unknown capacity." + key} }
     }
     let output = StringBuilder.New()
     let counts: List[I64] = []
     for i in 0..names.Len() {
         let key = names[i]
-        let n = if seen.Has(key) { Number(spec,key) } else { defaults[i] }
+        let n = if limits.Has(key) { Number(spec,key) } else { defaults[i] }
         if n < minimum[i] || n > maximum[i] {
             return CapacityPlan{error:"capacity." + key + " expects an integer in " + minimum[i].ToString() + ".." + maximum[i].ToString()}
         }

@@ -6,9 +6,9 @@ fun ValidOrientation(value: String) -> Bool {
 	Has(["landscape","portrait","auto"],value)
 }
 
-fun Orientation(cfg: ^json.JsonValue) -> String {
-	let display = cfg.Get("display")
-	if display.Stringify() == "null" { return "" }
+fun Orientation(cfg: json.JsonValue) -> String {
+	let display = cfg.Get("display") ?? .Null
+	if display.IsNull() { return "" }
 	let value = Field(display,"orientation")
 	Require(ValidOrientation(value),"game.json display.orientation must be landscape, portrait or auto")
 	value

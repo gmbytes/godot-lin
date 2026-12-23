@@ -31,10 +31,13 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	for file in config { Copy(file.source,work+"/"+file.relative) }
 	for entry in game { Copy(entry.source, work + "/src/" + entry.relative) }
 	// 将实际编译的依赖纳入固定包摘要，排除工具、测试和子模块元数据。
-	StageBinding(work,g.target == WEB,RequestedClasses(g),false)
+	let views = CompileViews(g.path,features)
+	let classes = RequestedClasses(g)
+	for name in views.apis { if !Has(classes,name) { classes.Push(name) } }
+	StageBinding(work,g.target == WEB,classes,false)
 	StageServices(work,services)
 	StageFeatures(work,features,g.purpose == "dev")
-	StageViews(g.path,features,work)
+	WriteViews(work,views)
 	FeatureReport(root,features,services)
 	let mode = if Preset(g) { "preset" } else { "lbc" }
 	var info = "import services\nfun GameId() -> String { " + Quote(g.id) + " }\nfun TargetId() -> String { " + Quote(g.target) + " }\nfun RuleMode() -> String { " + Quote(mode) + " }\n"
@@ -43,11 +46,15 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	info += "fun UpdateOrigin() -> String { " + Quote(g.updateOrigin) + " }\n"
 	info += "fun DebugBuild() -> Bool { " + (g.purpose == "debug").ToString() + " }\n"
 	if g.purpose != "dev" { info += "fun EditorNotice(response: services.Notice) -> Bool { false }\n" }
+	if g.purpose != "debug" { info += "fun EditorUITick(g: ^Game) {}\n" }
 	if g.purpose == "dev" {
 		Copy("tools/editor/network_check.lin",work + "/src/_inspector.lin")
 	} else if g.purpose == "debug" {
 		Require(g.target == WINDOWS && g.suite == "","The inspector is only available in a local debug build")
 		Copy("tools/editor/inspector.lin",work + "/src/_inspector.lin")
+		if !fs.Exists(g.path+"/tests/host/editor_ui.lin") {
+			info += "fun CheckEditorUI(g: ^Game, tick: I64) -> ?Bool { .None }\n"
+		}
 	} else {
 		info += "fun EditorStopped() -> Bool { false }\nfun EditorRelease() {}\nfun EditorCommand(op: I64) {}\nfun EditorInput(input: services.Input) -> Bool { false }\nfun EditorBreak(g: ^Game) -> Bool { false }\n"
 	}
@@ -129,7 +136,7 @@ fun FixedDigest(g: Game, work: String) -> String {
 			state.Append(prefix + file.Slice(folder.Len(), file.Len()) + "\0" + Digest(file))
 		}
 	}
-	hash.Sha256Hex(state.Build())
+	hash.Sha256Hex(state.Build().Bytes())
 }
 
 fun Binary(g: Game) -> String {

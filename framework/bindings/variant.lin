@@ -1,7 +1,7 @@
 //! Borrowed Godot Variant slots. Scopes nest across callbacks. Do not store a slot after ReleaseTo.
 @file:NoGC
 @file:Unsafe
-import std.ffi
+import std.alloc as heap
 
 pub struct V { pub slot: I32 = 0 }
 
@@ -92,10 +92,12 @@ fun BoxPoints(points: Slice[Vector2]) -> V {
     var local: Array[Vector2,1024] = Array.Zero()
     var ptr = local.AsPtr()
     if count > local.Len() {
-        ptr = ffi.AllocBytes(size) as *Vector2
-        if ptr as USize == 0 { return V{} }
+        ptr = match heap.TryAlloc[Vector2](count) {
+            .Some(buffer) => buffer
+            .None => return V{}
+        }
     }
-    defer { if count > local.Len() { ffi.Free(ptr as *ffi.CVoid) } }
+    defer { if count > local.Len() { heap.Free(ptr) } }
     for i in 0..count { ptr[i] = points[i] }
     V{slot:StackPut(35,ptr as USize,size as I32)}
 }

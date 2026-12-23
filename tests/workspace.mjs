@@ -171,7 +171,7 @@ function mounted(game) {
 }
 
 function checkHostPackage(entries) {
-    const sources=['native.lin','web.lin','session.lin','config.lin','controls.lin','bytecode.lin',
+    const sources=['native.lin','web.lin','session.lin','config.lin','controls.lin','ui_callbacks.lin','bytecode.lin',
         'preset.lin','empty_cfg/lin.toml','empty_cfg/src/tables.lin']
     for(const name of sources) assert(entries.has('framework/host/'+name),name)
     const directories=new Set([...entries.keys()].filter(key=>/^framework\/[^/]+\//.test(key)).map(key=>key.split('/')[1]))
@@ -232,6 +232,9 @@ test('just new --output creates an isolated, locked game without overwriting a d
     assert.match(read(project+'/godot/project.godot'),/window\/handheld\/orientation=1/)
     assert(read(game+'/README.md').includes('](games/my_game/framework_rules.md)'))
     assert(read(game+'/AGENTS.md').includes('framework_rules.md'))
+    assert.match(read(game+'/AGENTS.md'),/@lin/)
+    assert.match(read(game+'/AGENTS.md'),/just gen-view/)
+    assert(read(game+'/README.md').includes('bin/games/my_game/generated/ui/manifest.json'))
     assert.match(read(game+'/justfile'),/exec test my_game/)
     assert.match(read(game+'/justfile'),/exec gen-view my_game/)
     // The framework checkout keeps local games private. Its standalone SDK
@@ -239,7 +242,7 @@ test('just new --output creates an isolated, locked game without overwriting a d
     const git=(args)=>spawnSync('git',args,{cwd:game,windowsHide:true,encoding:'utf8'})
     const init=git(['init','--quiet','--initial-branch=main'])
     assert.equal(init.status,0,init.stderr)
-    const tracked=['games/my_game/framework_rules.md','games/my_game/game.json','games/my_game/game/features/info/ui.json','games/my_game/game/bootstrap/main.lin',
+    const tracked=['games/my_game/framework_rules.md','games/my_game/game.json','games/my_game/game/features/info/ui_info.lin','games/my_game/godot/features/info/ui_info.tscn','games/my_game/game/bootstrap/main.lin',
         'games/my_game/godot/main.tscn','games/my_game/hot/game_logic/.keep','vendor/framework-1.2.3.zip']
     const ignored=['games/my_game/godot/addons/godot_lin/ui/mount/ui_root.tscn','games/my_game/godot/addons/godot_lin/packages/manifest.json',
         'games/my_game/bin/config/data/catalog.json','bin/cache/a','keys/games/my_game/secret','framework/lin.toml']
@@ -487,7 +490,13 @@ test('Tower routes UI through editable Godot scenes',()=>{
         const project=read(game+'/godot/project.godot')
         assert.match(project,/^window\/stretch\/mode="canvas_items"$/m)
         assert.match(project,/^window\/stretch\/aspect="expand"$/m)
-        assert.match(mounted(game),/name="Settings" type="Button"/)
+        assert.match(mounted(game),/name="Settings" type="Button".*groups=\["@lin"\]/)
+        for (const [name,file] of files(game+'/godot/features')) {
+            if (/\/ui_\w+\.tscn$/.test(name)) {
+                assert.doesNotMatch(read(file),/unique_name_in_owner/)
+                assert(exists(game+'/game/features/'+name.replace(/\.tscn$/,'.lin')),name)
+            }
+        }
         for (const [name,file] of files(game+'/game',p=>p.split('/').includes('.lin'))) {
             if (!name.endsWith('.lin')) continue
             const code=read(file)

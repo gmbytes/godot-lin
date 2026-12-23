@@ -1,6 +1,17 @@
 import cfg
 import rules
 import src.gameplay.bag
+import src.ui
+
+pub fun ItemDetailConfig() -> ui.Config {
+    ui.Config{
+        layer:.Modal; focus:"Back"
+        content:"Content"
+        watch:ui.WATCH_INVENTORY | ui.WATCH_COINS | ui.WATCH_RULES | ui.WATCH_CONFIG
+    }
+}
+
+pub fun ItemDetailOnBackPressed() { _ = ui.Back() }
 
 pub fun RefreshDetail(tables: ^cfg.Tables, stock: bag.Inventory, coins: I64, id: I64) {
     let nodes = ItemDetailView()

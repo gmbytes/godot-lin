@@ -211,7 +211,7 @@ pub fun BuildGodotArchive(spec: target.TargetSpec, files: List[syntax.FileNode],
 			}
 		}
 	}
-	match fs.WriteBytes(output,archive) {
+	match fs.WriteBytes(output,archive.AsSlice()) {
 		.Ok(_) => {}
 		.Err(e) => errors.Push(diag.NewDiag(.BE004,e.message))
 	}

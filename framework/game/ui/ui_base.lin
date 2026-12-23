@@ -58,7 +58,9 @@ def UIPage {
 struct UIView {
     state: UIPage = UIPage{}
     nodes: Array[I64,VIEW_WIDTH] = Array.Zero()
-    signals: Array[I32,VIEW_WIDTH] = Array.Zero()
+    signals: Array[godot.Signal,VIEW_SIGNALS] = Array.Zero()
+    commands: Array[I32,VIEW_SIGNALS] = Array.Zero()
+    count: I32 = 0
     dirty: Bool = false
     layout: I64 = 0
 }
@@ -79,24 +81,4 @@ pub fun GetPage(id: I32) -> UIPage {
 pub fun ViewNode(id: I32, slot: I32) -> I64 {
     if !PageDefined(id) || slot < 0 || slot >= VIEW_WIDTH { return 0 }
     Current().views[id].nodes[slot]
-}
-
-pub struct ScrollContainer {
-    pub id: I64 = 0
-}
-
-def ScrollContainer {
-    pub fun Offset(self) -> I64 {
-        let mark = godot.Mark()
-        defer { godot.ReleaseTo(mark) }
-        if !(godot.Node{id:self.id}).IsValid() { return 0 }
-        godot.Obj(self.id).Call("get_v_scroll").Integer()
-    }
-    pub fun ScrollTo(self, y: I64) -> Bool {
-        let mark = godot.Mark()
-        defer { godot.ReleaseTo(mark) }
-        if y < 0 || !(godot.Node{id:self.id}).IsValid() { return false }
-        _ = godot.Obj(self.id).Call("set_v_scroll",godot.Int(y))
-        true
-    }
 }

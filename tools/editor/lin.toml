@@ -1,5 +1,5 @@
 [package]
-lin = "=0.19.4"
+lin = "=0.20.2"
 name = "editor_launcher"
 version = "0.1.0"
 entry = "launcher.lin"

@@ -7,7 +7,7 @@ unsafe var reloads: I64 = 0
 unsafe var lastId: I64 = 0
 
 fun InitRules() {
-    hot.OnReload((report: ^hot.HotReport) => {
+    hot.OnReload((report: hot.HotReport) => {
         reloads += 1
         lastId = report.patchId as I64
     })
@@ -20,8 +20,8 @@ fun SwitchRules(game: ^Game, version: I64, patch: I64, functions: I64, payload: 
     let data = VmBytes(payload,1048576)
     if data.Len() == 0 || functions <= 0 { return false }
     let before = reloads
-    match hot.LoadPatch(data) {
-        .Err(reason) => { Println("LIN_REJECT " + reason); return false }
+    match hot.LoadPatch(data.AsSlice()) {
+        .Err(reason) => { Println("LIN_REJECT " + reason.ToString()); return false }
         .Ok(report) => {
             if reloads != before + 1 || lastId != patch || report.patchedFuncs != functions || CurrentPatch() != patch {
                 hot.RevertAll()

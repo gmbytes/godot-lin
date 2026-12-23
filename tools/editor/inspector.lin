@@ -7,6 +7,7 @@ import std.strings
 
 unsafe var debuggerPaused = false
 unsafe var debuggerFirst = true
+unsafe var debuggerTestUI = false
 unsafe var debuggerStep = false
 
 // A condition contains a field number and two integers. No source is evaluated.
@@ -74,6 +75,17 @@ fun EditorSnapshot(game: ^Game, reason: String) {
     } else { Trace("LIN_DEBUG {\"reason\":\"pause\",\"error\":\"Snapshot exceeds 256 KiB\"}") }
 }
 
+// Only a headless test launch opts in. A test can wait across several ticks
+// for deferred navigation or a rendered frame, then finish exactly once.
+fun EditorUITick(game: ^Game) {
+    if !debuggerTestUI { return }
+    let tick = services.Ticks()
+    if let .Some(ok) = CheckEditorUI(game,tick) {
+        debuggerTestUI = false
+        Trace((if ok { "LIN_EDITOR_UI PASS" } else { "ERROR: LIN_EDITOR_UI FAILED" })+" tick="+I64ToString(tick))
+    }
+}
+
 fun EditorBreak(game: ^Game) -> Bool {
     let mark = godot.Mark()
     defer { godot.ReleaseTo(mark) }
@@ -88,6 +100,7 @@ fun EditorBreak(game: ^Game) -> Bool {
         // The headless DAP regression asks for a game-owned command through the
         // real timer -> notice -> OnCommand route. Normal launches always set 0.
         let test = godot.Singleton("OS").Call("get_environment",godot.Str("LIN_DEBUG_TEST_COMMAND")).Call("to_int").Integer()
+        debuggerTestUI = godot.Singleton("OS").Call("get_environment",godot.Str("LIN_DEBUG_TEST_UI")).Is("1")
         if test > 0 && test <= 2147483647 { _ = services.Schedule(10,0,test as I32) }
         _ = godot.Obj(services.Host().id).Call("set_process_mode",godot.Int(3))
         if godot.Singleton("OS").Call("get_environment",godot.Str("LIN_DEBUG_TEST_PANELS")).Is("1") { CheckInspector() }
@@ -126,6 +139,7 @@ fun EditorRelease() {
     timingTick = -30
     debuggerPaused = false
     debuggerFirst = true
+    debuggerTestUI = false
     debuggerStep = false
     debugField = -3
     commandHit = false

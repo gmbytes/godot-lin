@@ -1,17 +1,18 @@
 //! The VM owns the managed game's GC handle. The framework stores only numeric service tokens.
 @file:Unsafe
-import std.ffi
+import core.ffi
+import std.ffi as sffi
 import godot
 import services
 
 fun Allocate(nodeId: I64) -> USize {
     let node = godot.Node{ id: nodeId }
     let vm = box GameVM{ node: node; token: services.Acquire(node) }
-    ffi.GcHandle.New(vm).raw as USize
+    sffi.GcHandle.New(vm).ToRaw() as USize
 }
 
 fun FreeState(raw: USize) {
-    let handle = ffi.GcHandle.FromRaw(raw as U64)
+    let handle = sffi.GcHandle.FromRaw(raw as U64)
     if let .Some(vm) = handle.Get[GameVM]() { _ = services.Release(vm.token) }
     _ = handle.Free()
 }
@@ -20,7 +21,7 @@ fun Dispatch(data: USize, obj: USize, args: *USize, argc: I64, result: USize, er
     err.error = 0
     var rc: I64 = -1
     if argc == 3 && godot.Kind(args[0]) == 2 && godot.Kind(args[1]) == 2 && godot.Kind(args[2]) == 2 {
-        if let .Some(vm) = ffi.GcHandle.FromRaw(obj as U64).Get[GameVM]() {
+        if let .Some(vm) = sffi.GcHandle.FromRaw(obj as U64).Get[GameVM]() {
             rc = CommandVM(vm,godot.IntValue(args[0]),godot.IntValue(args[1]),godot.IntValue(args[2]))
         }
     }
@@ -30,7 +31,7 @@ fun Dispatch(data: USize, obj: USize, args: *USize, argc: I64, result: USize, er
 fun ReadFrame(data: USize, obj: USize, args: *USize, argc: I64, result: USize, err: *godot.CallError) {
     err.error = 0
     if argc == 1 && godot.Kind(args[0]) == 2 {
-        if let .Some(vm) = ffi.GcHandle.FromRaw(obj as U64).Get[GameVM]() {
+        if let .Some(vm) = sffi.GcHandle.FromRaw(obj as U64).Get[GameVM]() {
             if let .Some(game) = vm.game {
                 let words = ReadView(game,godot.IntValue(args[0]))
                 if words.Len() > 0 && words.Len() <= 4096 {
@@ -45,19 +46,19 @@ fun ReadFrame(data: USize, obj: USize, args: *USize, argc: I64, result: USize, e
 }
 
 fun HostNotification(raw: USize, what: I32, reversed: U8) {
-    if let .Some(vm) = ffi.GcHandle.FromRaw(raw as U64).Get[GameVM]() {
+    if let .Some(vm) = sffi.GcHandle.FromRaw(raw as U64).Get[GameVM]() {
         NotifyVM(vm,what,0,false)
     }
 }
 
 fun HostInput(raw: USize, args: *USize, result: USize) {
-    if let .Some(vm) = ffi.GcHandle.FromRaw(raw as U64).Get[GameVM]() {
+    if let .Some(vm) = sffi.GcHandle.FromRaw(raw as U64).Get[GameVM]() {
         NotifyVM(vm,-3,godot.InputID(args[0]),false)
     }
 }
 
 fun HostUnhandled(raw: USize, args: *USize, result: USize) {
-    if let .Some(vm) = ffi.GcHandle.FromRaw(raw as U64).Get[GameVM]() {
+    if let .Some(vm) = sffi.GcHandle.FromRaw(raw as U64).Get[GameVM]() {
         NotifyVM(vm,-1,godot.InputID(args[0]),false)
     }
 }
@@ -88,7 +89,7 @@ fun OnInit(data: USize, level: I32) {
 
 fun OnExit(data: USize, level: I32) {
     if level == 2 {
-        Println("LIN_HANDLES " + I64ToString(ffi.GcHandle.ActiveCount()))
+        Println("LIN_HANDLES " + I64ToString(sffi.GcHandle.ActiveCount()))
         Println("LIN_CONTEXTS " + I64ToString(services.ActiveCount()))
         godot.Stop()
         Println("LIN_EXIT")

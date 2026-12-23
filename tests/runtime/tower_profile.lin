@@ -1,9 +1,11 @@
 //! Test-only Windows benchmark. This is one deterministic simulation step
-//! followed by the same two presentation functions used by OnCommand(11).
+//! followed by BattleAction(11)'s HUD invalidation and node synchronization.
+//! Queued UI_REFRESH callbacks and rendering are outside this timed step.
 import godot
 import services
 import std.time
 import src.gameplay.battle
+import src.ui_battle
 import src.view_battle
 
 fun EngineBytes() -> I64 {
@@ -65,7 +67,8 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
         let begin = time.NowNanos()
         let result = battle.Dispatch(g.play,11,0,0)
         let middle = time.NowNanos()
-        let ok = Present(g) && view_battle.Present(g.roster,b,g.play.slot,g.play.card,g.profile,g.radius,g.accent)
+        ui_battle.InvalidateStats(g.shown,b)
+        let ok = view_battle.Present(g.roster,b,g.play.slot,g.play.card,g.profile,g.radius,g.accent)
         godot.ReleaseTo(top)
         let end = time.NowNanos()
         if result < 0 || !ok || b.tick != frame+1 || b.mobCount != g.roster.enemies.count ||

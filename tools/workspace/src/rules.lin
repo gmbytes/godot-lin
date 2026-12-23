@@ -59,7 +59,7 @@ fun Collect(g: Game, modules: String) -> List[RuleSet] {
 		}
 		versions.Push(RuleSet{ version: v; sources: sources; changed: changed })
 	}
-	Require(deltas.Len() == 0, "Undeclared patch source: " + String.Join(deltas.Values(), ", "))
+	Require(deltas.Len() == 0, "Undeclared patch source: " + String.Join(deltas.Values().AsSlice(), ", "))
 	versions
 }
 
@@ -106,7 +106,7 @@ fun CompilePatches(g: Game, work: String, compiler: String, versions: List[RuleS
 			InstallRules(rules, candidate + "/rules")
 			let pairs: List[String] = []
 			MapRules(g,Parent(work),rules,"rules",pairs)
-			Write(Parent(work)+"/candidate_map.json","["+String.Join(pairs,",")+"]\n")
+			Write(Parent(work)+"/candidate_map.json","["+String.Join(pairs.AsSlice(),",")+"]\n")
 			let file = packages + "/" + PatchFile(v)
 			Dir(Parent(file))
 			let log = Parent(work) + "/patch_" + v.ToString() + ".log"
@@ -137,8 +137,8 @@ fun Signatures(rules: RuleSet) -> Map[String, String] {
 		for part in source.Split("pub fun ") {
 			if part == source.Split("pub fun ")[0] { continue }
 			let decl = part.Split("{")[0].Trim()
-			let open = decl.IndexOf("(")
-			let close = decl.IndexOf(")")
+			let open = decl.IndexOf("(") ?? -1
+			let close = decl.IndexOf(")") ?? -1
 			Require(open > 0 && close > open, "Invalid public function in " + file)
 			let name = decl.Slice(0, open).Trim()
 			let ret = decl.Slice(close + 1, decl.Len()).Trim()
@@ -150,7 +150,7 @@ fun Signatures(rules: RuleSet) -> Map[String, String] {
 				Require(pair.Len() == 2 && Has(scalar, pair[1].Trim()), "Unsupported parameter: " + param)
 				params.Push(pair[0].Trim() + ": " + pair[1].Trim())
 			}
-			api.Set(name, "(" + String.Join(params, ", ") + ") -> " + ret.Slice(2, ret.Len()).Trim())
+			api.Set(name, "(" + String.Join(params.AsSlice(), ", ") + ") -> " + ret.Slice(2, ret.Len()).Trim())
 		}
 	}
 	api
@@ -178,13 +178,13 @@ fun BundleRules(work: String, versions: List[RuleSet]) -> List[Record] {
 		valid.Push("id == " + id)
 		records.Push(Record{ modules: rules.changed })
 	}
-	let paths = String.Join(deps, "\n") + "\n"
+	let paths = String.Join(deps.AsSlice(), "\n") + "\n"
 	Write(work + "/lin.toml", Read(work + "/lin.toml") + "\n" + paths.Replace("../profiles/", "./profiles/"))
 	Write(work + "/rules/lin.toml", "[package]\nlin = \"=" + Version() + "\"\nname = \"rules\"\nversion = \"0.1.0\"\nentry = \".\"\n\n[dependencies]\n" + paths)
 	let lines = imports
 	lines.Push("unsafe var activeProfile: I64 = 0")
 	lines.Push("pub fun SelectProfile(id: I64) -> Bool {")
-	lines.Push("    if !(" + String.Join(valid, " || ") + ") { return false }")
+	lines.Push("    if !(" + String.Join(valid.AsSlice(), " || ") + ") { return false }")
 	lines.Push("""
 		    activeProfile = id
 		    true
@@ -195,12 +195,14 @@ fun BundleRules(work: String, versions: List[RuleSet]) -> List[Record] {
 	for name in names {
 		let sig = api.GetOr(name, "")
 		let args: List[String] = []
-		for p in sig.Slice(1, sig.IndexOf(")")).Split(",") {
+		let close = sig.IndexOf(")") ?? -1
+		Require(close > 0,"Invalid rule signature: " + name)
+		for p in sig.Slice(1,close).Split(",") {
 			if p.Trim() != "" {
 				args.Push(p.Split(":")[0].Trim())
 			}
 		}
-		let call = "." + name + "(" + String.Join(args, ", ") + ")"
+		let call = "." + name + "(" + String.Join(args.AsSlice(), ", ") + ")"
 		lines.Push("pub fun " + name + sig + " {")
 		for rule in versions {
 			let id = rule.version.ToString()
@@ -210,7 +212,7 @@ fun BundleRules(work: String, versions: List[RuleSet]) -> List[Record] {
 		}
 		lines.Push("    profile0" + call + "\n}")
 	}
-	Write(work + "/rules/profiles.lin", String.Join(lines, "\n") + "\n")
+	Write(work + "/rules/profiles.lin", String.Join(lines.AsSlice(), "\n") + "\n")
 	Write(work + "/src/_profiles.lin", "import rules\nfun SelectPreset(id: I64) -> Bool { rules.SelectProfile(id) }\n")
 	records
 }

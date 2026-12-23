@@ -44,8 +44,7 @@ games/<game_id>/           自建游戏，结构与示例相同
       model.lin            纯 Lin 规则与数据，可拆为 model_*.lin
       controller.lin       操作分派、数据提交与通知
       view_*.lin           场景同步
-      ui_*.lin             页面呈现
-      ui.json              当前模块页面、信号和订阅
+      ui_*.lin             同名页面的呈现、回调、订阅和布局辅助代码
     state/state.lin        会话数据
     rules/game_logic.lin   规则基线
   hot/game_battle/          首版只有 .keep，首次更新再增加 v0001.lin

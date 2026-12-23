@@ -32,7 +32,7 @@ fun DistDigest(dir: String) -> String {
 	for file in Files(dir, []) {
 		items.Push(file.Slice(dir.Len(), file.Len()) + "\0" + Digest(file))
 	}
-	hash.Sha256Hex(String.Join(items, "\0"))
+	hash.Sha256Hex(String.Join(items.AsSlice(), "\0").Bytes())
 }
 
 fun Publish(g: Game) {
@@ -57,7 +57,7 @@ fun Publish(g: Game) {
 	}
 	let replace = fs.Exists(dest)
 	if replace {
-		Require(fs.IsDirectory(dest) && fs.Exists(stamp) && Read(stamp) == DistDigest(dest), "Refusing to replace unmanaged or edited files: " + dest)
+		Require(fs.IsDir(dest) && fs.Exists(stamp) && Read(stamp) == DistDigest(dest), "Refusing to replace unmanaged or edited files: " + dest)
 	}
 	let tmp = Temp(DIST + "/.state")
 	let staged = tmp + "/project"

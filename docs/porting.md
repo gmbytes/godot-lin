@@ -15,7 +15,7 @@ just build
 just run
 ```
 
-在新目录用 Godot 打开 `games/my_game/godot/project.godot`。独立工程可以直接提交 `games/my_game/` 下的源文件、场景、`ui.json` 与 SDK 版本锁。`keys/`、`bin/` 和同步到 Godot 的框架产物仍由 Git 忽略。本页后续命令中的游戏 ID 在独立工程中可以省略。
+在新目录用 Godot 打开 `games/my_game/godot/project.godot`。独立工程可以直接提交 `games/my_game/` 下的源文件、场景与 SDK 版本锁。`keys/`、`bin/` 和同步到 Godot 的框架产物仍由 Git 忽略。本页后续命令中的游戏 ID 在独立工程中可以省略。
 
 **同一工作区**　希望与框架共用源码时，在框架根目录执行以下命令。
 
@@ -41,7 +41,7 @@ just run my_game
 | 顺序 | 相对于 `games/<id>/` 的位置 | 需要提供的内容 |
 |---|---|---|
 | 1 | `game.json`、`godot/project.godot` | 保持 ID 不变，填写标题、唯一 Android 包名、画布尺寸和预置版本。需要联网的 Android 项目在 `game.json` 设置 `"internet": true` 后重新导出。 |
-| 2 | `godot/main.tscn`、`godot/features/<模块>/`、`game/features/<模块>/ui.json` | 在 Godot 编辑场景，用[页面声明](ui.md)生成节点引用、信号与参数。 |
+| 2 | `godot/main.tscn`、`godot/features/<模块>/`、`game/features/<模块>/ui_*.lin` | 在 Godot 编辑场景，用[页面声明](ui.md)生成节点引用、信号与参数。 |
 | 3 | `game/state/state.lin` | 定义 `Game`、长期不变的状态结构和 Godot 节点句柄。场景中存在的对象只保留运行时引用，落盘时写业务 ID。 |
 | 4 | `game/bootstrap/main.lin` | 初始化、操作码和快照。纯业务放在 `game/features/<模块>/model.lin`，页面显示逻辑放在 `game/features/<模块>/ui_*.lin`。`game/bootstrap/` 和 `game/state/` 组装后共享源码根，相对路径不能重复。 |
 | 5 | `game/rules/`、`hot/` | 初始规则和各版本覆盖。公共规则函数的名称、参数、类型、返回值在一个基线内保持兼容。 |
@@ -97,7 +97,7 @@ fun ReadView(g: ^Game, kind: I64) -> List[I32]
 - `NewGame` 接收 `LinHost` 和当前会话已校验的 `cfg.Tables`，默认将快照保存到 `Game.tables`。用 `game/bootstrap/main.lin` 中的 `ValidateTables` 添加业务约束。
 - `OnCommand` 接受操作码和两个整数参数。启动时 `op=0` 要求返回非负数。页面使用生成的命名常量。框架保留 2100000000 以上的命令编号。
 - `ReadView` 返回按 `kind` 区分的快照。空项目先提供当前档位和规则版本，添加玩法后同步更新 `game.json` 的 `debug_view` 和测试断言。
-- 在 `game/features/<模块>/ui.json` 描述按钮和事件，`just gen-view my_game` 可直接检查生成结果。[Tower](../examples/tower/game/features/bag/ui.json) 示范普通点击和详情传参。按下与松开分开的拖动手势见 [BindDrag](../examples/tower/game/features/battle/ui_hud.lin)。
+- 给需要导出的节点加 `@lin` 分组，在同名页面或控制器中定义回调。`just gen-view my_game` 检查生成结果。[Tower](../examples/tower/game/features/bag/controller.lin) 示范点击和详情传参。按下与松开分开的拖动手势见 [HudOnWindButtonDown 和 HudOnWindButtonUp](../examples/tower/game/features/battle/controller.lin)。
 - [Tower 场景同步](../examples/tower/game/features/battle/view_actor.lin)用 `services.RentScene` 租借敌人和投射物，通过 `lease.Node()` 获取节点，离场时调用 `lease.Return()`。自行加载的资源需要配对释放引用。树上的节点可调用 `QueueFree()`，立即回收时先 `RemoveChild` 再 `FreeDetached`。
 - 原生端使用 GDExtension C API，Web 和微信通过 Godot 模块调用 Lin WASM。强类型方法与动态调用共享节点 ID。`godot.V` 只在本次回调内借用。需要跨帧保存时调用 `Keep()`，用完后对返回的 `godot.Retained` 调用一次 `Release()`。
 
