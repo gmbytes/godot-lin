@@ -69,7 +69,7 @@ godot-lin/
 
 [host/](../framework/host/) 随游戏编译，直接引用该游戏的 `Game` 类型与回调。构建时选择一个原生或 Web 入口，一个字节码或预置规则实现，再加上会话、配置与控制入口。[GameModuleSources](../tools/workspace/src/sources.lin) 为编译、诊断和编辑器提供同一份源码映射。结果放到 `bin/games/<游戏>/<目标>/source/src/`，不会复制到每个游戏的源码目录。
 
-`just new` 写入空场景、入口、状态、基线规则和清单。场景直接引用框架 `UIRoot`。共享页面和主题来自 `framework/game/ui/assets/`，生成的 `godot/addons/godot_lin/` 目录由工具维护。独立项目用 `framework.lock.json` 选定同一套框架，游戏目录里不维护框架副本。
+`just new` 写入空场景、入口、状态、基线规则和清单。场景直接引用框架 `UIRoot`。共享页面和主题来自 `framework/game/ui/assets/`，生成的 `godot/addons/godot_lin/` 目录由工具维护。[独立项目](framework.md#独立仓库)的游戏文件直接位于根目录，`thirdparty/godot-lin/framework.lock.json` 锁定框架。SDK、插件、工具与框架测试都恢复到 `thirdparty/godot-lin/`。
 
 页面由同名场景和 Lin 文件配对，具体写法见[页面绑定](ui.md)。若构建提示旧生成目录仍在，先确认 `godot/framework/` 与 `godot/packages/` 中的 `.lin_generated` 标记和本地修改，再把标记过的旧目录移出 Godot 工程保留备份。新生成的共享场景在 `addons/godot_lin/ui/`，运行资源在 `addons/godot_lin/packages/`。
 

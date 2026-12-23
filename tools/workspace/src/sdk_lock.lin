@@ -4,8 +4,11 @@ import std.hash
 import std.strings
 import std.json
 
+const SDK_DIR = "thirdparty/godot-lin"
+const SDK_PREFIX = SDK_DIR + "/"
 const SDK_LOCK = "framework.lock.json"
 const SDK_PREVIOUS = "framework.previous.json"
+const FRAMEWORK_RULES = "framework_rules.md"
 
 fun SdkRoots() -> List[String] {
 	["framework","plugins","tools","tests","docs","sdk.just","godot_lin.code-workspace"]

@@ -31,7 +31,7 @@ fun SameFiles(record: json.JsonValue, files: Map[String,String], managed: Bool) 
 }
 
 fun VerifyWechatGlue(source: String) {
-	let runtime = PLUGIN + "/runtime"
+	let runtime = MiniPlugin() + "/runtime"
 	Require(Digest(source+"/adapter.js") == Digest(runtime+"/adapter.js"),"Outdated WeChat adapter. Export again")
 	let name = "js/libs/godot.js"
 	let report = Json(source+"/.godot-mini-game-export.json")

@@ -54,7 +54,7 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			Println("just setup [--core | game] | just check [--api] [--blank [--orientation landscape|portrait|auto]]")
 			Println("just new <game> [--orientation landscape|portrait|auto] [--output <directory>]")
 			Println("  just new my_game --orientation portrait --output ../my_game")
-			Println("  游戏开发规范随 game.json 创建在 games/<game>/"+FRAMEWORK_RULES)
+			Println("  工作区规范 games/<game>/"+FRAMEWORK_RULES+"，独立工程规范 "+SDK_PREFIX+FRAMEWORK_RULES)
 			Println("  首次索引会生成 bin/games/<game>/generated/ui/manifest.json，空工程可查控件和信号。")
 			Println("  just update-framework ../my_game   (check with the current framework)")
 			Println("just gen-view <game> | just validate <game>")
@@ -251,10 +251,10 @@ pub fun Main() -> I64 {
 		return 0
 	}
 	if cmd == "unit" {
-		Run(Compiler(), ["test", "tools/workspace", "--no-cache"], "", "")
+		Run(Compiler(), ["test", SdkPath("tools/workspace"), "--no-cache"], "", "")
 		let work = Temp(CACHE)
 		defer { RemoveTree(work) }
-		if fs.Exists("sdk.just") && fs.Exists("framework.lock.json") {
+		if Standalone() {
 			process.Set("LIN_TEST_SOURCE","standalone")
 		} else {
 			Bundle("","windows",work)
@@ -262,7 +262,7 @@ pub fun Main() -> I64 {
 		}
 		InitGame(work+"/blank","blank","landscape")
 		process.Set("LIN_BLANK_PROJECT",work+"/blank")
-		Run("node", ["--test", "tests/editor/tools.mjs", "tests/workspace.mjs", "tests/release.mjs", "tests/platforms/elf.mjs", "tests/platforms/wechat_io.mjs"], "", "")
+		Run("node", ["--test", SdkPath("tests/editor/tools.mjs"), SdkPath("tests/workspace.mjs"), SdkPath("tests/release.mjs"), SdkPath("tests/platforms/elf.mjs"), SdkPath("tests/platforms/wechat_io.mjs")], "", "")
 		return 0
 	}
 	if cmd == "web-engine" {
@@ -275,7 +275,7 @@ pub fun Main() -> I64 {
 	}
 	if cmd == "build-mac" { EmptyMac(); return 0 }
 	if Has(["measure", "report"], cmd) {
-		Run("node", ["tests/empty_sizes/measure.mjs", cmd], "", "")
+		Run("node", [SdkPath("tests/empty_sizes/measure.mjs"), cmd], "", "")
 		return 0
 	}
 	let input = os.Env("LIN_ARGS").Split(" ")
@@ -301,13 +301,13 @@ pub fun Main() -> I64 {
 	}
 	if cmd == "wechat-targets" {
 		let project = LocalProject(opt.id, "wechat")
-		Run("node", ["tests/platforms/wechat_targets.js", DistPath(project.id, "wechat"),project.id], "", "")
+		Run("node", [SdkPath("tests/platforms/wechat_targets.js"), DistPath(project.id, "wechat"),project.id], "", "")
 		if opt.simulate {
 			let qa = project.output + "/device/" + OutputName("wechat")
 			Require(fs.Exists(qa + "/wechat_report.json"), "Run just device " + project.id + " -p wechat first")
 			Require(fs.Exists(project.path + "/tests/device.json"),"Missing device test recipe")
 			Write(qa + "/page.html", WebPage(project))
-			Run("node", ["tests/platforms/wechat.mjs", "simulate", project.id, qa, project.path], "", "")
+			Run("node", [SdkPath("tests/platforms/wechat.mjs"), "simulate", project.id, qa, project.path], "", "")
 		}
 		return 0
 	}
@@ -385,9 +385,9 @@ pub fun Main() -> I64 {
 	if cmd == "bench" || cmd == "packages" || cmd == "web-sizes" {
 		let project = Project(opt.id, "windows")
 		if cmd == "bench" {
-			Run("node", ["tests/platforms/web.mjs", "bench", project.id, project.path, opt.platform, opt.repeat.ToString()], "", "")
+			Run("node", [SdkPath("tests/platforms/web.mjs"), "bench", project.id, project.path, opt.platform, opt.repeat.ToString()], "", "")
 		} else {
-			Run("node", ["tests/packages.mjs", cmd, project.id, project.path, opt.platform, opt.feed.ToString()], "", "")
+			Run("node", [SdkPath("tests/packages.mjs"), cmd, project.id, project.path, opt.platform, opt.feed.ToString()], "", "")
 		}
 		return 0
 	}
@@ -493,9 +493,9 @@ pub fun Main() -> I64 {
 		if g.platform == "wechat" {
 			CheckWechatBrowser(g)
 		} else if g.target == WEB {
-			Run("node", ["tests/platforms/web.mjs", cmd, g.id, g.path, g.platform, opt.port.ToString()], "", "")
+			Run("node", [SdkPath("tests/platforms/web.mjs"), cmd, g.id, g.path, g.platform, opt.port.ToString()], "", "")
 		} else if g.target.EndsWith("-android") {
-			Run("node", ["tests/platforms/ldplayer.mjs", g.id, g.path, g.root, g.target, opt.index.ToString(), opt.mode], "", "")
+			Run("node", [SdkPath("tests/platforms/ldplayer.mjs"), g.id, g.path, g.root, g.target, opt.index.ToString(), opt.mode], "", "")
 		} else {
 			Packaged(g)
 		}

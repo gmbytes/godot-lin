@@ -1,7 +1,7 @@
 import std.fs
 import std.strings
 
-const PLUGIN = "plugins/godot-lin-for-mini-game"
+fun MiniPlugin() -> String { SdkPath("plugins/godot-lin-for-mini-game") }
 
 fun TemplateDir(variant: String) -> String {
     let key = if variant == "compact_2d" { "LIN_GAME_WEB_TEMPLATE" } else { "LIN_GAME_WEB_FULL_TEMPLATE" }
@@ -65,9 +65,9 @@ fun PrepareEngine(dest: String) {
 }
 
 fun MiniExport(g: Game, project: String, dest: String, bare: Bool, probe: Bool) {
-	Require(fs.Exists(PLUGIN + "/lin.toml"), "Missing mini-game plugin. Run just plugin")
+	Require(fs.Exists(MiniPlugin() + "/lin.toml"), "Missing mini-game plugin. Run just plugin")
 	let exe = "bin/tools/mini.exe"
-	Run(Compiler(), ["build", PLUGIN, "--no-cache", "-o", exe], "", "")
+	Run(Compiler(), ["build", MiniPlugin(), "--no-cache", "-o", exe], "", "")
 	let input = g.root + "/mini_input"
 	Clean(input)
 	if !bare {
@@ -93,6 +93,6 @@ fun MiniExport(g: Game, project: String, dest: String, bare: Bool, probe: Bool) 
 	}
 	if !bare {
 		if !probe { WechatReport(g,dest) }
-		Run("node", ["tests/platforms/wechat.mjs", if probe { "probe" } else { "check" }, g.id, g.root, g.path], "", "")
+		Run("node", [SdkPath("tests/platforms/wechat.mjs"), if probe { "probe" } else { "check" }, g.id, g.root, g.path], "", "")
 	}
 }

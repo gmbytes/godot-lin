@@ -5,7 +5,7 @@
 ## 规则
 
 1. 自建目录和文件主名统一使用英文小写下划线 `lower_snake_case`。首字符为字母，其余为字母、数字和分词用的单个下划线。避免空格、连字符、连续下划线、尾部下划线和 Windows 保留名。
-2. 游戏 ID 长度为 1 到 48 个字符，等于 `examples/` 或 `games/` 下的目录名和 `game.json` 中的 `product`。标题放在 `title`，可以独立本地化。Android 包名必须唯一。已经发布的 ID、包名和存档目录涉及兼容性，改名要同时准备迁移。
+2. 游戏 ID 长度为 1 到 48 个字符，取自 `game.json` 中的 `product`。工作区的 ID 与 `examples/` 或 `games/` 下的目录名一致，独立工程的目录名可以自定。标题放在 `title`，可以独立本地化。Android 包名必须唯一。已经发布的 ID、包名和存档目录涉及兼容性，改名要同时准备迁移。
 3. 逻辑模块使用 `Game.Battle`、`Godot.Lin` 等设计名。磁盘使用 `game_battle`、`godot_lin`。Lin 类型和公开方法为 PascalCase，局部变量沿用 Lin 惯例。Godot 节点名使用 PascalCase，场景文件使用 snake_case。跨平台资源引用严格匹配实际大小写。
 4. 文件扩展名小写，允许复合后缀，如 `game.gdextension`、`project.config.json`。规则版本号十进制，至少补至四位，`v0001.lin` 对应版本 1。基线版本为 0，放在 `game/rules`。补丁产物为 `hot/v0001/game.lbc`。
 5. 资源使用相对逻辑 ID，例如 `textures/star`。文件名、目录名跟随同一规范。同组不能以不同扩展名重用同一个 ID。

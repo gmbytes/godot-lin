@@ -126,7 +126,7 @@ just wechat-targets tower
 
 ## 创建自己的游戏
 
-两种建项方式都会把[游戏开发规范](docs/framework_rules.md)写到 `games/<id>/framework_rules.md`，与 `game.json` 同级。规范涵盖模块划分、Godot 场景与 Lin 的职责、页面生命周期、存档、热更新和提交检查。可在文末补充团队约定，框架升级会保留这份文件。
+`just new` 会复制一份[游戏开发规范](docs/framework_rules.md)。工作区游戏放在 `games/<id>/framework_rules.md`，独立工程放在 `thirdparty/godot-lin/framework_rules.md`。规范涵盖模块划分、Godot 场景与 Lin 的职责、页面生命周期、存档、热更新和提交检查。可在文末补充团队约定，框架升级会保留这份文件。
 
 **独立游戏**　在框架根目录执行第一条命令，直接在同级目录创建 1080 × 1920 的竖屏工程。进入新目录后，Just 命令自动使用该游戏的 ID。
 
@@ -138,7 +138,7 @@ just test-editor
 just run
 ```
 
-`--output` 指定独立工程的根目录。相对路径以框架仓库根目录为准，也可指定本地盘符绝对路径。请使用尚不存在的目录，含空格的路径加双引号。工程自带 `justfile`、`framework.lock.json` 和 `vendor/` 下的 SDK 快照。游戏源码在新工程的 `games/my_game/`，在其中编辑 `godot/` 和 `game/`。原仓库不会新增游戏。详见[独立仓库与升级](docs/framework.md#独立仓库)。
+`--output` 指定独立工程的根目录。相对路径以框架仓库根目录为准，也可指定本地盘符绝对路径。请使用尚不存在的目录，含空格的路径加双引号。在新工程根目录编辑 `game.json`、`game/`、`godot/` 和游戏自己的 `tests/`。根目录的 `justfile` 从 `thirdparty/godot-lin/` 读取版本锁和 SDK 快照，`just setup` 将框架还原到该目录。原仓库不会新增游戏。详见[独立仓库与升级](docs/framework.md#独立仓库)。
 
 目录名可以与游戏 ID 不同。例如 `just new my_game --orientation portrait --output "../我的游戏/client app"`。从框架目录运行 `just update-framework "../我的游戏/client app"` 可用当前框架隔离试跑，保留游戏代码和原有版本锁。平时从游戏自己的目录执行 `just run`，使用锁定的版本。
 

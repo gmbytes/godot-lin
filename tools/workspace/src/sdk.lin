@@ -20,39 +20,42 @@ fun PublishSdk(tmp: String, names: List[String]) {
 
 fun StandaloneSource(id: String, game: String, dir: String, sdk: String) {
 	Require(fs.Exists(game+"/game.json"),"Missing game " + id)
-	for ext in [".zip",".json"] { Copy(sdk+ext,dir+"/vendor/"+Base(sdk)+ext) }
-	Copy(sdk+".json",dir+"/"+SDK_LOCK)
+	let kit = dir+"/"+SDK_PREFIX
+	for ext in [".zip",".json"] { Copy(sdk+ext,kit+"vendor/"+Base(sdk)+ext) }
+	Copy(sdk+".json",kit+SDK_LOCK)
 	Write(dir+"/justfile",Read("tools/sdk/standalone.just").Replace("@GAME@",id))
-	Copy("tools/just/lin.just",dir+"/bootstrap/lin.just")
-	Copy(DEPENDENCIES,dir+"/bootstrap/dependencies.json")
+	let boot = kit+"bootstrap/"
+	Copy("tools/just/lin.just",boot+"lin.just")
+	Copy(DEPENDENCIES,boot+"dependencies.json")
 	// Bootstrap runs before the SDK (including godot_bindgen) has been restored.
-	Copy("tools/sdk/bootstrap.toml",dir+"/bootstrap/workspace/lin.toml")
+	Copy("tools/sdk/bootstrap.toml",boot+"workspace/lin.toml")
 	for name in ["workspace/src/files.lin","workspace/src/archive.lin","workspace/src/sdk_lock.lin","shared/process/lin.toml","shared/process/src/process.lin"] {
-		Copy("tools/"+name,dir+"/bootstrap/"+name)
+		Copy("tools/"+name,boot+name)
 	}
-	Copy("tools/sdk/bootstrap.lin",dir+"/bootstrap/workspace/src/main.lin")
-	for name in ["LICENSE",".gitattributes","AGENTS.md"] { Copy(name,dir+"/"+name) }
-	Write(dir+"/.gitmodules","")
-	// Keep build products and all key directories ignored, while the independent
-	// repository must be able to commit its own games/<id> sources.
+	Copy("tools/sdk/bootstrap.lin",boot+"workspace/src/main.lin")
+	for name in [".gitattributes","AGENTS.md"] { Copy(name,dir+"/"+name) }
+	Copy("LICENSE",kit+"LICENSE")
 	let ignore = StringBuilder.New()
 	for line in Read(".gitignore").Replace("\r","").Split("\n") {
-		if line == "/games/" || line.StartsWith("# Workspace-only games ") { continue }
+		if line.StartsWith("/games/") || line.StartsWith("/examples/") || line.StartsWith("# Workspace-only games ") { continue }
 		ignore.Append(line+"\n")
 	}
-	Write(dir+"/.gitignore",ignore.Build()+"\n# Managed by just setup\n/framework/\n/tools/\n/tests/\n/docs/\n/plugins/\n/sdk.just\n/godot_lin.code-workspace\n!/vendor/framework-*.zip\n")
-	let rules = "games/"+id+"/"+FRAMEWORK_RULES
-	let intro = "# "+id+"\n\n请先阅读[游戏开发规范]("+rules+")，可在文末补充团队约定。游戏目录为 `games/"+id+"/`。运行 `just setup` 恢复框架，用 `just test-editor` 验证编辑器，或用 `just run` 启动。\n\n"
-	var guide = "开发时运行 just dev，使用 just validate 检查配置和资源。独立工程会自动传入游戏名。恢复后可阅读 [框架手册](docs/framework.md)。\n\n"
+	ignore.Append("/godot/addons/godot_lin/\n\n# Managed by just setup\n")
+	for root in SdkRoots() { ignore.Append("/"+SDK_PREFIX+root+"\n") }
+	ignore.Append("!/"+SDK_PREFIX+"vendor/framework-*.zip\n")
+	Write(dir+"/.gitignore",ignore.Build())
+	let rules = SDK_PREFIX+FRAMEWORK_RULES
+	let intro = "# "+id+"\n\n请先阅读[游戏开发规范]("+rules+")，可在文末补充团队约定。在工程根目录编辑游戏。运行 `just setup` 恢复框架，用 `just test-editor` 验证编辑器，或用 `just run` 启动。\n\n"
+	var guide = "开发时运行 just dev，使用 just validate 检查配置和资源。独立工程会自动传入游戏名。恢复后可阅读 [框架手册]("+SDK_PREFIX+"docs/framework.md)。\n\n"
 	guide += "在游戏目录的 `godot/main.tscn` 编辑世界，在 `game/bootstrap/main.lin` 编写入口。配对创建 `godot/features/<模块>/ui_<页面>.tscn` 和 `game/features/<模块>/ui_<页面>.lin`。给需要访问的节点加入 `@lin` 分组。\n\n"
-	guide += "运行 `just setup` 后，查看 `bin/games/"+id+"/generated/ui/manifest.json`。还没有业务页面时，也可以查到支持的控件、信号和共享页面。`just index` 会刷新绑定，`just gen-view` 可单独更新绑定和清单。详见[页面绑定](docs/ui.md)。开发时只编辑游戏自己的文件。\n\n"
-	guide += if TablesRequired(game) { "本游戏依赖 games/"+id+"/bin/config，清理后请重新导出。" } else { "没有表也可启动。" }
-	guide += "使用 Excel 时，将 [lin-xlsx-config](https://github.com/gmbytes/lin-xlsx-config) 的 client 指向本工程的 games/"+id+"，在导表工具目录运行 just export。游戏会自动加载[强类型配置表](docs/plans/config_runtime.md)。\n\n"
-	let upgrade = "将可信的框架 ZIP 和 JSON 放进 vendor/。运行 just upgrade-framework <版本> 查看差异，追加 --apply 做隔离验证并切换。保留旧版本归档，用 just rollback-framework --apply 回退。\n"
+	guide += "运行 `just setup` 后，查看 `bin/games/"+id+"/generated/ui/manifest.json`。还没有业务页面时，也可以查到支持的控件、信号和共享页面。`just index` 会刷新绑定，`just gen-view` 可单独更新绑定和清单。详见[页面绑定]("+SDK_PREFIX+"docs/ui.md)。开发时只编辑游戏自己的文件。\n\n"
+	guide += if TablesRequired(game) { "本游戏依赖 bin/config，清理后请重新导出。" } else { "没有表也可启动。" }
+	guide += "使用 Excel 时，将 [lin-xlsx-config](https://github.com/gmbytes/lin-xlsx-config) 的 client 指向本工程根目录，在导表工具目录运行 just export。游戏会自动加载[强类型配置表]("+SDK_PREFIX+"docs/plans/config_runtime.md)。\n\n"
+	let upgrade = "将可信的框架 ZIP 和 JSON 放进 "+SDK_PREFIX+"vendor/。运行 just upgrade-framework <版本> 查看差异，追加 --apply 做隔离验证并切换。保留旧版本归档，用 just rollback-framework --apply 回退。\n"
 	Write(dir+"/README.md",intro+guide+upgrade)
 	for code in [false,true] {
 		for file in ConfigFiles(game,code) {
-			PublicCopy("games/"+id+"/bin/config/"+file,game+"/bin/config/"+file,dir)
+			PublicCopy(file,game+"/bin/config/"+file,dir+"/bin/config")
 		}
 	}
 	let skip = SourceSkip()
@@ -60,7 +63,10 @@ fun StandaloneSource(id: String, game: String, dir: String, sdk: String) {
 	for part in EditorSkip(game+"/godot") { skip.Push(part) }
 	for file in Files(game,skip) {
 		if IgnoreSource(file) || HasSuffix(file.ToAsciiLower(),[".exe",".dll",".so",".dylib",".pdb",".apk",".lbc",".linmeta",".zip",".wasm",".log",".tmp"]) { continue }
-		PublicCopy("games/"+id+file.Slice(game.Len(),file.Len()),file,dir)
+		let name = file.Slice(game.Len()+1,file.Len())
+		let dest = if name == FRAMEWORK_RULES { rules } else { name }
+		Require(!name.ToAsciiLower().StartsWith(SDK_PREFIX) && !fs.Exists(dir+"/"+dest),"Conflicting standalone file: "+name)
+		PublicCopy(dest,file,dir)
 	}
 	// A pre-existing game may not have a project guide. Fill only the exported copy.
 	if !fs.Exists(dir+"/"+rules) { PublicCopy(rules,"docs/"+FRAMEWORK_RULES,dir) }

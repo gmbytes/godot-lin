@@ -7,7 +7,7 @@ import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {createInterface} from 'node:readline'
 import {setTimeout as delay} from 'node:timers/promises'
-import {root,slash,engine,inside,temporary,read,write,digest,files} from '../shared/host.mjs'
+import {root,gameDirectory,slash,engine,inside,temporary,read,write,digest,files} from '../shared/host.mjs'
 import {paths,inputs,snapshot,choose,promote,previewRoots,ignorePreviewInput} from './preview.mjs'
 
 const [id,...flags]=(process.env.LIN_ARGS||'').trim().split(/\s+/)
@@ -18,7 +18,7 @@ assert(!flags.length || (flags.length===1 && check) ||
     (flags.length===2 && flags[0]==='--version' && /^\d+$/.test(flags[1])), 'just dev <game> [--check | --version n]')
 const version=flags[1]===undefined?undefined:Number(flags[1])
 const game=paths(id)
-const name=slash(path.relative(root,game))
+const name=slash(path.relative(root,game)) || '.'
 const env={...process.env,LIN_ARGS:id,LIN_RELEASE_CHANNEL:'local',LIN_RELEASE_ROLLOUT:'10000'}
 for (const key of ['LIN_RELEASE_ISSUED_MS','LIN_RELEASE_TTL','LIN_RELEASE_COHORT','LIN_SIGNING_KEY']) delete env[key]
 
@@ -309,13 +309,13 @@ async function watch() {
     }
     try {
         for (const dir of [game,...previewRoots]) {
-            const watcher=fs.watch(inside(root,dir),{recursive:true},(_,file)=>{
+            const watcher=fs.watch(gameDirectory(dir),{recursive:true},(_,file)=>{
                 const path=slash(file||'')
                 if (dir===game && path.startsWith('bin/')) {
                     if(path==='bin/config/data/catalog.json' || path==='bin/config') schedule()
                     return
                 }
-                if (path && (ignorePreviewInput(dir,path) || dir===game && !/^((?:game|ui)\.json$|game\b|godot\b|hot\b|resources\b)/.test(path))) return
+                if (path && (ignorePreviewInput(dir,path) || dir===game && !/^((?:game|ui)\.json$|game\b|godot\b|hot\b|resources\b|tests\/host\b)/.test(path))) return
                 schedule()
             })
             watcher.on('error',err=>{console.error(err.message);stop()})

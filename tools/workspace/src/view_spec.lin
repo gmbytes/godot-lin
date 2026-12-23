@@ -112,7 +112,7 @@ fun PageSource(folder: String, owner: String, name: String) -> String {
 fun ViewSpecs(folder: String, features: FeaturePlan) -> List[viewgen.Page] {
     let out: List[viewgen.Page] = []
     let names: Set[String] = Set.New()
-    let shared = Json(FRAMEWORK+"/features.json")
+    let shared = Json(SdkPath("framework/features.json"))
     for key in features.order {
         let path = Field(shared.Get(key) ?? .Null,"scene")
         if path == "" { continue }

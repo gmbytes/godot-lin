@@ -4,13 +4,13 @@ import std.fs
 import std.hash
 import std.strings
 
-const LINKER = "tools/linker"
+fun LinkerDir() -> String { SdkPath("tools/linker") }
 
 fun LinkerDigest() -> String {
 	let spec = Spec("lin")
 	let parts = StringBuilder.New()
 	parts.Append(Field(spec,"compiler_sha256") + Field(spec,"commit"))
-	for file in Files(LINKER,[]) { parts.Append(file + "\0" + Digest(file)) }
+	for file in Files(LinkerDir(),[]) { parts.Append(SdkRelative(file) + "\0" + Digest(file)) }
 	hash.Sha256Hex(parts.Build().Bytes())
 }
 
@@ -26,9 +26,9 @@ fun HostLinker() -> String {
 	let repo = Repository("lin_" + Version().Replace(".", "_"),spec)
 	let tmp = Temp(CACHE)
 	Snapshot(repo,spec,tmp,["compiler"])
-	Copy(LINKER + "/main.lin",tmp + "/main.lin")
-	Copy(LINKER + "/project.lin",tmp + "/compiler/godot_project.lin")
-	Copy(LINKER + "/host.lin",tmp + "/compiler/backend/godot_host.lin")
+	Copy(LinkerDir() + "/main.lin",tmp + "/main.lin")
+	Copy(LinkerDir() + "/project.lin",tmp + "/compiler/godot_project.lin")
+	Copy(LinkerDir() + "/host.lin",tmp + "/compiler/backend/godot_host.lin")
 	Run(Absolute(Compiler()),["build","../main.lin","--no-cache","-o","../link.exe"],tmp + "/compiler","")
 	Require(fingerprint == LinkerDigest(),"Linker sources changed during build")
 	Rename(tmp + "/link.exe",tool,false)
@@ -72,7 +72,7 @@ fun ElfHostLibrary(work: String, target: String, binary: String, meta: String) {
 	convert.Push("lin_mod.o")
 	convert.Push("host.o")
 	Run(Llvm("llvm-objcopy"),convert,tmp,"")
-	Run(Llvm("clang"),["-target",triple,"-c",Absolute(LINKER + "/elf_entry.s"),"-o","entry.o"],tmp,"")
+	Run(Llvm("clang"),["-target",triple,"-c",Absolute(LinkerDir() + "/elf_entry.s"),"-o","entry.o"],tmp,"")
 	let size = ElfPage(target).ToString()
 	let args = ["-shared","--soname=libgame.so","--hash-style=both","--apply-dynamic-relocs",
 		"-z","max-page-size=" + size,"-z","common-page-size=" + size,"-z","relro","-z","now","-z","noexecstack",

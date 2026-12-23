@@ -7,7 +7,7 @@ import path from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {checkGameElf} from './elf_check.mjs'
 import {readZip} from '../../tools/shared/archive.mjs'
-import {digest,exists,json,read,run,save,sha,spec,write} from '../../tools/shared/host.mjs'
+import {gameFolder,digest,exists,json,read,run,save,sha,spec,write} from '../../tools/shared/host.mjs'
 
 const args=process.argv.length>2 ? process.argv.slice(2) : (process.env.LIN_ARGS||'').trim().split(/\s+/)
 const [id,serial,...options]=args
@@ -15,7 +15,7 @@ const flag=options.includes('--emulator'), rotation=options.includes('--rotation
 assert(args.length>=2 && /^[a-z][a-z0-9_]{0,47}$/.test(id) &&
     /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(serial) && options.length===Number(flag)+Number(rotation),
     'Usage: just test-device <game> <USB serial> [--emulator] [--rotation]')
-const src=(exists('examples/'+id+'/game.json')?'examples/':'games/')+id
+const src=gameFolder(id)
 const cfg=json(src+'/game.json'), recipe=json(src+'/tests/device.json')
 if (rotation) assert.equal(cfg.display?.orientation,'auto','Rotation QA needs an auto project')
 const pkg=cfg.android_id+'.device'

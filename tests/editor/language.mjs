@@ -6,7 +6,7 @@ import path from 'node:path'
 import {spawn,execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {pathToFileURL,fileURLToPath} from 'node:url'
-import {root,read,slash,spec,exists} from '../../tools/shared/host.mjs'
+import {root,sdkPrefix,read,slash,spec,exists} from '../../tools/shared/host.mjs'
 import {frame,decode} from '../../tools/editor/protocol.mjs'
 import {locations,applyChanges,mappedPath} from '../../tools/editor/language.mjs'
 import {generatedApi} from '../../tools/editor/godot_completion.mjs'
@@ -14,7 +14,7 @@ import {generatedApi} from '../../tools/editor/godot_completion.mjs'
 assert.equal(applyChanges('字😀a\nb',[{range:{start:{line:0,character:3},end:{line:1,character:0}},text:'-'}]),'字😀-b')
 assert.equal(mappedPath(['a/bin/games/g/editor/source/first','a/bin/games/g/editor/versions/v0002/other'],{game:'g',version:2}),'a/bin/games/g/editor/versions/v0002/other')
 checkIndexedViews(id)
-const config = JSON.parse(read('godot_lin.code-workspace'))
+const config = JSON.parse(read(sdkPrefix+'godot_lin.code-workspace'))
 const child = spawn(config.settings['lin.executablePath'],['lsp'],{cwd:root,windowsHide:true,stdio:['pipe','pipe','inherit'],
     env:{...process.env,LIN_TOOLCHAIN:'0.0.0'}})
 const exit = once(child,'exit')
@@ -54,7 +54,7 @@ try {
         const link=await send('textDocument/definition',{textDocument:doc,position:find(stateText,'cfg.Table')})
         const mapped=slash(path.relative(root,fileURLToPath((Array.isArray(link)?link[0]:link).uri)))
         const exported=base+'/bin/config/src/tables.lin'
-        assert.equal(mapped,exists(exported)?exported:'framework/host/empty_cfg/src/tables.lin')
+        assert.equal(mapped,exists(exported)?slash(path.normalize(exported)):sdkPrefix+'framework/host/empty_cfg/src/tables.lin')
         notify('textDocument/didClose',{textDocument:doc})
         console.log('PASS cfg.Tables definition',mapped)
     }
@@ -68,12 +68,13 @@ try {
     const definition=recipe.definition ?? 'services.Host'
     const go = await send('textDocument/definition',{textDocument,position:find(file,definition.slice(0,-1))})
     const target = slash(path.relative(root,fileURLToPath((Array.isArray(go)?go[0]:go).uri)))
-    assert.match(target,/^framework\/game\/(bootstrap|resources|services|state|ui)\/.*\.lin$/)
+    assert(target.startsWith(sdkPrefix))
+    assert.match(target.slice(sdkPrefix.length),/^framework\/game\/(bootstrap|resources|services|state|ui)\/.*\.lin$/)
     console.log('PASS hover and definition',target)
     if (recipe.gameplay) {
         const link=await send('textDocument/definition',{textDocument,position:find(file,recipe.gameplay.slice(0,-1))})
         const defined=slash(path.relative(root,fileURLToPath((Array.isArray(link)?link[0]:link).uri)))
-        assert(defined.startsWith(base+'/game/features/') && /\/model(?:_\w+)?\.lin$/.test(defined),defined)
+        assert(defined.startsWith(slash(path.normalize(base+'/game/features/'))) && /\/model(?:_\w+)?\.lin$/.test(defined),defined)
         console.log('PASS gameplay definition',defined)
     }
     const member = recipe.completion ?? 'services.Host'
@@ -129,7 +130,7 @@ try {
     assert.equal(read(source),file)
     const maps = locations()
     const prefix = slash(path.resolve(base)).toLowerCase()+'/'
-    const files = [...maps.direct.keys()].filter(key=>key.startsWith(prefix))
+    const files = [...maps.direct.keys()].filter(key=>key.startsWith(prefix) && !key.startsWith(prefix+sdkPrefix+'framework/'))
     assert(files.some(key=>key.endsWith('/game/bootstrap/main.lin')))
     assert(files.some(key=>key.includes('/game/rules/')))
     for(const key of files) for(const copy of maps.direct.get(key)) assert(slash(copy).includes('/bin/games/'+id+'/editor/'))

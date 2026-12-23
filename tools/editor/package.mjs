@@ -1,15 +1,15 @@
 // A small declarative VS Code extension, built from the same adapter that CI tests.
 import fs from 'node:fs'
 import {writeZip} from '../shared/archive.mjs'
-import {inside,root} from '../shared/host.mjs'
+import {inside,root,sdkRoot} from '../shared/host.mjs'
 
-const type='godot-lin', name='lin-debug', publisher='gmbytes', version='0.2.0', engines={vscode:'^1.85.0'}
+const type='godot-lin', name='lin-debug', publisher='gmbytes', version='0.2.1', engines={vscode:'^1.85.0'}
 const label='Godot + Lin'
 const launch={
     required:['cwd'],
     properties:{
         cwd:{type:'string',description:'Godot + Lin repository root',default:'${workspaceFolder}'},
-        game:{type:'string',description:'Game ID in games or examples'},
+        game:{type:'string',description:'Game ID from game.json'},
         headless:{type:'boolean',default:false},
         stopOnEntry:{type:'boolean',description:'Pause before the first simulation step',default:true}
     }
@@ -56,7 +56,7 @@ writeZip(dest,[
     ['[Content_Types].xml',Buffer.from(mime)],
     ['extension/package.json',Buffer.from(JSON.stringify(manifest,null,2))],
     ['extension/extension.cjs',fs.readFileSync(import.meta.dirname+'/extension.cjs')],
-    ['extension/LICENSE.txt',fs.readFileSync(root+'/LICENSE')],
+    ['extension/LICENSE.txt',fs.readFileSync(sdkRoot+'/LICENSE')],
     ...['adapter','protocol'].map(item=>['extension/'+item+'.mjs',fs.readFileSync(import.meta.dirname+'/'+item+'.mjs')])
 ])
 console.log('VS Code debugger',dest)

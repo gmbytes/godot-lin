@@ -1,15 +1,16 @@
 # Windows 只负责启动单个命令，流程控制和参数校验使用 Just。
 set windows-shell := ["cmd.exe", "/d", "/c"]
 set quiet
-export LIN_ROOT := justfile_directory()
-dependencies := 'plugins/third-party/dependencies.json'
+sdk := if file_name(justfile()) == 'sdk.just' { 'thirdparty/godot-lin/' } else { '' }
+export LIN_ROOT := if sdk == '' { justfile_directory() } else { clean(justfile_directory() / '../..') }
+dependencies := sdk + 'plugins/third-party/dependencies.json'
 import 'tools/just/lin.just'
 
 tool := 'bin\tools\workspace.exe'
-binding_dir := 'plugins/godot-lin-binding'
-mini_dir := 'plugins/godot-lin-for-mini-game'
-godot_version := replace_regex(read(justfile_directory() / dependencies), '(?s).*"godot"\s*:\s*\{[^}]*"version"\s*:\s*"([0-9a-z.-]+)".*', '$1')
-export GODOT := justfile_directory() / ('bin/deps/godot/Godot_v' + godot_version + '_win64_console.exe')
+binding_dir := sdk + 'plugins/godot-lin-binding'
+mini_dir := sdk + 'plugins/godot-lin-for-mini-game'
+godot_version := replace_regex(read(LIN_ROOT / dependencies), '(?s).*"godot"\s*:\s*\{[^}]*"version"\s*:\s*"([0-9a-z.-]+)".*', '$1')
+export GODOT := LIN_ROOT / ('bin/deps/godot/Godot_v' + godot_version + '_win64_console.exe')
 
 default:
     just --list
@@ -17,9 +18,9 @@ default:
 _binding:
     {{if path_exists(binding_dir / 'lin.toml') == 'true' { '' } else { 'git submodule update --init -- ' + binding_dir } }}
 
-_tools: install _binding (_native-tool 'tools/workspace' 'workspace')
+_tools: install _binding (_native-tool (sdk + 'tools/workspace') 'workspace')
 
-_editor: _tools (_native-tool 'tools/editor' 'lin_editor')
+_editor: _tools (_native-tool (sdk + 'tools/editor') 'lin_editor')
 
 # 用纯 Lin 回放游戏输入并比对原生和 WASM 的每个检查点
 replay *$LIN_ARGS: _tools
@@ -58,7 +59,7 @@ plugin: install
 # 初始化并校验 Godot、Lin 和接口绑定
 setup *$LIN_ARGS: _tools _editor
     {{tool}} setup
-    {{if LIN_ARGS =~ '(^| )--core($| )' { '' } else { 'node tools/editor/package.mjs' } }}
+    {{if LIN_ARGS =~ '(^| )--core($| )' { '' } else { 'node ' + sdk + 'tools/editor/package.mjs' } }}
 
 # 从 ui_*.tscn 的 @lin 节点和 Lin 回调生成强类型绑定及页面清单
 gen-view *$LIN_ARGS: _tools
@@ -71,7 +72,7 @@ index *$LIN_ARGS: _tools
 # 为 VS Code 单独生成开发工程，不构建游戏、不改动密钥
 editor *$LIN_ARGS: _editor
     {{tool}} editor
-    node tools/editor/package.mjs
+    node {{sdk}}tools/editor/package.mjs
 
 # 将本仓库的 Lin 语言和游戏帧调试插件安装到当前 VS Code
 vscode: editor
@@ -83,7 +84,7 @@ test-editor *$LIN_ARGS: _editor
 
 # 通过 LLDB 观察 Windows 固定包函数与真实调用栈，--check 自动验收
 native-debug *$LIN_ARGS: _tools
-    node tools/editor/native.mjs
+    node {{sdk}}tools/editor/native.mjs
 
 # 创建仅用于本地调试的独立 Windows 工程
 debug *$LIN_ARGS: _tools
@@ -136,7 +137,7 @@ build *$LIN_ARGS: _tools
 
 # 保存配置和规则时在本机验签并激活，--check 运行无窗口回归
 dev *$LIN_ARGS: _tools
-    node tools/editor/dev.mjs
+    node {{sdk}}tools/editor/dev.mjs
 
 # 预热后测 50 次真实 LSP、配置和可热更规则的保存预览
 bench-editor $LIN_ARGS: _editor
@@ -156,7 +157,7 @@ device *$LIN_ARGS: _tools
 
 # 验收已生成的 ARM64 独立 QA 包。--rotation 只监听手动转屏，不注入触控
 test-device *$LIN_ARGS:
-    node tests/platforms/android_device.mjs
+    node {{sdk}}tests/platforms/android_device.mjs
 
 # 签发更新，可加 --version 和 --resources-only
 patch *$LIN_ARGS: _tools

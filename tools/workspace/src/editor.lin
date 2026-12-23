@@ -4,7 +4,7 @@ import std.strings
 
 fun SourcePair(source: String, generated: String) -> String {
     Require(Read(source) == Read(generated),"Editor mapping changes source lines: " + source)
-    "[" + Quote(source) + "," + Quote(generated) + "]"
+    "[" + Quote(ProjectRelative(source)) + "," + Quote(generated) + "]"
 }
 
 fun EditorProject(game: Game) -> String {
@@ -24,8 +24,8 @@ fun EditorProject(game: Game) -> String {
     for file in ServiceSources() {
         pairs.Push(SourcePair(file.source,work + "/services/" + file.relative))
     }
-    for file in RequireIo(fs.ListWithExt("framework/bindings",".lin")) {
-        pairs.Push(SourcePair("framework/bindings/" + file,work + "/godot/src/" + file))
+    for file in RequireIo(fs.ListWithExt(SdkPath("framework/bindings"),".lin")) {
+        pairs.Push(SourcePair(SdkPath("framework/bindings/") + file,work + "/godot/src/" + file))
     }
     let patches = g.root + "/versions"
     Clean(patches)
@@ -33,7 +33,7 @@ fun EditorProject(game: Game) -> String {
         var dest = work + "/rules"
         if version.version > 0 {
             dest = patches + "/" + VersionDir(version.version)
-            Copy(RUNTIME + "/rules/lin.toml",dest + "/lin.toml")
+            Copy(RuntimeDir() + "/rules/lin.toml",dest + "/lin.toml")
             InstallRules(version,dest)
         }
         let names = version.sources.Keys()
@@ -89,7 +89,7 @@ fun PrepareEditor(id: String) {
     }
     let map = StageIndex(id,maps)
     Rename(map + ".tmp",map,true)
-    Println("Open godot_lin.code-workspace. Use just index <game> for a manual refresh.")
+    Println("Open "+SdkPath("godot_lin.code-workspace")+". Refresh with just index.")
 }
 
 // Resolve and check every mapping while the source tree is still private.

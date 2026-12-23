@@ -78,7 +78,7 @@ fun CreateStandalone(id: String, orientation: String, output: String) {
 	PrepareGame(game,id,orientation)
 	let sdk = StageSdk(tmp,"")
 	StandaloneSource(id,game,source,sdk)
-	CheckGameLayout(source+"/games/"+id)
+	CheckGameLayout(source)
 	let parent = Parent(dest)
 	if parent.Len() != 2 { RequireIo(fs.EnsureDir(Disk(parent))) }
 	_ = StandalonePath(dest)
@@ -88,7 +88,7 @@ fun CreateStandalone(id: String, orientation: String, output: String) {
 	RemoveTree(tmp)
 	Require(ok, "Cannot create standalone project. Choose a new writable directory: " + dest)
 	Println(dest + " · " + orientation + " · " + Base(sdk))
-	Println("游戏开发规范 " + dest + "/games/" + id + "/" + FRAMEWORK_RULES)
+	Println("游戏开发规范 " + dest + "/" + SDK_PREFIX + FRAMEWORK_RULES)
 	Println("cd " + Quote(dest))
 	Println("just setup")
 	Println("初始化后可查看 " + ViewOutput(id) + "/manifest.json，运行 just gen-view 可单独刷新 UI 绑定。")

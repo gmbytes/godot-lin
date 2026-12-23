@@ -37,7 +37,7 @@ fun Desktop(g: Game, project: String, dest: String, bare: Bool) {
 	let win = g.target == WINDOWS
 	let tpl = ExportTemplate(if win { "windows_release_x86_64.exe" } else { "linux_release.x86_64" })
 	let preset = if win { "Windows Desktop" } else { "Linux" }
-	let cfg = Read(PLATFORMS + "/desktop/export_presets.cfg").Replace("@NAME@", preset).Replace("@TEMPLATE@", Absolute(tpl))
+	let cfg = Read(PlatformsDir() + "/desktop/export_presets.cfg").Replace("@NAME@", preset).Replace("@TEMPLATE@", Absolute(tpl))
 	Write(project + "/export_presets.cfg", cfg)
 	ImportProject(project, Parent(project) + "/import.log")
 	let exe = dest + "/" + g.id + if win { ".exe" } else { ".x86_64" }
@@ -92,7 +92,7 @@ fun Android(g: Game, project: String, dest: String, smoke: Bool, bare: Bool) {
 	let abi = if arm { "arm64-v8a" } else { "x86_64" }
 	let spec = Json(g.path + "/game.json")
 	let tpl = ExportTemplate("android_release.apk")
-	var cfg = Read(PLATFORMS + "/android/export_presets.cfg").Replace("@TEMPLATE@", Absolute(tpl))
+	var cfg = Read(PlatformsDir() + "/android/export_presets.cfg").Replace("@TEMPLATE@", Absolute(tpl))
 	cfg = cfg.Replace("@ARM@", arm.ToString()).Replace("@X64@", (!arm).ToString())
 	let device = g.purpose == "device"
 	cfg = cfg.Replace("@PACKAGE@", Field(spec, "android_id") + if device { ".device" } else if smoke { ".smoke" } else { "" })
@@ -141,7 +141,7 @@ fun WebPage(g: Game) -> String {
 	let h = Integer(height) as F64
 	Require(w > 0.0 && h > 0.0, "Invalid viewport")
 	let title = Field(Json(g.path + "/game.json"), "title").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;")
-	let page = Read(PLATFORMS + "/web/index.html").Replace("@TITLE@", title).Replace("@WIDTH@", width).Replace("@HEIGHT@", height)
+	let page = Read(PlatformsDir() + "/web/index.html").Replace("@TITLE@", title).Replace("@WIDTH@", width).Replace("@HEIGHT@", height)
 	if g.orientation != "" {
 		return page.Replace("@CANVAS_SIZE@","width:100vw; height:100dvh;").Replace("@RESIZE@","2")
 	}
@@ -168,7 +168,7 @@ fun Compact(project: String) {
 }
 
 fun ExportWebPack(project: String, output: String) {
-	Copy(PLATFORMS + "/web/export_presets.cfg", project + "/export_presets.cfg")
+	Copy(PlatformsDir() + "/web/export_presets.cfg", project + "/export_presets.cfg")
 	ImportProject(project, Parent(project) + "/import.log")
 	// Import rebuilds the registry without hidden .godot entries. The separate
 	// export process also needs the editor-only LinHost when packing scenes.

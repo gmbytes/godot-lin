@@ -300,13 +300,38 @@ if let .Some(item) = game.tables.items.Get(1002) {
 
 这里的 SDK 是 Godot-Lin 框架的版本快照，包含运行时、绑定、模板和构建工具。游戏留在当前仓库的 `games/my_game/` 下时直接使用工作区源码，运行 `just test my_game` 即可。只有希望游戏单独管理代码和框架版本时才需要独立 SDK。
 
-新游戏直接用 `just new my_game --orientation portrait --output ../my_game` 创建。进入 `../my_game` 后依次运行 `just setup`、`just test`、`just run`。该目录可以单独纳入版本控制。命令不会初始化 Git、配置远端或复制原仓库的密钥。
+新游戏直接用 `just new my_game --orientation portrait --output ../my_game` 创建。进入 `../my_game` 后依次运行 `just setup`、`just test-editor`、`just run`。该目录可以单独纳入版本控制。命令不会初始化 Git、配置远端或复制原仓库的密钥。
 
-`--output` 相对框架根目录解析。可以用 `../projects/mobile/client` 或 `"../../我的游戏/client app"`，最后一级目录必须尚未存在，游戏 ID 仍取自 `just new` 的第一个参数。独立工程恢复版本时读取自己目录下的文件，不依赖创建它的仓库位置。搬家时带上整个独立仓库，在新目录执行 `just setup` 恢复依赖和索引，再运行 `just test`。开发密钥存放于忽略的 `keys/`，需要沿用签名时单独安全保管。
+`--output` 相对框架根目录解析。可以用 `../projects/mobile/client` 或 `"../../我的游戏/client app"`，最后一级目录必须尚未存在，游戏 ID 仍取自 `just new` 的第一个参数。独立工程恢复版本时读取自己目录下的文件，不依赖创建它的仓库位置。搬家时带上整个独立仓库，在新目录执行 `just setup` 恢复依赖和索引，再运行 `just test-editor`。开发密钥存放于忽略的 `keys/`，需要沿用签名时单独安全保管。
 
-若要在切换版本前试用当前工作区的改动，在框架根目录执行 `just update-framework ../my_game`。该命令通过 `framework.lock.json` 找到独立工程，在 `games/` 里选择唯一一款游戏。它在框架的临时目录里验证，无需修改游戏的锁文件和生成目录。多款游戏时请直接指定含 `game.json` 的子目录，例如 `../my_game/games/my_game`。试跑通过后按下方流程升级。
+独立游戏直接放在工程根目录。以 `my_game` 为例，首次运行 `just setup` 后的主要目录如下。
 
-工程按当前工作区的框架源码生成 SDK，使用 `0.0.0-local` 加压缩包 SHA-256 的前 12 位作为快照版本。锁文件校验完整摘要。请将 `framework.lock.json`、`vendor/` 内的 ZIP 与 JSON、`bootstrap/`、`justfile` 和游戏源码一起提交。首次运行 `just setup` 会恢复受管目录，准备编译器、Godot 和编辑索引。
+```text
+my_game/
+  game.json
+  justfile
+  game/                       Lin 入口、模块、状态和基线规则
+  godot/                      主场景和 Godot 项目设置
+  hot/                        可更新的规则
+  resources/                  配置、语言和资源
+  tests/                      游戏测试
+  thirdparty/godot-lin/
+    framework_rules.md        团队维护的规范，升级与回退保留
+    framework.lock.json       当前 SDK 版本及摘要
+    bootstrap/                还原和校验 SDK 的工具
+    vendor/                   原始版本包和清单
+    framework/                以下由 just setup 恢复
+    plugins/
+    tools/
+    tests/                    框架测试
+    docs/
+    sdk.just
+    godot_lin.code-workspace
+```
+
+工程使用 `0.0.0-local` 加压缩包 SHA-256 的前 12 位标记当前工作区快照，锁文件校验完整摘要。将游戏源码、根目录的 `justfile`、`thirdparty/godot-lin/` 下的规范、版本锁、引导工具和 `vendor/` 包一起提交。Git 忽略自动恢复的框架文件。编译器、Godot、索引及构建产物仍在根目录的 `bin/`。
+
+若要试用当前工作区的改动，在框架根目录执行 `just update-framework ../my_game`。工具读取工程根目录的 `game.json`，在临时副本中验证。带版本锁的工程拒绝 `--apply`，请在独立工程内按下方流程升级。
 
 Windows 使用发行版的 Lin 编译器。升级和回滚在临时目录中校验发行包，复用本机已下载的编译器和 Godot 压缩包，无需克隆 Lin 源码。测试密钥、存档和游戏副本各自独立。
 
@@ -319,9 +344,9 @@ just test-sdk tower
 just test-sdk tower --wechat
 ```
 
-`bin/dist/framework-<版本>.zip` 和同名 JSON 描述一个版本。`bin/dist/<id>_source_<版本>.zip` 只携带指定游戏、引导工具、`framework.lock.json` 和 `vendor/` 中的 SDK。将游戏源码归档解压到独立目录。首次运行 `just setup` 恢复框架并安装依赖，然后使用 `just test`、`just run`。应用层的命令默认使用导出时的游戏 ID。可以用 `just editor` 生成 VS Code 工作区，`just vscode` 安装语言和帧调试扩展。主仓的 `just bundle` 源码归档始终跳过整个 `games/`。
+`bin/dist/framework-<版本>.zip` 和同名 JSON 描述一个版本。`bin/dist/<id>_source_<版本>.zip` 采用与 `just new --output` 相同的布局，携带指定游戏、引导工具、版本锁和 SDK 快照。将游戏源码归档解压到独立目录。首次运行 `just setup` 恢复框架并安装依赖，然后使用 `just test-editor`、`just run`。应用层的命令默认使用导出时的游戏 ID。用 `just editor` 刷新索引，打开 `thirdparty/godot-lin/godot_lin.code-workspace` 编辑项目。用 `just vscode` 安装语言和帧调试扩展。主仓的 `just bundle` 源码归档始终跳过整个 `games/`。
 
-升级时把**来自可信来源**的下一版 ZIP 和 JSON 一起放到独立仓库的 `vendor/`，保留原版本。摘要用于一致性检查，不证明分发者身份。
+升级时把**来自可信来源**的下一版 ZIP 和 JSON 一起放到独立仓库的 `thirdparty/godot-lin/vendor/`，保留原版本。摘要用于一致性检查，不证明分发者身份。
 
 ```powershell
 just upgrade-framework 0.2.0-preview

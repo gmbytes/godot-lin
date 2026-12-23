@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
-import {read} from '../../tools/shared/host.mjs'
+import {sdkPrefix,read} from '../../tools/shared/host.mjs'
 
 // Instantiate the shipped host and exercise the WASM imports at their real boundary.
 async function service(t, extra={}) {
@@ -27,7 +27,7 @@ async function service(t, extra={}) {
         })
     }
     const context=vm.createContext({wx,ArrayBuffer,Uint8Array,TextEncoder})
-    vm.runInContext(read('framework/platforms/web/lin_host.js'),context)
+    vm.runInContext(read(sdkPrefix+'framework/platforms/web/lin_host.js'),context)
     const memory=new ArrayBuffer(65536)
     let env
     const add=value=>{ const id=labels.size+1; labels.set(id,value); return id }
@@ -161,7 +161,7 @@ test('WeChat user files enforce scope, lengths, temporary rename and owned byte 
 
 test('typed Web and WeChat calls check layouts, borrowed slots, results and cleanup',async ()=>{
     const context=vm.createContext({})
-    vm.runInContext(read('framework/platforms/web/lin_host.js'),context)
+    vm.runInContext(read(sdkPrefix+'framework/platforms/web/lin_host.js'),context)
     const lin=new ArrayBuffer(4096), engine=new ArrayBuffer(4096)
     const bytes=new Uint8Array(lin), decode=b=>new TextDecoder().decode(b)
     const text=(ptr,s)=>bytes.set(new TextEncoder().encode(s),ptr)

@@ -262,8 +262,8 @@ fun ProbeResourceUpdates(project: Game) {
 	Patch(probe,-1,true)
 	if probe.platform == "wechat" {
 		Write(probe.root + "/page.html",WebPage(probe))
-		Run("node",["tests/platforms/wechat.mjs","updates",probe.id,probe.root,project.path],"","")
+		Run("node",[SdkPath("tests/platforms/wechat.mjs"),"updates",probe.id,probe.root,project.path],"","")
 	} else {
-		Run("node",["tests/platforms/web_updates.mjs",probe.root],"","")
+		Run("node",[SdkPath("tests/platforms/web_updates.mjs"),probe.root],"","")
 	}
 }

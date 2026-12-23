@@ -53,7 +53,7 @@ fun PreviewMigration(id: String,requested: String) {
 	let current = cfg.Get("features") ?? .Null
 	let enabled: List[String] = []
 	for item in Items(current) { enabled.Push(Text(item)) }
-	let spec = Json(FRAMEWORK + "/features.json")
+	let spec = Json(SdkPath("framework/features.json"))
 	if !current.IsNull() && !JsonArray(current) {
 		conflicts = true
 		Println("! features must be an array. Preserve existing values when resolving this conflict.")

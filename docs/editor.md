@@ -8,7 +8,7 @@ just vscode
 code godot_lin.code-workspace
 ```
 
-工作区与独立 SDK 的语言服务都使用项目锁定的 Lin 0.20.2。Just 和语言服务代理为子进程设置 `LIN_TOOLCHAIN=local`，避免机器上的其他工具链接管编译和诊断。升级后运行 `just lin version` 与 `just test-editor tower` 核对当前工作区。独立工程直接运行 `just test-editor`。
+工作区与独立 SDK 的语言服务都使用项目锁定的 Lin 0.20.2。Just 和语言服务代理为子进程设置 `LIN_TOOLCHAIN=local`，避免机器上的其他工具链接管编译和诊断。升级后运行 `just lin version` 与 `just test-editor tower` 核对当前工作区。独立工程直接运行 `just test-editor`。完成 `just setup` 后，打开 `thirdparty/godot-lin/godot_lin.code-workspace`，工作区指向游戏根目录。
 
 ## 改动源码
 

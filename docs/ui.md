@@ -9,7 +9,7 @@
 | 需要访问 `^Game` 的信号或生命周期 | `game/features/bag/controller.lin` |
 | 库存结算和校验 | `game/features/bag/model.lin` |
 
-`just new my_game --orientation portrait` 创建空场景，已挂载 `UIRoot`、`SceneRoot` 和 `Runtime`。初次启动只有背景。独立工程可用 `just new my_game --orientation portrait --output ../my_game`。在新目录运行 `just setup`，到 `games/my_game/` 中编辑源文件。独立工程的命令省略游戏 ID。
+`just new my_game --orientation portrait` 创建空场景，已挂载 `UIRoot`、`SceneRoot` 和 `Runtime`。初次启动只有背景。独立工程可用 `just new my_game --orientation portrait --output ../my_game`。在新目录运行 `just setup`，直接编辑根目录下的 `game/` 和 `godot/`。独立工程的命令省略游戏 ID。
 
 工作区新游戏首次建立编辑器索引时就会生成 `bin/games/my_game/generated/ui/manifest.json`，独立工程在运行 `just setup` 后生成。`just setup --core` 跳过编辑器索引。空工程的 `pages` 是空数组，可以先从 `signals.Button` 查按钮回调，或从 `sharedPages` 选择共享页面。无需创建 `ui.json` 或配置 Unique Name。
 

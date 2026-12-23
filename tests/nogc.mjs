@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import {spawnSync} from 'node:child_process'
-import {files,inside,read,write} from '../tools/shared/host.mjs'
+import {sdkPrefix,files,inside,read,write} from '../tools/shared/host.mjs'
 
 const [compiler,dir]=process.argv.slice(2)
 assert(/^tmp_\d+$/.test(path.basename(dir)))
@@ -12,7 +12,7 @@ inside('bin/godot-api',dir)
 // must survive staging byte-for-byte, including on Windows with CRLF checkouts.
 for (const source of ['native.lin','nodes.lin','instances.lin','signals.lin','lifecycle.lin']) {
     const origin=source==='lifecycle.lin'?'framework/bindings':'plugins/godot-lin-binding/src'
-    const content=fs.readFileSync(path.join(origin,source))
+    const content=fs.readFileSync(path.join(sdkPrefix,origin,source))
     for (const target of [dir,path.join(dir,'wasm')])
         assert.deepEqual(fs.readFileSync(path.join(target,'godot/src',source)),content,source)
 }

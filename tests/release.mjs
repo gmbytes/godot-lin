@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {generateKeyPairSync,sign} from 'node:crypto'
 import {spawnSync} from 'node:child_process'
-import {files,json,read,root,save,sha,spec,temporary,write} from '../tools/shared/host.mjs'
+import {sdkPrefix,files,json,read,root,save,sha,spec,temporary,write} from '../tools/shared/host.mjs'
 import {selection,verifySelection} from './release/selection.mjs'
 import {checkFeed,checkManifest} from './release/feed.mjs'
 
@@ -180,7 +180,7 @@ test('channel CLI accepts an external fixture key and refuses one in the project
         const env={...process.env,...defaults,LIN_SIGNING_KEY:key,LIN_RELEASE_TTL:'3600',LIN_RELEASE_ISSUED_MS:'0'}
         env.LIN_TEST_RELEASE=path.relative(root,tmp).replaceAll('\\','/')
         env.LIN_TEST_ACTION=action
-        const r=spawnSync(env.LIN,['test','tools/workspace','-f','TestReleaseFixture','--no-cache'],
+        const r=spawnSync(env.LIN,['test',sdkPrefix+'tools/workspace','-f','TestReleaseFixture','--no-cache'],
             {env,windowsHide:true,encoding:'utf8'})
         if (r.error) throw r.error
         return {status:r.status,stderr:r.stdout+r.stderr}

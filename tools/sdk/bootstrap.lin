@@ -26,7 +26,7 @@ fun LoadKit(lock: String, dir: String) -> Kit {
 		let c = sum.ByteAt(i)
 		Require(c.IsAsciiDigit() || (c >= b'a' && c <= b'f'),"Bad SDK hash")
 	}
-	let vendor = "vendor/framework-"+version+".zip"
+	let vendor = SDK_PREFIX+"vendor/framework-"+version+".zip"
 	let cache = "bin/sdk/"+sum+".zip"
 	SafePath(vendor)
 	SafePath(cache)
@@ -34,63 +34,64 @@ fun LoadKit(lock: String, dir: String) -> Kit {
 	Require(fs.Exists(archive) && Digest(archive) == sum,"Missing or modified SDK archive " + version)
 	if !fs.Exists(cache) { Copy(archive,cache) }
 	Require(Digest(cache) == sum,"Bad local SDK cache")
-	UnpackKit(cache,dir)
-	let files = SdkHashes(dir)
-	let text = DescribeSdk(dir,version,sum,files)
+	let source = dir+"/"+SDK_DIR
+	UnpackKit(cache,source)
+	let files = SdkHashes(source)
+	let text = DescribeSdk(source,version,sum,files)
 	ValidateSdkLock(spec,ParseJson(text,lock))
 	Kit{dir:dir; version:version; lock:text; files:files}
 }
 
 fun VerifyKit(kit: Kit, restore: Bool) {
 	// 先检查现有文件，只有全部匹配才允许恢复缺失的文件。
-	for root in SdkRoots() {
+	for entry in SdkRoots() {
+		let root = SDK_PREFIX+entry
 		SafePath(root)
 		if !fs.Exists(root) { continue }
 		let names = if fs.IsDir(root) { Files(root,[]) } else { [root] }
 		for name in names {
-			Require(kit.files.GetOr(name,"") == Digest(name),"Local SDK modification: " + name)
+			let relative = name.Slice(SDK_PREFIX.Len(),name.Len())
+			Require(kit.files.GetOr(relative,"") == Digest(name),"Local SDK modification: " + relative)
 		}
 	}
 	for name in kit.files.Keys() {
-		SafePath(name)
-		if fs.Exists(Disk(name)) { continue }
+		let dest = SDK_PREFIX+name
+		SafePath(dest)
+		if fs.Exists(Disk(dest)) { continue }
 		Require(restore,"Run just setup to restore the locked SDK")
-		Copy(kit.dir+"/"+name,name)
-		Require(Digest(name) == kit.files.GetOr(name,""),"SDK restore failed " + name)
+		Copy(kit.dir+"/"+dest,dest)
+		Require(Digest(dest) == kit.files.GetOr(name,""),"SDK restore failed " + name)
 	}
 }
 
 fun CallSdk(dir: String, task: String, args: List[String]) {
-	let pass = ["--justfile","sdk.just",task]
+	let pass = ["--working-directory",".","--justfile",SDK_PREFIX+"sdk.just",task]
 	for arg in args { if arg != "" { pass.Push(arg) } }
 	Run("just",pass,dir,"")
 }
 
-fun GameSources(games: List[String]) -> Map[String,String] {
+// Include authored inputs and validated table exports, never build output or signing keys.
+fun GameSources() -> Map[String,String] {
 	let files: Map[String,String] = Map.New()
-	SafePath("games")
-	for id in Entries("games") {
-		Require(ValidID(id),"Invalid game ID")
-		let dir = "games/"+id
-		SafePath(dir)
-		if !fs.Exists(dir+"/game.json") { continue }
-		games.Push(id)
-		let skip = [".lin",".git",".godot","export_credentials.cfg",dir+"/godot/addons/godot_lin"]
-		for name in Files(dir,skip) { files.Set(name,Digest(name)) }
+	let skip = [".lin",".git",".godot","export_credentials.cfg","godot/addons/godot_lin"]
+	for name in ["game.json",SDK_PREFIX+FRAMEWORK_RULES,"game","godot","hot","resources","tests","tools","bin/config"] {
+		SafePath(name)
+		if !fs.Exists(name) { continue }
+		if fs.IsDir(name) {
+			for file in Files(name,skip) { files.Set(file,Digest(file)) }
+		} else { files.Set(name,Digest(name)) }
 	}
-	Require(games.Len() > 0,"No game to verify")
 	files
 }
 
 fun VerifyCandidate(kit: Kit) {
 	let stage = kit.dir
-	let games: List[String] = []
-	let before = GameSources(games)
+	let before = GameSources()
+	let id = Field(Json("game.json"),"product")
+	Require(ValidID(id),"Invalid game ID")
 	for name in before.Keys() { Copy(name,stage+"/"+name) }
-	for file in [".gitignore",".gitmodules",".gitattributes","AGENTS.md","README.md","LICENSE","justfile"] {
-		Copy(file,stage+"/"+file)
-	}
-	let manifest = Json(stage+"/plugins/third-party/dependencies.json")
+	Write(stage+"/"+SDK_PREFIX+SDK_LOCK,kit.lock)
+	let manifest = Json(stage+"/"+SDK_PREFIX+"plugins/third-party/dependencies.json")
 	for key in ["lin","godot"] {
 		let name = Base(Field(manifest.Get(key) ?? .Null,"windows_url"))
 		Require(ArchiveName(name),"Unsafe SDK dependency")
@@ -103,24 +104,22 @@ fun VerifyCandidate(kit: Kit) {
 	process.Set("LIN_RELEASE_CHANNEL","local")
 	process.Set("LIN_SIGNING_KEY","")
 	CallSdk(stage,"setup",["--core"])
-	for id in games {
-		CallSdk(stage,"validate",[id])
-		CallSdk(stage,"test",[id])
-	}
-	let after = GameSources([])
+	CallSdk(stage,"validate",[id])
+	CallSdk(stage,"test",[id])
+	let after = GameSources()
 	Require(before.Keys().Len() == after.Keys().Len(),"Game sources changed during upgrade")
 	for name in before.Keys() {
 		Require(after.GetOr(name,"") == before.GetOr(name,""),"Game source changed " + name)
 	}
 	for name in kit.files.Keys() {
-		Require(Digest(stage+"/"+name) == kit.files.GetOr(name,""),"SDK changed during verification: " + name)
+		Require(Digest(stage+"/"+SDK_PREFIX+name) == kit.files.GetOr(name,""),"SDK changed during verification: " + name)
 	}
 }
 
 fun SwitchKits(old: Kit, next: Kit, backup: String) {
 	VerifyKit(old,false)
 	Dir(backup)
-	let stage = next.dir
+	let stage = next.dir+"/"+SDK_DIR
 	Write(stage+"/"+SDK_PREVIOUS,old.lock)
 	Write(stage+"/"+SDK_LOCK,next.lock)
 	let names = SdkRoots()
@@ -128,17 +127,18 @@ fun SwitchKits(old: Kit, next: Kit, backup: String) {
 	names.Push(SDK_LOCK)
 	let moves: List[String] = []
 	for name in names {
-		SafePath(name)
-		if fs.Exists(name) {
-			if !TryRename(name,backup+"/"+name,false) { break }
-			moves.Push(name)
+		let dest = SDK_PREFIX+name
+		SafePath(dest)
+		if fs.Exists(dest) {
+			if !TryRename(dest,backup+"/"+name,false) { break }
+			moves.Push(dest)
 			moves.Push(backup+"/"+name)
 		}
-		if !TryRename(stage+"/"+name,name,false) { break }
+		if !TryRename(stage+"/"+name,dest,false) { break }
 		moves.Push(stage+"/"+name)
-		moves.Push(name)
+		moves.Push(dest)
 	}
-	if moves.Len() > 0 && moves[moves.Len()-1] == SDK_LOCK { return }
+	if moves.Len() > 0 && moves[moves.Len()-1] == SDK_PREFIX+SDK_LOCK { return }
 	for moves.Len() > 0 {
 		let n = moves.Len()
 		Require(TryRename(moves[n-1],moves[n-2],false),"Recovery files retained in " + backup)
@@ -170,7 +170,7 @@ pub fun Main() -> I64 {
 	for value in os.Env("SDK_ARGS").Split(" ") { if value != "" { pass.Push(value) } }
 	let lock = BuildLock("sdk_change")
 	let tmp = Temp("bin/sdk")
-	let old = LoadKit(SDK_LOCK,tmp+"/current")
+	let old = LoadKit(SDK_PREFIX+SDK_LOCK,tmp+"/current")
 	if cmd == "exec" || cmd == "setup" {
 		VerifyKit(old,cmd == "setup")
 		RemoveTree(tmp)
@@ -192,7 +192,7 @@ pub fun Main() -> I64 {
 	if apply { _ = pass.Pop() }
 	Require(if upgrade { pass.Len() == 1 && SdkVersion(pass[0]) } else { pass.Len() == 0 },"Supply a version and optionally --apply")
 	let path = if upgrade { "vendor/framework-"+pass[0]+".json" } else { SDK_PREVIOUS }
-	let next = LoadKit(path,tmp+"/candidate")
+	let next = LoadKit(SDK_PREFIX+path,tmp+"/candidate")
 	Require(!upgrade || next.version == pass[0],"Unexpected SDK version")
 	CompareKits(old,next)
 	if apply && old.lock != next.lock {

@@ -56,7 +56,7 @@ lin-xlsx-config/bin/server/
   config.json                服务器全部可见表，目标可改
 ```
 
-同仓游戏指向 `godot-lin/games/<id>`。独立工程指向 `<工程目录>/games/<id>`。框架的 `bin/games/` 保存临时构建和平台产物，生成类型和数据归各游戏所有。清理游戏的 `bin/` 或重新检出后需恢复匹配的客户端制品或重新导出。运行中的正式包使用已签名的资源，无需访问开发目录或 Excel。
+同仓游戏指向 `godot-lin/games/<id>`。独立工程指向 `<工程目录>`。框架的 `bin/games/` 保存临时构建和平台产物，生成类型和数据归各游戏所有。清理游戏的 `bin/` 或重新检出后需恢复匹配的客户端制品或重新导出。运行中的正式包使用已签名的资源，无需访问开发目录或 Excel。
 
 ## 2. 新游戏接入
 
@@ -66,7 +66,7 @@ lin-xlsx-config/bin/server/
 |---|---|---|
 | Tower | `../godot-lin/examples/tower` | 在 `godot-lin` 执行 `just dev tower` |
 | 同仓游戏 | `../godot-lin/games/<id>` | 在 `godot-lin` 执行 `just dev <id>` |
-| 独立游戏 | `../<工程目录>/games/<id>` | 在独立工程根目录执行 `just setup` 后运行 `just dev` |
+| 独立游戏 | `../<工程目录>` | 在独立工程根目录执行 `just setup` 后运行 `just dev` |
 
 在 `lin-xlsx-config` 目录执行 `just export`，持续监听则执行 `just watch`。若每款游戏单独保存设置，传入 `--config <设置文件>`，其中的路径相对于该文件。
 

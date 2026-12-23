@@ -3,7 +3,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {paths} from '../../tools/editor/preview.mjs'
-import {files,read,write,save,run,temporary,inside,json,digest,spec} from '../../tools/shared/host.mjs'
+import {sdkPrefix,files,read,write,save,run,temporary,inside,json,digest,spec} from '../../tools/shared/host.mjs'
 import {pressDuration,resolveTap} from '../platforms/touch.mjs'
 
 const id=(process.env.LIN_ARGS||'').trim()
@@ -23,8 +23,8 @@ try {
     const source=(file,name)=>put(name,read(file))
     put('services/lin.toml','[package]\nlin="='+spec.lin.version+'"\nname="services"\nversion="0.1.0"\nentry="."\nbare=true\n')
     put('lin.toml','[package]\nlin="='+spec.lin.version+'"\nname="layout_checks"\nversion="0.1.0"\nentry="src"\n[dependencies]\nservices={path="./services"}\n')
-    for (const file of ['layout','transform','safe_area','orientation','tracks','viewport','nine_slice']) source('framework/game/ui/internal/'+file+'.lin','services/'+file+'.lin')
-    source('framework/game/ui/internal/anchor.lin','services/anchor.lin')
+    for (const file of ['layout','transform','safe_area','orientation','tracks','viewport','nine_slice']) source(sdkPrefix+'framework/game/ui/internal/'+file+'.lin','services/'+file+'.lin')
+    source(sdkPrefix+'framework/game/ui/internal/anchor.lin','services/anchor.lin')
     let points=0, expected=0, mountedAssisted=0
     if (id) {
         const game=paths(id)
@@ -36,8 +36,8 @@ try {
         mountedAssisted=recipe.mount_assisted ?? null
         assert(Number.isInteger(points) && points>=0 && Number.isInteger(expected))
     } else put('src/game_check.lin','@file:NoGC\nimport services\nfun GameLayout(a:services.LayoutSnapshot,portrait:Bool) -> I64 { 0 }\n')
-    source('tests/layout/probe.lin','src/probe.lin')
-    source('tests/layout/mount.lin','src/mount.lin')
+    source(sdkPrefix+'tests/layout/probe.lin','src/probe.lin')
+    source(sdkPrefix+'tests/layout/mount.lin','src/mount.lin')
     put('src/windows.lin','@file:NoGC\n'+['Width','Height'].map((name,axis)=>'fun '+name+'(i:I64) -> F64 { let values:Array[I64,'+sizes.length+']=['+sizes.map(s=>s[axis]).join(',')+']; values[i] as F64 }').join('\n')+'\n')
     // Game-owned modules may create persistent state at startup. The shared
     // layout, in contrast, must link with no Lin managed runtime at all.

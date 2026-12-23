@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {root,exists} from '../../tools/shared/host.mjs'
+import {root,sdkPrefix,exists} from '../../tools/shared/host.mjs'
 import {frame,decode} from '../../tools/editor/protocol.mjs'
 
-const child = spawn(process.execPath,['tools/editor/adapter.mjs'],{windowsHide:true,stdio:['pipe','pipe','inherit']})
+const child = spawn(process.execPath,[sdkPrefix+'tools/editor/adapter.mjs'],{windowsHide:true,stdio:['pipe','pipe','inherit']})
 const exit = once(child,'exit')
 const timer = setTimeout(()=>{ child.stdin.end(); throw Error('Debug adapter timeout') },30000)
 let sequence=0

@@ -1,6 +1,6 @@
 # 构建与发布约定
 
-- 修改游戏前先阅读该游戏 `game.json` 同级的 `framework_rules.md` 及其项目补充约定。未附带规范的工程参照 `docs/framework_rules.md`。框架升级时保留游戏自己的规范。
+- 修改游戏前先阅读游戏开发规范及其项目补充约定。工作区游戏读取 `game.json` 同级的 `framework_rules.md`，独立工程读取 `thirdparty/godot-lin/framework_rules.md`。未附带规范的工程参照框架的 `docs/framework_rules.md`。框架升级时保留游戏自己的规范。
 - 构建、打包、发布及工具安装统一由根目录 `justfile` 提供命令。拆分流程时使用 `.just`，独立工程生成的命令也遵守此规则。
 - 项目自有脚本只使用 Just。禁止新增或内嵌 Shell、PowerShell、批处理、Python、Node.js 等构建或发布脚本。Just 每行直接调用工具，使用依赖、表达式和导出的参数组织任务。
 - 文件处理、校验、签名、平台适配等复杂逻辑用编译后的 Lin 工具实现。外部程序按参数调用，禁止拼接命令解释器脚本。

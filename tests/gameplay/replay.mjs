@@ -1,13 +1,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
-import {read,write,save,run,json,exists,files,temporary,digest,spec} from '../../tools/shared/host.mjs'
+import {gameFolder,read,write,save,run,json,exists,files,temporary,digest,spec} from '../../tools/shared/host.mjs'
 
 const id=process.env.LIN_ARGS?.trim()
 assert.match(id??'',/^[a-z][a-z0-9_]{0,47}$/,'Usage: just replay <game>')
-const projects=['examples/'+id,'games/'+id].filter(p=>exists(p+'/game.json'))
-assert.equal(projects.length,1,'Unknown or ambiguous game')
-const dir=projects[0]
+const dir=gameFolder(id)
 const recipe=json(dir+'/tests/replay.json')
 const checks=recipe.expected.flat()
 assert(checks.length && checks.every(Number.isSafeInteger))

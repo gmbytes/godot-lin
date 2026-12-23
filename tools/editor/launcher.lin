@@ -1,10 +1,14 @@
 //! VS Code's Lin extension accepts an executable path without additional arguments.
 import std.os
+import std.fs
 import process
 
 pub fun Main() -> I64 {
     let args = os.Args()
-    if args.Len() == 2 && args[1] == "lsp" { return process.Run("node", ["tools/editor/language.mjs"]) }
+    if args.Len() == 2 && args[1] == "lsp" {
+        let sdk = if fs.Exists("thirdparty/godot-lin/framework.lock.json") { "thirdparty/godot-lin/" } else { "" }
+        return process.Run("node", [sdk+"tools/editor/language.mjs"])
+    }
     if args.Len() == 2 && args[1] == "test" { return process.Run("just", ["unit"]) }
     if args.Len() == 2 && args[1] == "version" { return process.Run("just", ["lin", "version"]) }
     Println("Use just lin <command> for the compiler.")

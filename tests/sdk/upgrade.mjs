@@ -12,6 +12,7 @@ assert(opts.length===0 || opts.length===1 && opts[0]==='--wechat','just test-sdk
 const game=paths(id)
 const tmp=temporary('bin/cache','sdk_')
 const dir=tmp.dir+'/repo'
+const sdk=dir+'/thirdparty/godot-lin'
 const run=(args,match)=>{
     const child=spawnSync('just',args,{cwd:dir,windowsHide:true,encoding:'utf8',timeout:240000,
         env:{...process.env,LIN_RELEASE_CHANNEL:'local',LIN_GAME_WECHAT_APPID:'touristappid',LIN_GAME_WEB_TEMPLATE:'bin/deps/templates/lin_compact_2d',APPDATA:dir+'/bin/appdata'}})
@@ -37,12 +38,14 @@ function kit(vendor,version,mutate) {
     lock.components.framework=sum('framework')
     save(base+'.json',{...lock,version,files:items.length,sha256:digest(base+'.zip')})
 }
-const hashGame=base=>new Map([...files(base,generated)].map(([file,name])=>[file,digest(name)]))
+const hashGame=base=>new Map([...files(base,name=>generated(name) ||
+    name==='keys' || name.startsWith('bin/') && name!=='bin/config' && !name.startsWith('bin/config/') ||
+    name.startsWith('thirdparty/godot-lin/') && name!=='thirdparty/godot-lin/framework_rules.md')].map(([file,name])=>[file,digest(name)]))
 const before=hashGame(game)
 try {
     const bundle=process.argv[2]
     for(const [name,entry] of readZip(bundle)) {
-        assert(!/^(bin|keys|data|examples|framework|tools|plugins)\//.test(name))
+        assert(!/^(?:(?:keys|data|examples|games|framework|plugins|vendor|bootstrap)\/|bin\/(?!config\/))/.test(name))
         write(inside(dir,dir+'/'+name),entry.read())
     }
     fs.mkdirSync(dir+'/bin/deps/downloads',{recursive:true})
@@ -52,30 +55,33 @@ try {
     }
     // Windows and Web must work without a source checkout or locally rebuilt compiler.
     const compilerSource=dir+'/bin/deps/sources/lin_'+spec.lin.version.replaceAll('.','_')
-    const src=dir+'/games/'+id
-    const rules=src+'/framework_rules.md'
+    const src=dir
+    const rules=sdk+'/framework_rules.md'
     const gameRules=game+'/framework_rules.md'
     assert.equal(read(rules),read(fs.existsSync(gameRules)?gameRules:'docs/framework_rules.md'))
-    assert(read(dir+'/README.md').includes('](games/'+id+'/framework_rules.md)'))
+    assert(read(dir+'/README.md').includes('](thirdparty/godot-lin/framework_rules.md)'))
     write(rules,read(rules)+'\n团队补充约定\n')
     const old=hashGame(src)
-    const vendor=dir+'/vendor'
-    const active=()=>json(dir+'/framework.lock.json').version
+    const vendor=sdk+'/vendor'
+    const active=()=>json(sdk+'/framework.lock.json').version
     run(['setup','--core'])
-    assert.equal(digest(dir+'/framework/license.txt'),digest('LICENSE'))
-    assert.equal(json(dir+'/framework.lock.json').lin,spec.lin.version)
+    for(const name of ['games','docs','framework','plugins','bootstrap','vendor','tests/runtime','framework.lock.json','framework_rules.md'])
+        assert(!fs.existsSync(dir+'/'+name),name)
+    assert(fs.existsSync(sdk+'/tests/runtime/common.lin'))
+    assert.equal(digest(sdk+'/framework/license.txt'),digest('LICENSE'))
+    assert.equal(json(sdk+'/framework.lock.json').lin,spec.lin.version)
     const compilerVersion='lin '+spec.lin.version+' (x86_64-windows)'
     assert(run(['lin','version']).split(/\r?\n/).includes(compilerVersion),compilerVersion)
     // Run the public entry point twice in sequence. A compiler cache or a probe
     // in the locked plugin tree makes even a clean SDK fail its next command.
-    const binding=dir+'/plugins/godot-lin-binding'
-    if(fs.existsSync(dir+'/plugins/godot-lin-for-mini-game/lin.toml')) run(['plugin'])
+    const binding=sdk+'/plugins/godot-lin-binding'
+    if(fs.existsSync(sdk+'/plugins/godot-lin-for-mini-game/lin.toml')) run(['plugin'])
     const unit=run(['unit'])
     assert.match(unit,/BINDING_PASS wasm32-none/)
     assert.match(unit,/PASS x86_64-windows --bare without hosted\.lin/)
     for(const folder of ['.lin','bin']) assert(!fs.existsSync(binding+'/'+folder),folder)
     for(const project of ['tools/workspace','tools/editor','plugins/godot-lin-binding/tools/bindgen','plugins/godot-lin-for-mini-game'])
-        assert(!fs.existsSync(dir+'/'+project+'/.lin/cache'),project+' wrote to the locked SDK')
+        assert(!fs.existsSync(sdk+'/'+project+'/.lin/cache'),project+' wrote to the locked SDK')
     run(['check'])
     const pluginSource=binding+'/src/resources.lin'
     const originalPlugin=read(pluginSource)
@@ -171,11 +177,11 @@ try {
     const hasMount=features.includes('ui_mount')
     const shell='framework/game/ui/assets/mount/ui_root.tscn'
     const generatedRoot=src+'/godot/addons/godot_lin/ui/mount/ui_root.tscn'
-    const initialRoot=read(dir+'/'+shell)
+    const initialRoot=read(sdk+'/'+shell)
     const updatedRoot=initialRoot.replace('layer = 10','layer = 10\nmetadata/sdk_revision = 2')
     assert.notEqual(initialRoot,updatedRoot)
     if(hasMount) assert.equal(read(generatedRoot),initialRoot)
-    const originalPage=read(dir+'/'+shared)
+    const originalPage=read(sdk+'/'+shared)
     const updatedPage=originalPage.replace('text = "Settings"','text = "Settings (updated)"')
     assert.notEqual(originalPage,updatedPage)
     if(hasSettings) assert.equal(read(generatedPage),originalPage)
@@ -187,7 +193,7 @@ try {
     const report=run(['upgrade-framework','0.0.2'])
     assert(report.includes('upgrade_probe.lin') && report.includes(shared) && report.includes(shell))
     assert.equal(active(),'0.0.1')
-    const changed=dir+'/framework/features.json'
+    const changed=sdk+'/framework/features.json'
     const original=read(changed)
     write(changed,original+'\n')
     run(['upgrade-framework','0.0.2','--apply'],/Local SDK modification/)
@@ -197,7 +203,7 @@ try {
     assert.equal(active(),'0.0.2')
     assert(!fs.readdirSync(dir+'/bin/sdk').some(name=>name.startsWith('tmp_') && fs.existsSync(dir+'/bin/sdk/'+name+'/candidate/bin/deps/sources')),
         'Windows SDK validation must not fetch or clone compiler sources')
-    assert(fs.existsSync(dir+'/framework/game/services/diagnostics/upgrade_probe.lin'))
+    assert(fs.existsSync(sdk+'/framework/game/services/diagnostics/upgrade_probe.lin'))
     if(hasSettings || hasMount) {
         run(['test'])
         if(hasSettings) assert.equal(read(generatedPage),updatedPage)
@@ -213,7 +219,7 @@ try {
     run(['rollback-framework','--apply'])
     assert.equal(read(compilerSource+'/.git/offline-test'),'untouched')
     assert.equal(active(),'0.0.1')
-    assert(!fs.existsSync(dir+'/framework/game/services/diagnostics/upgrade_probe.lin'))
+    assert(!fs.existsSync(sdk+'/framework/game/services/diagnostics/upgrade_probe.lin'))
     if(hasSettings || hasMount) {
         run(['test'])
         if(hasSettings) assert.equal(read(generatedPage),originalPage)

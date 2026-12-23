@@ -7,7 +7,7 @@ import std.strings
 // 在 bin 下运行编译器和插件夹具。.lin/cache 和探针产物不能写进锁定的 SDK。
 fun BindingFixture() -> String {
 	let work = Temp(CACHE)
-	for file in BindingSources() { Copy(file,work + "/" + file.Slice(BINDING.Len()+1,file.Len())) }
+	for file in BindingSources() { Copy(file,work + "/" + file.Slice(BindingDir().Len()+1,file.Len())) }
 	work
 }
 
@@ -47,21 +47,21 @@ fun EditorTests(game: String, bench: Bool) {
 	}
 	Require(ValidID(id), "请指定有效的游戏 ID")
 	PrepareEditor(id)
-	Run("node", ["tools/editor/package.mjs"], "", "")
+	Run("node", [SdkPath("tools/editor/package.mjs")], "", "")
 	if bench {
-		Run("node", ["tests/editor/language.mjs", id, "--bench"], "", "")
+		Run("node", [SdkPath("tests/editor/language.mjs"), id, "--bench"], "", "")
 		process.Set("LIN_ARGS", id + " --bench")
-		Run("node", ["tools/editor/dev.mjs"], "", "")
+		Run("node", [SdkPath("tools/editor/dev.mjs")], "", "")
 	} else {
 		let work = Temp(CACHE)
 		defer { RemoveTree(work) }
 		InitGame(work+"/blank","blank","landscape")
 		process.Set("LIN_BLANK_PROJECT",work+"/blank")
-		Run("node", ["--test", "tests/editor/tools.mjs"], "", "")
+		Run("node", ["--test", SdkPath("tests/editor/tools.mjs")], "", "")
 		process.Set("LIN_ARGS", id)
 		Run("bin/tools/workspace.exe", ["debug"], "", "")
-		Run("node", ["tests/editor/language.mjs", id], "", "")
-		Run("node", ["tests/editor/debug.mjs", id], "", "")
+		Run("node", [SdkPath("tests/editor/language.mjs"), id], "", "")
+		Run("node", [SdkPath("tests/editor/debug.mjs"), id], "", "")
 	}
 }
 
@@ -121,8 +121,8 @@ fun Generate(mode: String) {
 	Run(Absolute(Engine()), ["--headless", "--dump-extension-api", "--dump-gdextension-interface-json"], api, api + "/dump.log")
 	let log = api + "/generator.log"
 	let generator = "bin/tools/godot_bindgen.exe"
-	Run(Compiler(), ["build", BINDING + "/tools/bindgen", "--no-cache", "-o", generator], "", "")
-	Run(generator, [api, BINDING + "/src", mode], "", log)
+	Run(Compiler(), ["build", BindingDir() + "/tools/bindgen", "--no-cache", "-o", generator], "", "")
+	Run(generator, [api, BindingDir() + "/src", mode], "", log)
 	let text = Read(log)
 	Require(text.Contains("Godot.Lin:") && !text.Contains("ERROR:"), text)
 	Println(text.Trim())
@@ -133,8 +133,8 @@ fun Generate(mode: String) {
 fun StageApiProbe(work: String, web: Bool, all: Bool) {
     StageBinding(work,web,["Node","Node3D","Sprite2D","Line2D","Engine",
         "Camera3D","MeshInstance3D","Skeleton3D","World3D","PhysicsDirectSpaceState3D","PhysicsRayQueryParameters3D"],all)
-    Copy("tests/runtime/api_check/lin.toml",work + "/lin.toml")
-    Copy("tests/runtime/api_check/main.lin",work + "/src/main.lin")
+    Copy(SdkPath("tests/runtime/api_check/lin.toml"),work + "/lin.toml")
+    Copy(SdkPath("tests/runtime/api_check/main.lin"),work + "/src/main.lin")
 }
 
 fun CheckApiClasses() {
@@ -151,7 +151,7 @@ fun CheckApiClasses() {
     let wasm = work + "/wasm"
     StageApiProbe(wasm,true,true)
     Run(Compiler(),["build",wasm,"--target",WEB,GameOptimization(WEB),"--shared","--no-cache","-o",work + "/api.wasm"],"",API_ROOT + "/classes_wasm.log")
-    Run("node",["tests/nogc.mjs",Absolute(Compiler()),work],"","")
+    Run("node",[SdkPath("tests/nogc.mjs"),Absolute(Compiler()),work],"","")
     RemoveTree(work)
     Println("PASS Godot.Lin generated API type check")
 }
@@ -163,7 +163,7 @@ fun CheckWechatBrowser(g: Game) {
 	Dir(dir)
 	Run("tar.exe", ["-xf", LinArchive(true), "-C", dir, "godot.audio.worklet.js", "godot.audio.position.worklet.js"], "", "")
 	Write(g.root + "/page.html", WebPage(g))
-	Run("node", ["tests/platforms/wechat.mjs", "test", g.id, g.root, g.path], "", "")
+	Run("node", [SdkPath("tests/platforms/wechat.mjs"), "test", g.id, g.root, g.path], "", "")
 }
 
 fun CheckScenes() {
@@ -178,10 +178,10 @@ fun CheckScenes() {
 	(config.GetArr("features") ?? []).Clear()
 	Write(folder + "/game.json",SortedJson(config))
 	Require(Features(folder).order.Len() == 0,"Binding fixture must start with no UI connections")
-	Write(editor + "/main.tscn", Read("tests/runtime/bindings.tscn"))
+	Write(editor + "/main.tscn", Read(SdkPath("tests/runtime/bindings.tscn")))
 	Write(editor + "/project.godot",Read(editor + "/project.godot").Replace("[rendering]","[rendering]\nanti_aliasing/quality/msaa_3d=2"))
 	for file in ["enemy.tscn","stage_3d.tscn","paint.tres","cube.tres","tone.tres"] {
-		Copy(BINDING + "/tests/project/" + file,editor + "/" + file)
+		Copy(BindingDir() + "/tests/project/" + file,editor + "/" + file)
 	}
 	let actions = folder + "/tests"
 	Write(actions + "/touch.json","{\"steps\":[{\"wait\":\"BINDING_RESULT PASS\"}],\"expect\":[\"BINDING_RESULT PASS\"]}")
@@ -204,7 +204,7 @@ fun CheckScenes() {
 				CheckWechatBrowser(g)
 				log = g.root + "/wechat_game.log"
 			} else {
-				Run("node",["tests/platforms/web.mjs","fixture",g.id,g.path,g.platform,g.root],"","")
+				Run("node",[SdkPath("tests/platforms/web.mjs"),"fixture",g.id,g.path,g.platform,g.root],"","")
 			}
 			if platform == "web" {
 				Require(Read(log).Contains("BINDING_3D passed"),"Full Web 3D scene required")
@@ -223,7 +223,7 @@ fun CheckScenes() {
 // 每次使用隔离的副本和测试密钥，不复用上次生成的数据，也不修改编辑器工程。
 fun LogicChecks(cmd: String,id: String) {
 	Require(ValidID(id) || (id == "" && cmd == "test-layout"), "just replay <game> | just test-layout [game]")
-	let script = if cmd == "replay" { "tests/gameplay/replay.mjs" } else { "tests/layout/run.mjs" }
+	let script = if cmd == "replay" { SdkPath("tests/gameplay/replay.mjs") } else { SdkPath("tests/layout/run.mjs") }
 	let args = [script,Compiler()]
 	if id == "" { Run("node",args,"",""); return }
 	let tmp = Temp("bin/games/"+id)
@@ -282,9 +282,9 @@ fun RuntimeChecks(g: Game,cmd: String,stress: Bool) {
 	probe.suite = cmd
 	Compile(probe)
 	let project = Materialize(probe,false)
-	if cmd == "services" { Copy("tests/runtime/actor.tscn",project+"/qa_actor.tscn") }
+	if cmd == "services" { Copy(SdkPath("tests/runtime/actor.tscn"),project+"/qa_actor.tscn") }
 	ImportProject(project,probe.root + "/import.log")
-	Run("node", ["tests/runtime/suite.mjs", cmd, g.id, g.path, probe.root, g.keys, Compiler()], "", "")
+	Run("node", [SdkPath("tests/runtime/suite.mjs"), cmd, g.id, g.path, probe.root, g.keys, Compiler()], "", "")
 }
 
 // Exercise user-provided minimum capacities through the real manifest parser.
@@ -318,7 +318,7 @@ fun CheckBlank(platform: String,orientation: String) {
 		if g.platform == "wechat" {
 			CheckWechatBrowser(g)
 		} else {
-			Run("node", ["tests/platforms/web.mjs", "fixture", g.id, g.path, g.platform, g.root], "", "")
+			Run("node", [SdkPath("tests/platforms/web.mjs"), "fixture", g.id, g.path, g.platform, g.root], "", "")
 		}
 	} else {
 		Compile(g)
@@ -338,7 +338,7 @@ fun CheckBlank(platform: String,orientation: String) {
 fun IsExact(p: String) -> Bool {
 	if !fs.Exists(p) { return false }
 	var dir = "."
-	for part in p.Split("/") {
+	for part in ProjectRelative(p).Split("/") {
 		if !Has(RequireIo(fs.ListEntries(dir)), part) { return false }
 		dir += "/" + part
 	}
@@ -346,7 +346,7 @@ fun IsExact(p: String) -> Bool {
 }
 
 fun CheckGame(folder: String) {
-	Run("node",["tools/editor/validate.mjs",folder],"","")
+	Run("node",[SdkPath("tools/editor/validate.mjs"),folder],"","")
 	CheckGameLayout(folder)
 }
 
@@ -410,22 +410,31 @@ fun Links(file: String) {
 }
 
 fun SourceFolders() -> List[String] {
-	let folders = ["docs", "framework", "tests", "tools"]
+	let folders = [SdkPath("docs"), SdkPath("framework"), SdkPath("tests"), SdkPath("tools")]
+	if Standalone() {
+		for dir in ["game","godot","hot","resources","tests","tools"] {
+			if fs.IsDir(dir) { folders.Push(dir) }
+		}
+		return folders
+	}
 	for dir in GameFolders() { folders.Push(dir) }
 	folders
 }
 
 fun SourceFiles() -> List[String] {
-	[".gitignore", ".gitmodules", ".gitattributes", "LICENSE", "README.md", "AGENTS.md", "justfile", "godot_lin.code-workspace", "plugins/third-party/README.md", "plugins/third-party/dependencies.json"]
+	let files = [".gitignore", ".gitattributes", "README.md", "AGENTS.md", "justfile", SdkPath("LICENSE"), SdkPath("godot_lin.code-workspace"), SdkPath("plugins/third-party/README.md"), SdkPath(DEPENDENCIES)]
+	if !Standalone() { files.Push(".gitmodules") }
+	return files
 }
 
 // 只检查仓库维护的文件。bin 下的工具链、下载内容和外部插件由各自上游维护。
 fun BuildFileAllowed(name: String) -> Bool {
-	let file = name.ToAsciiLower()
+	let file = SdkRelative(name).ToAsciiLower()
 	let leaf = Base(file)
 	if Has(["scsub","sconstruct"],leaf) || HasSuffix(leaf,[".py",".pyw",".pyc",".sh",".bash",".zsh",".fish",".ps1",".psm1",".cmd",".bat",".vbs"]) { return false }
 	if HasSuffix(file,[".mjs",".js",".cjs",".ts"]) {
 		if file.StartsWith("tests/") || file.Contains("/tests/") || file.StartsWith("framework/platforms/web/") { return true }
+		if file.StartsWith("godot/") && Standalone() { return true }
 		if (file.StartsWith("examples/") || file.StartsWith("games/")) && file.Contains("/godot/") { return true }
 		return file.StartsWith("tools/editor/") || Has(["tools/shared/archive.mjs","tools/shared/host.mjs"],file)
 	}
@@ -433,7 +442,7 @@ fun BuildFileAllowed(name: String) -> Bool {
 }
 
 fun JustLineAllowed(line: String) -> Bool {
-	let s = line.Trim().ToAsciiLower()
+	let s = line.Trim().ToAsciiLower().Replace("node {{sdk}}","node ").Replace("node ' + sdk + '","node ")
 	if s.StartsWith("#!") || s.StartsWith("[script") || s.StartsWith("set shell") { return false }
 	if s == "" || s.StartsWith("#") { return true }
 	if s.StartsWith("set windows-shell") { return s == "set windows-shell := [\"cmd.exe\", \"/d\", \"/c\"]" }
@@ -459,14 +468,14 @@ fun CheckWorkspace() {
 		if !fs.IsDir(name) { CheckBuildFile(name) }
 	}
 	// Standalone plugin recipes are kept in their source checkouts, outside SDK archives.
-	for plugin in [BINDING, PLUGIN] {
+	for plugin in [BindingDir(), MiniPlugin()] {
 		let recipe = plugin + "/justfile"
 		if fs.Exists(recipe) { CheckBuildFile(recipe) }
 	}
 	CheckFeatureContracts()
 	if fs.Exists("plan.md") { Links("plan.md") }
 	for part in ["lin.toml", "src/scene.lin", "src/abi.lin", "src/interface.lin", "src/native.lin", "src/nodes.lin", "src/instances.lin", "src/lifecycle.lin", "src/web.lin", "src/codes.lin", "src/routes.lin", "src/hosted.lin", "src/objects.lin", "src/resources.lin", "src/signals.lin", "src/tables.lin", "src/values.lin", "src/schema.json", "tools/bindgen/lin.toml", "tools/bindgen/host_api.lin", "tools/bindgen/host_web.lin"] {
-		Require(IsExact(BINDING + "/" + part), "Missing Godot.Lin binding: " + part)
+		Require(IsExact(BindingDir() + "/" + part), "Missing Godot.Lin binding: " + part)
 	}
 	_ = ServiceSources()
 	let ids = Games()
@@ -478,11 +487,11 @@ fun CheckWorkspace() {
 			Links(file)
 		}
 	}
-	for name in ["tools", "tests", "docs", FRAMEWORK, PLATFORMS, GAME_HOST, "tools/workspace/lin.toml", "tools/workspace/src/main.lin", "tools/workspace/src/bundle.lin", "tools/shared", "tools/just", "tools/workspace/src/release.lin", "tests/platforms", "tests/runtime"] {
-		Require(IsExact(name), name)
+	for name in ["tools", "tests", "docs", "framework", "framework/platforms", "framework/host", "tools/workspace/lin.toml", "tools/workspace/src/main.lin", "tools/workspace/src/bundle.lin", "tools/shared", "tools/just", "tools/workspace/src/release.lin", "tests/platforms", "tests/runtime"] {
+		Require(IsExact(SdkPath(name)), name)
 	}
-	for file in Entries("tools") {
-		Require(file == "readme.md" || fs.IsDir("tools/" + file), "Keep each tool in its own folder: " + file)
+	for file in Entries(SdkPath("tools")) {
+		Require(file == "readme.md" || fs.IsDir(SdkPath("tools/" + file)), "Keep each tool in its own folder: " + file)
 	}
 	Require(!fs.Exists("templates") && !fs.Exists("platform") && !fs.Exists("runtime"), "Obsolete root folders")
 	for id in ids {
@@ -497,12 +506,12 @@ fun CheckWorkspace() {
 			for code in [true,false] { _ = ConfigFiles(g.path,code) }
 		}
 		for part in EditorSkip(g.editor) {
-			skip.Push(part)
+			skip.Push(ProjectRelative(part))
 		}
 	}
 	CheckNewLayout(false)
 	for name in ["native.lin", "web.lin", "session.lin", "config.lin", "controls.lin", "ui_callbacks.lin", "bytecode.lin", "preset.lin", "empty_cfg/lin.toml", "empty_cfg/src/tables.lin"] {
-		Require(IsExact(GAME_HOST + "/" + name), "Missing game host source: " + name)
+		Require(IsExact(GameHost() + "/" + name), "Missing game host source: " + name)
 	}
 	let seen: Set[String] = Set.New()
 	for dir in SourceFolders() {
@@ -513,10 +522,10 @@ fun CheckWorkspace() {
             let ext = path.Path.New(file.ToAsciiLower()).Ext()
             Require(!Has([".gd",".gdc",".gde"], ext) && !file.EndsWith(".gd.uid"), "GDScript is outside the Lin runtime contract: " + file)
             // Only the host shares the game's managed Game and cfg.Tables state.
-            if file.EndsWith(".lin") && file.StartsWith(FRAMEWORK + "/") && !file.StartsWith(GAME_HOST + "/") {
+            if file.EndsWith(".lin") && file.StartsWith(SdkPath("framework") + "/") && !file.StartsWith(GameHost() + "/") {
                 Require(Has(Read(file).Replace("\r","").Split("\n"),"@file:NoGC"),"Framework file requires @file:NoGC: "+file)
             }
-			for part in file.Split("/") {
+			for part in SdkRelative(file).Split("/") {
 				if part == ".keep" { continue }
 				let stem = part.Split(".")[0]
 				Require(ValidID(stem) && part.ToAsciiLower() == part, "Expected lower_snake_case: " + file)
@@ -524,7 +533,7 @@ fun CheckWorkspace() {
 			if file.EndsWith(".md") {
 				Links(file)
 			}
-			if file.Contains("/hot/") && file.EndsWith(".lin") {
+			if (file.Contains("/hot/") || file.StartsWith("hot/")) && file.EndsWith(".lin") {
 				let name = Base(file)
 				let n = Integer(name.Slice(1, name.Len() - 4))
 				Require(n > 0 && VersionDir(n) + ".lin" == name, "Invalid version " + file)

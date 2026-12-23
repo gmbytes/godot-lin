@@ -141,6 +141,13 @@ fun PublishExternalGame(root: String, g: Game, inputs: String, before: String, a
 // SDK, so a different framework may rehearse its one game but never replace it.
 fun ExternalGameRoot(path: String, apply: Bool) -> String {
 	let root = LocalProjectDirectory(path,"game")
+	CheckLink(root+"/thirdparty")
+	CheckLink(root+"/"+SDK_DIR)
+	CheckLink(root+"/"+SDK_PREFIX+SDK_LOCK)
+	if fs.Exists(Disk(root+"/"+SDK_PREFIX+SDK_LOCK)) {
+		Require(!apply,"Locked project. Use just upgrade-framework <version> --apply in "+root)
+		return root
+	}
 	CheckLink(root+"/game.json")
 	if fs.Exists(Disk(root+"/game.json")) { return root }
 	CheckLink(root+"/"+SDK_LOCK)
@@ -197,7 +204,7 @@ fun UpdateFramework(tmp: String, path: String, apply: Bool, customKeys: String) 
 	}
 	Compile(g)
 	for file in ["scene.lin","routes.lin"] {
-		Require(Digest(g.root + "/source/godot/src/" + file) == Digest(BINDING + "/src/" + file),
+		Require(Digest(g.root + "/source/godot/src/" + file) == Digest(BindingDir() + "/src/" + file),
 			"Binding changed during build: " + file)
 	}
 	let project = Materialize(g,true)
@@ -221,7 +228,7 @@ fun UpdateFramework(tmp: String, path: String, apply: Bool, customKeys: String) 
 	for file in ["native_test.log","import.log","identity.json","fixed.sha256"] {
 		Copy(g.root + "/" + file,report + "/" + file)
 	}
-	let schema = Digest(BINDING + "/src/schema.json")
+	let schema = Digest(BindingDir() + "/src/schema.json")
 	Write(report + "/verification.json","{\"game\":" + Quote(id) + ",\"lin\":" + Quote(Version()) + ",\"result\":" + Quote(result) + ",\"inputs\":" + Quote(inputs) +
 		",\"schema_sha256\":" + Quote(schema) + ",\"previous\":" + Quote(before) + ",\"candidate\":" + Quote(after) +
 		",\"scene_sha256\":" + Quote(Digest(g.root + "/source/godot/src/scene.lin")) +

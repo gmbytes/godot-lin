@@ -169,10 +169,10 @@ fun GameModuleSources(g: Game) -> List[SourceFile] {
 	let backend = if g.target == WEB { "web" } else { "native" }
 	let policy = if Preset(g) { "preset" } else { "bytecode" }
 	for name in ["session","config","controls","ui_callbacks"] {
-		out.Push(SourceFile{source:GAME_HOST+"/"+name+".lin";relative:"_"+name+".lin"})
+		out.Push(SourceFile{source:GameHost()+"/"+name+".lin";relative:"_"+name+".lin"})
 	}
-	out.Push(SourceFile{source:GAME_HOST+"/"+backend+".lin";relative:"_host.lin"})
-	out.Push(SourceFile{source:GAME_HOST+"/"+policy+".lin";relative:"_policy.lin"})
+	out.Push(SourceFile{source:GameHost()+"/"+backend+".lin";relative:"_host.lin"})
+	out.Push(SourceFile{source:GameHost()+"/"+policy+".lin";relative:"_policy.lin"})
 	out
 }
 
@@ -183,7 +183,7 @@ fun ServiceSources() -> List[SourceFile] {
 	seen.Set("_views.lin","generated UI")
 	seen.Set("_features.lin","generated services")
 	for layer in ["bootstrap","resources","services","state","ui"] {
-		for file in Files(RUNTIME + "/" + layer,[".lin"]) {
+		for file in Files(RuntimeDir() + "/" + layer,[".lin"]) {
 			if !file.EndsWith(".lin") { continue }
 			let source = Read(file).Replace("\r","")
 			Require(Has(source.Split("\n"),"@file:NoGC"),"Service needs @file:NoGC: " + file)

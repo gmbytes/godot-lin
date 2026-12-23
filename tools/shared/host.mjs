@@ -5,11 +5,13 @@ import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 
-export const root = path.resolve(import.meta.dirname, '../..')
+export const sdkRoot = path.resolve(import.meta.dirname, '../..')
+export const sdkPrefix = path.basename(path.dirname(sdkRoot))==='thirdparty' && fs.existsSync(sdkRoot+'/framework.lock.json') ? 'thirdparty/godot-lin/' : ''
+export const root = sdkPrefix ? path.resolve(sdkRoot,'../..') : sdkRoot
 export const slash = p => p.replaceAll('\\', '/')
 export const read = file => fs.readFileSync(file, 'utf8')
 export const json = file => JSON.parse(read(file))
-export const spec = json(root + '/plugins/third-party/dependencies.json')
+export const spec = json(sdkRoot + '/plugins/third-party/dependencies.json')
 export const engine = root + '/bin/deps/godot/Godot_v' + spec.godot.version + '_win64_console.exe'
 export const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 export const digest = file => sha(fs.readFileSync(file))
@@ -19,6 +21,22 @@ export const write = (file, data) => {
     fs.writeFileSync(file, data)
 }
 export const save = (file, data) => write(file, JSON.stringify(data, null, 2) + '\n')
+
+export function gameFolder(id) {
+    assert(/^[a-z][a-z0-9_]{0,47}$/.test(id) && !id.endsWith('_') && !id.includes('__'),'Invalid game ID')
+    if (sdkPrefix) {
+        assert.equal(json(inside(root,root+'/game.json')).product,id,'Unknown standalone game')
+        return '.'
+    }
+    const candidates=['examples/'+id,'games/'+id].filter(dir=>exists(inside(root,root+'/'+dir+'/game.json')))
+    assert.equal(candidates.length,1,'Expected a unique project for '+id)
+    return candidates[0]
+}
+
+// A standalone game may be the root itself. Its inputs still have to be descendants.
+export function gameDirectory(dir) {
+    return sdkPrefix && path.resolve(dir)===root ? root : inside(root,dir)
+}
 
 export function gameOutput(id) {
     const channel=process.env.LIN_RELEASE_CHANNEL || 'local'

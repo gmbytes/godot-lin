@@ -5,7 +5,7 @@ import {readZip,writeZip} from '../tools/shared/archive.mjs'
 import path from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {generateKeyPairSync,sign} from 'node:crypto'
-import {save,write,read,inside,temporary,exists,spec,files,root,json,digest,engine} from '../tools/shared/host.mjs'
+import {save,write,read,inside,temporary,exists,spec,files,root,sdkPrefix,json,digest,engine} from '../tools/shared/host.mjs'
 import {fingerprints,pluginVersion} from './platforms/wechat_check.mjs'
 import {focusedGame,gameBounds,targetReady,rotationTrace} from './platforms/android_window.mjs'
 
@@ -35,7 +35,7 @@ test('Android QA waits for rotation and only uses the focused primary game windo
 })
 
 test('VS Code offers all just new screen modes and keeps the landscape default',()=>{
-    const {tasks,inputs}=json('godot_lin.code-workspace').tasks
+    const {tasks,inputs}=json(sdkPrefix+'godot_lin.code-workspace').tasks
     const mode=inputs.find(input=>input.id==='orientation')
     assert.deepEqual(mode.options,['landscape','portrait','auto'])
     assert.equal(mode.default,'landscape')
@@ -104,7 +104,11 @@ test('a moved game can rehearse, update and keep its identity without leaking pr
     assert.match(checked,/FRAMEWORK_RESULT PASS/)
     assert.match(checked,/Check only/)
     assert.deepEqual(fingerprints(relocated),locked)
-    fs.renameSync(inside(tmp,relocated+'/games/'+id),inside(tmp,game))
+    updateExternal(path.relative(root,relocated),['--apply'],/Locked project/)
+    fs.mkdirSync(inside(tmp,game))
+    for (const name of ['game.json','game','godot','hot','resources','tests'])
+        fs.renameSync(inside(relocated,relocated+'/'+name),inside(game,game+'/'+name))
+    write(game+'/framework_rules.md',read(relocated+'/thirdparty/godot-lin/framework_rules.md'))
     write(game+'/docs/note.md','authored')
     write(game+'/framework_rules.md',read(game+'/framework_rules.md')+'\n团队补充约定\n')
     write(editor+'/.godot/local','cache')
@@ -179,7 +183,14 @@ function checkHostPackage(entries) {
 }
 
 function independentGame(game) {
-    assert.equal(read(game+'/framework_rules.md'),read('docs/framework_rules.md'))
+    const standalone=exists(game+'/justfile')
+    const rules=standalone ? 'thirdparty/godot-lin/framework_rules.md' : 'framework_rules.md'
+    assert.equal(read(game+'/'+rules),read(sdkPrefix+'docs/framework_rules.md'))
+    if(standalone) {
+        for(const name of ['games','framework','plugins','tools','docs','vendor','bootstrap','framework_rules.md','framework.lock.json','tests/runtime'])
+            assert(!exists(game+'/'+name),name)
+        assert(exists(game+'/thirdparty/godot-lin/framework.lock.json'))
+    }
     const editor=json(game+'/tests/editor.json')
     const entry=read(game+'/game/bootstrap/main.lin')
     for (const field of ['hover','definition','completion']) assert(entry.includes(editor[field]),field)
@@ -222,7 +233,7 @@ test('just new --output creates an isolated, locked game without overwriting a d
     const create=(args,error)=>execute(['new','my_game',...args],error)
     const args=['--orientation','portrait','--output','../my_game']
     create(args)
-    const project=game+'/games/my_game', config=json(project+'/game.json')
+    const project=game, sdkDir=game+'/thirdparty/godot-lin', config=json(project+'/game.json')
     independentGame(project)
     assert.equal(config.product,'my_game')
     assert.equal(config.display.orientation,'portrait')
@@ -230,7 +241,7 @@ test('just new --output creates an isolated, locked game without overwriting a d
     assert.match(read(project+'/game/bootstrap/main.lin'),/NewGame\(root: godot\.Node, tables: \^cfg\.Tables\)/)
     assert.match(read(project+'/godot/project.godot'),/viewport_width=1080\r?\nwindow\/size\/viewport_height=1920/)
     assert.match(read(project+'/godot/project.godot'),/window\/handheld\/orientation=1/)
-    assert(read(game+'/README.md').includes('](games/my_game/framework_rules.md)'))
+    assert(read(game+'/README.md').includes('](thirdparty/godot-lin/framework_rules.md)'))
     assert(read(game+'/AGENTS.md').includes('framework_rules.md'))
     assert.match(read(game+'/AGENTS.md'),/@lin/)
     assert.match(read(game+'/AGENTS.md'),/just gen-view/)
@@ -242,23 +253,26 @@ test('just new --output creates an isolated, locked game without overwriting a d
     const git=(args)=>spawnSync('git',args,{cwd:game,windowsHide:true,encoding:'utf8'})
     const init=git(['init','--quiet','--initial-branch=main'])
     assert.equal(init.status,0,init.stderr)
-    const tracked=['games/my_game/framework_rules.md','games/my_game/game.json','games/my_game/game/features/info/ui_info.lin','games/my_game/godot/features/info/ui_info.tscn','games/my_game/game/bootstrap/main.lin',
-        'games/my_game/godot/main.tscn','games/my_game/hot/game_logic/.keep','vendor/framework-1.2.3.zip']
-    const ignored=['games/my_game/godot/addons/godot_lin/ui/mount/ui_root.tscn','games/my_game/godot/addons/godot_lin/packages/manifest.json',
-        'games/my_game/bin/config/data/catalog.json','bin/cache/a','keys/games/my_game/secret','framework/lin.toml']
+    const tracked=['thirdparty/godot-lin/framework_rules.md','thirdparty/godot-lin/framework.lock.json',
+        'game.json','game/features/info/ui_info.lin','godot/features/info/ui_info.tscn','game/bootstrap/main.lin',
+        'godot/main.tscn','hot/game_logic/.keep','thirdparty/godot-lin/vendor/framework-1.2.3.zip',
+        'thirdparty/godot-lin/bootstrap/workspace/src/main.lin','tests/host/editor_ui.lin']
+    const ignored=['godot/addons/godot_lin/ui/mount/ui_root.tscn','godot/addons/godot_lin/packages/manifest.json',
+        'bin/config/data/catalog.json','bin/cache/a','keys/games/my_game/secret',
+        'thirdparty/godot-lin/framework/lin.toml','thirdparty/godot-lin/tests/runtime/common.lin']
     const result=git(['check-ignore','--no-index','--',...tracked,...ignored])
     assert.equal(result.status,0,result.stderr)
     assert.deepEqual(result.stdout.trim().split(/\r?\n/),ignored)
-    for(const file of ['bootstrap/workspace/src/main.lin','.gitignore','games/my_game/hot/game_logic/.keep'])
+    for(const file of ['thirdparty/godot-lin/bootstrap/workspace/src/main.lin','.gitignore','hot/game_logic/.keep'])
         assert(exists(game+'/'+file),file)
-    const lock=json(game+'/framework.lock.json'), sdk=game+'/vendor/framework-'+lock.version
+    const lock=json(sdkDir+'/framework.lock.json'), sdk=sdkDir+'/vendor/framework-'+lock.version
     assert.equal(lock.lin,spec.lin.version)
-    assert.deepEqual(json(game+'/bootstrap/dependencies.json').lin,spec.lin)
-    assert.equal(read(game+'/bootstrap/lin.just'),read('tools/just/lin.just'))
+    assert.deepEqual(json(sdkDir+'/bootstrap/dependencies.json').lin,spec.lin)
+    assert.equal(read(sdkDir+'/bootstrap/lin.just'),read('tools/just/lin.just'))
     assert.equal(digest(sdk+'.zip'),lock.sha256)
     assert.deepEqual(json(sdk+'.json'),lock)
     const kit=readZip(sdk+'.zip')
-    assert.equal(kit.get('docs/framework_rules.md').read().toString(),read(project+'/framework_rules.md'))
+    assert.equal(kit.get('docs/framework_rules.md').read().toString(),read(sdkDir+'/framework_rules.md'))
     checkHostPackage(kit)
     assert(kit.has('sdk.just') && kit.has('plugins/godot-lin-binding/src/scene.lin'))
     assert(kit.has('plugins/godot-lin-binding/tools/bindgen/host_api.lin'))
@@ -270,11 +284,11 @@ test('just new --output creates an isolated, locked game without overwriting a d
     for(const name of kit.keys()) assert(!/^(keys|bin|games|examples|data)\//.test(name),name)
     for(const file of ['games/my_game','bin/editor/projects.json','bin/dist','keys'])
         assert(!exists(checkout+'/'+file),file)
-    write(project+'/framework_rules.md','keep team rules')
+    write(sdkDir+'/framework_rules.md','keep team rules')
     write(project+'/game.json','keep my edits')
     create(args,/Output already exists/)
     assert.equal(read(project+'/game.json'),'keep my edits')
-    assert.equal(read(project+'/framework_rules.md'),'keep team rules')
+    assert.equal(read(sdkDir+'/framework_rules.md'),'keep team rules')
     create(['--output'],/missing value/)
     create(['--output','..','--output','../other'],/cannot be passed more than once/)
     create(['--output','../wrong','extra'],/extra argument/)
@@ -289,12 +303,12 @@ test('just new --output creates an isolated, locked game without overwriting a d
     assert(!exists(game+'/hidden'))
     const landscape=temp+'/目录/second game - desktop'
     create(['--output','../目录/nested/../second game - desktop'])
-    independentGame(landscape+'/games/my_game')
-    assert.equal(json(landscape+'/games/my_game/game.json').display.orientation,'landscape')
-    assert.deepEqual(json(landscape+'/framework.lock.json'),lock)
+    independentGame(landscape)
+    assert.equal(json(landscape+'/game.json').display.orientation,'landscape')
+    assert.deepEqual(json(landscape+'/thirdparty/godot-lin/framework.lock.json'),lock)
     const rotating=temp+'/rotating'
     create(['--orientation','auto','--output',path.resolve(rotating)])
-    const auto=rotating+'/games/my_game'
+    const auto=rotating
     independentGame(auto)
     assert.equal(json(auto+'/game.json').display.orientation,'auto')
     const settings=read(auto+'/godot/project.godot')
@@ -334,7 +348,8 @@ test('just new --output creates an isolated, locked game without overwriting a d
             assert.equal(read(checkout+'/bin/editor/projects.json'),mappings)
         }
     } else {
-        fs.cpSync(auto,local,{recursive:true})
+        for(const file of ['game','game.json','godot','hot','resources','tests'])
+            fs.cpSync(auto+'/'+file,local+'/'+file,{recursive:true})
     }
     execute(['validate','my_game'])
     const cfg=json(local+'/game.json')
@@ -396,7 +411,7 @@ test('Lin install checks the pinned source and release URL even with a cached SD
     const origin='https://github.com/linlang-dev/lin'
     assert.equal(spec.lin.repository,origin+'.git')
     assert.equal(spec.lin.windows_url,origin+'/releases/download/'+spec.lin.version+'/'+name+'.zip')
-    write(dir+'/justfile',"dependencies := 'dependencies.json'\n"+read('tools/just/lin.just'))
+    write(dir+'/justfile',"export LIN_ROOT := justfile_directory()\ndependencies := 'dependencies.json'\n"+read(sdkPrefix+'tools/just/lin.just'))
     for(const leaf of ['/bin/lin.exe','/editors/lin-'+spec.lin.version+'-vscode.vsix'])
         write(dir+home+leaf,fs.readFileSync(root+home+leaf))
     const install=override=>{
@@ -460,14 +475,14 @@ test('source package excludes credentials, generated files and SDKs',{skip:proce
 })
 
 test('Godot bindings are separate from game services and checked with NoGC',()=>{
-    const root = 'plugins/godot-lin-binding/'
+    const root = sdkPrefix+'plugins/godot-lin-binding/'
     assert.match(read(root+'lin.toml'),/^bare = true$/m)
     for (const file of fs.readdirSync(root+'src').filter(f=>f.endsWith('.lin'))) {
         const src=read(root+'src/'+file)
         assert.match(src,/^@file:NoGC$/m,file)
         assert.doesNotMatch(src,/\bGcHandle\b|\bimport (?:services|rules|std\.hot)\b/,file)
     }
-    assert(!exists('framework/godot_lin/generated/scene.lin'))
+    assert(!exists(sdkPrefix+'framework/godot_lin/generated/scene.lin'))
 })
 
 test('temporary paths must stay inside the workspace cache',()=>{
@@ -511,7 +526,7 @@ test('Tower routes UI through editable Godot scenes',()=>{
 })
 
 test('shared hierarchy and blank game have no example button or command dependencies',()=>{
-    const rootScene=read('framework/game/ui/assets/mount/ui_root.tscn')
+    const rootScene=read(sdkPrefix+'framework/game/ui/assets/mount/ui_root.tscn')
     const nodes=[...rootScene.matchAll(/\[node name="([^"]+)" type="(\w+)"(?: parent="([^"]+)")?\]/g)]
     assert.equal(nodes.length,19)
     assert.equal(nodes[0][1],'UIRoot')
@@ -519,7 +534,7 @@ test('shared hierarchy and blank game have no example button or command dependen
     assert(nodes.slice(1).every(row=>row[2]==='Control'))
     const children=path=>nodes.filter(row=>row[3]===path).map(row=>row[1])
     assert.deepEqual(children('.'),['UIMain','UIPanel','UIPopup','UIModal','UIFeedback','UIExclusive'])
-    const reference='docs/plans/ui_mount_reference.json'
+    const reference=sdkPrefix+'docs/plans/ui_mount_reference.json'
     if(exists(reference)) {
         const {project,layers}=json(reference)
         assert.equal(project.uiRoot,nodes[0][1])
@@ -528,9 +543,9 @@ test('shared hierarchy and blank game have no example button or command dependen
     }
     assert.deepEqual(children('UIMain'),['Full','Projected','SafeArea'])
     assert.deepEqual(children('UIMain/SafeArea'),['TopLeft','Top','TopRight','Left','Center','Right','BottomLeft','Bottom','BottomRight'])
-    assert(exists('framework/host/session.lin'))
+    assert(exists(sdkPrefix+'framework/host/session.lin'))
     independentGame(process.env.LIN_BLANK_PROJECT)
-    for (const [name,file] of files('framework',p=>p.split('/').includes('.lin')||p==='platforms')) {
+    for (const [name,file] of files(sdkPrefix+'framework',p=>p.split('/').includes('.lin')||p==='platforms')) {
         if(!/\.(lin|tscn|tres|json)$/.test(name)) continue
         assert.doesNotMatch(read(file),/examples[\\/]tower|TOWER_|HudAction|ASSIST\s*=\s*2050|%QuickPick|%Go"|%Wind"|开波|造塔|苔光防线/i,file)
     }
@@ -600,7 +615,7 @@ function preview(t,setting={name:'default'}) {
     update('version1')
     function refresh(commit,fresh=false) {
         const env={...process.env,LIN_TEST_WECHAT:path.relative(root,dir).replaceAll('\\','/'),LIN_TEST_FRESH:fresh?'1':'0',LIN_TEST_FAILURE:commit?'1':'0'}
-        const r=spawnSync(env.LIN,['test','tools/workspace','-f','TestWechatFixture','--no-cache'],{env,encoding:'utf8',windowsHide:true})
+        const r=spawnSync(env.LIN,['test',sdkPrefix+'tools/workspace','-f','TestWechatFixture','--no-cache'],{env,encoding:'utf8',windowsHide:true})
         if(r.error) throw r.error
         if(r.status) throw Error(r.stdout+r.stderr)
         return dest

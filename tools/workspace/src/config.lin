@@ -60,7 +60,7 @@ fun ConfigFiles(game: String, code: Bool) -> List[String] {
 
 fun ConfigSources(game: String) -> List[SourceFile] {
     let files = ConfigFiles(game,true)
-    let root = if files.Len() == 0 { GAME_HOST+"/empty_cfg" } else { game+"/bin/config" }
+    let root = if files.Len() == 0 { GameHost()+"/empty_cfg" } else { game+"/bin/config" }
     if files.Len() == 0 {
         files.Push("lin.toml")
         files.Push("src/tables.lin")

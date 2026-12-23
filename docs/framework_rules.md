@@ -1,10 +1,10 @@
 # Godot-Lin 游戏开发规范
 
-本规范随 `just new` 写入游戏目录，与 `game.json` 同级。下文路径均相对该目录，命令在包含 `justfile` 的工程根目录运行。团队可以在文末补充本项目的约定。框架升级保留这份文件，升级时可与 SDK 中的 `docs/framework_rules.md` 对照。
+工作区游戏的本规范与 `game.json` 同级。独立工程将本规范放在 `thirdparty/godot-lin/framework_rules.md`。下文的游戏路径均相对 `game.json` 所在目录，命令在包含 `justfile` 的工程根目录运行。团队可以在文末补充本项目的约定。框架升级保留这份文件，升级时可与 SDK 中的 `docs/framework_rules.md` 对照。
 
 ## 1. 从哪里开始
 
-先看 `game.json` 中的 `product`、`display.orientation` 和 `features`。`product` 是游戏 ID，必须与游戏目录名一致。`features` 选择共享框架能力，业务模块按目录发现。空工程只提供入口、场景根、共享 UI 和规则基线，不预装玩法。
+先看 `game.json` 中的 `product`、`display.orientation` 和 `features`。`product` 是游戏 ID。工作区游戏的目录名必须与 ID 一致，独立工程的根目录可以另取名。`features` 选择共享框架能力，业务模块按目录发现。空工程只提供入口、场景根、共享 UI 和规则基线，不预装玩法。
 
 | 任务 | 工作区，`<id>` 取自 `product` | 独立工程 |
 | --- | --- | --- |
@@ -143,7 +143,7 @@ pub fun ItemDetailOnBackPressed() { _ = ui.Back() }
 
 - 构建、安装、打包和发布从根目录 `justfile` 进入。复杂处理编译为 Lin 工具。项目不新增或内嵌 Python、Shell、PowerShell、批处理或 Node.js 构建脚本。运行时 JS、编辑器、自动化测试和第三方上游工具链遵循各自约定。
 - 使用锁定的 Lin 版本与项目的 `godot-lin-binding`。绑定和生成的 UI 胶水保持 `@file:NoGC`。优先使用强类型接口，在热点中复用有效句柄。对象释放或租约结束后停止访问。
-- 提交游戏源码、场景、资源、配置、测试和本规范。独立仓库保留 `framework.lock.json` 和配套 `vendor/` 版本包。不要提交 `bin/`、`.godot/`、`godot/addons/godot_lin/` 或密钥。开发私钥仅留在工程根目录受忽略的 `keys/`。
+- 提交游戏源码、场景、资源、配置、测试和本规范。独立仓库同时提交 `thirdparty/godot-lin/` 下的 `framework.lock.json`、`bootstrap/` 和 `vendor/` 版本包。不要提交 `bin/`、`.godot/`、`godot/addons/godot_lin/` 或密钥。开发私钥仅留在工程根目录受忽略的 `keys/`。
 - 可以在 `tests/host/editor_ui.lin` 编写 `fun CheckEditorUI(g: ^Game, tick: I64) -> ?Bool`。`just test-editor` 在每帧导航完成后、`OnTick` 前运行检查。用生成的节点引用触发信号，断言业务数据和控件状态。`.None` 继续等待，`.Some(true)` 通过，`.Some(false)` 失败。调试器断开前需报告结果。此文件只用于编辑器索引和调试构建，不进入发布包。无窗口验证不检查视觉遮挡和实际点击坐标。
 - `tests/host/` 中的其他 Lin 回调随宿主编译。独立回放、布局样本和测试数据放在其他测试目录。业务入口或调试观察点改名时同步更新 `tests/editor.json`。
 

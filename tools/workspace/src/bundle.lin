@@ -74,10 +74,10 @@ fun SourceSkip() -> List[String] {
 // 打包和隔离测试使用完全相同的插件输入，排除子模块工作区缓存。
 fun BindingSources() -> List[String] {
 	let names: List[String] = []
-	for leaf in [".gitignore",".gitattributes","LICENSE","README.md","lin.toml"] { names.Push(BINDING+"/"+leaf) }
+	for leaf in [".gitignore",".gitattributes","LICENSE","README.md","lin.toml"] { names.Push(BindingDir()+"/"+leaf) }
 	for sub in ["src","web","tools/bindgen","tests"] {
-		for file in Files(BINDING+"/"+sub,SourceSkip()) {
-			let key = file.Slice(BINDING.Len()+1,file.Len())
+		for file in Files(BindingDir()+"/"+sub,SourceSkip()) {
+			let key = file.Slice(BindingDir().Len()+1,file.Len())
 			if Has(["tests/smoke.mjs","tests/project/main.tscn","tests/project/project.godot","tests/project/probe.gdextension"],key) { continue }
 			if key == "src/schema.json" || HasSuffix(key,[".lin",".toml",".mjs",".js",".gdextension",".godot",".tscn",".tres"]) { names.Push(file) }
 		}
@@ -104,9 +104,9 @@ fun BundleSources(sdk: Bool) -> List[String] {
 	}
 	// 源码包自带插件，所有命令都走主仓库 Just 入口。
 	for file in BindingSources() { names.Push(file) }
-	if fs.Exists(PLUGIN+"/lin.toml") {
-		for leaf in [".gitignore",".gitattributes","LICENSE","README.md","lin.toml","main.lin","export_test.lin"] { names.Push(PLUGIN+"/"+leaf) }
-		for file in Files(PLUGIN+"/runtime",skip) { names.Push(file) }
+	if fs.Exists(MiniPlugin()+"/lin.toml") {
+		for leaf in [".gitignore",".gitattributes","LICENSE","README.md","lin.toml","main.lin","export_test.lin"] { names.Push(MiniPlugin()+"/"+leaf) }
+		for file in Files(MiniPlugin()+"/runtime",skip) { names.Push(file) }
 	}
 	names
 }
@@ -114,7 +114,11 @@ fun BundleSources(sdk: Bool) -> List[String] {
 fun StageSources(dir: String, sdk: Bool) {
 	for file in BundleSources(sdk) {
 		let name = if sdk && file == "justfile" { "sdk.just" } else { file }
-		if file.EndsWith(".md") {
+		if sdk && file == "godot_lin.code-workspace" {
+			let workspace = Read(file)
+			Require(PublicFile(name,file,workspace),"Invalid workspace " + name)
+			Write(dir+"/"+name,workspace.Replace("\"path\": \".\"","\"path\": \"../..\""))
+		} else if file.EndsWith(".md") {
 			let text = Read(file)
 			Require(PublicFile(name,file,text),"Invalid document " + name)
 			// 两种压缩包都排除 API 基准，独立 SDK 还排除 examples。
@@ -123,6 +127,9 @@ fun StageSources(dir: String, sdk: Bool) {
 			var doc = text.Replace(local+"tests/bench_api/",remote+"tests/bench_api/")
 			if sdk {
 				doc = doc.Replace(local+"examples/",remote+"examples/")
+				for entry in ["justfile","README.md","AGENTS.md"] {
+					doc = doc.Replace(local+entry,local+"../../"+entry)
+				}
 			}
 			Write(dir+"/"+name,doc)
 		} else {

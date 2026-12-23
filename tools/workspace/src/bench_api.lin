@@ -81,7 +81,7 @@ fun BenchApi(args: String) {
 	Dir(project)
 	Run(Absolute(Compiler()),["build","--no-cache","--shared","--target",WINDOWS,GameOptimization(WINDOWS),"-o",Absolute(project + "/api.dll")],source,destination + "/lin.log")
 	Write(project + "/.godot/extension_list.cfg","res://api.gdextension\n")
-	Write(project + "/api.gdextension",Read(PLATFORMS + "/native/game.gdextension").Replace("res://addons/godot_lin/bin/game.dll","res://api.dll"))
+	Write(project + "/api.gdextension",Read(PlatformsDir() + "/native/game.gdextension").Replace("res://addons/godot_lin/bin/game.dll","res://api.dll"))
 	Copy(BENCH + "/project.godot.in",project + "/project.godot")
 	if profile {
 		BenchProfile(engine,project,destination)

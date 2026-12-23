@@ -3,7 +3,7 @@ import std.fs
 import std.os
 import process
 
-fun MapEntry(to: String,from: String) -> String { "["+Quote(to)+","+Quote(from)+"]" }
+fun MapEntry(to: String,from: String) -> String { "["+Quote(to)+","+Quote(ProjectRelative(from))+"]" }
 
 fun MapRules(g: Game,root: String,version: RuleSet,dir: String,pairs: List[String]) {
     let names = version.sources.Keys()
@@ -21,9 +21,9 @@ fun MapBuild(g: Game,root: String,game: List[SourceFile],shared: List[SourceFile
     for file in config {
         if file.relative.EndsWith(".lin") { pairs.Push(MapEntry(file.relative,file.source)) }
     }
-    for path in RequireIo(fs.ListWithExt("framework/bindings",".lin")) { pairs.Push(MapEntry("godot/src/"+path,"framework/bindings/"+path)) }
-    if g.purpose == "dev" { pairs.Push(MapEntry("src/_inspector.lin","tools/editor/network_check.lin")) }
-    if g.purpose == "debug" { pairs.Push(MapEntry("src/_inspector.lin","tools/editor/inspector.lin")) }
+    for path in RequireIo(fs.ListWithExt(SdkPath("framework/bindings"),".lin")) { pairs.Push(MapEntry("godot/src/"+path,SdkPath("framework/bindings/")+path)) }
+    if g.purpose == "dev" { pairs.Push(MapEntry("src/_inspector.lin",SdkPath("tools/editor/network_check.lin"))) }
+    if g.purpose == "debug" { pairs.Push(MapEntry("src/_inspector.lin",SdkPath("tools/editor/inspector.lin"))) }
     if Preset(g) {
         for version in versions { MapRules(g,root,version,"profiles/profile"+version.version.ToString(),pairs) }
     } else { MapRules(g,root,versions[0],"rules",pairs) }

@@ -31,7 +31,7 @@ fun ResolveFeature(spec: json.JsonValue,key: String,stack: Set[String],order: Li
 // Godot references stay stable when the framework source layout changes.
 fun SharedAsset(relative: String) -> String {
     Require(relative.StartsWith("ui/"),"Unknown shared resource: " + relative)
-    let file = RUNTIME + "/ui/assets/" + relative.Slice(3,relative.Len())
+    let file = RuntimeDir() + "/ui/assets/" + relative.Slice(3,relative.Len())
     SafePath(file)
     file
 }
@@ -53,7 +53,7 @@ fun IncludeAsset(relative: String,files: List[String],seen: Set[String]) {
 }
 
 fun Features(folder: String) -> FeaturePlan {
-	let spec = Json(FRAMEWORK + "/features.json")
+	let spec = Json(SdkPath("framework/features.json"))
 	let raw = Read(folder + "/game.json")
 	let cfg = ParseJson(raw,folder+"/game.json")
 	let list = cfg.Get("features") ?? .Null
@@ -102,7 +102,7 @@ fun Features(folder: String) -> FeaturePlan {
 }
 
 fun StageFeatures(work: String,plan: FeaturePlan,preview: Bool) {
-	let spec = Json(FRAMEWORK + "/features.json")
+	let spec = Json(SdkPath("framework/features.json"))
 	let source = StringBuilder.New()
 	source.Append("@file:NoGC\npub fun HasUIMount() -> Bool { " + Has(plan.order,"ui_mount").ToString() + " }\n")
 	source.Append(plan.capacity)
@@ -123,8 +123,8 @@ fun StageFeatures(work: String,plan: FeaturePlan,preview: Bool) {
 
 // Coverage declarations are checked on the framework, without touching game files.
 fun CheckFeatureContracts() {
-	let spec = Json(FRAMEWORK + "/features.json")
-	let suite = Read("tests/runtime/services.lin")
+	let spec = Json(SdkPath("framework/features.json"))
+	let suite = Read(SdkPath("tests/runtime/services.lin"))
 	let invoked: Set[String] = Set.New()
 	for line in suite.Split("\n") {
 		let code = line.Trim()
@@ -146,7 +146,7 @@ fun CheckFeatureContracts() {
 
 // Build evidence lives outside of the fixed package and its signature.
 fun FeatureReport(root: String, plan: FeaturePlan, services: List[SourceFile]) {
-    let spec = Json(FRAMEWORK+"/features.json")
+    let spec = Json(SdkPath("framework/features.json"))
     let entries: List[String] = []
     let hashes: List[String] = []
     let order: List[String] = []

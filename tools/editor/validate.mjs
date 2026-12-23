@@ -3,11 +3,11 @@
 import {fileURLToPath} from 'node:url'
 import path from 'node:path'
 import assert from 'node:assert/strict'
-import {root,read,files,inside,slash} from '../shared/host.mjs'
+import {sdkPrefix,gameDirectory,read,files,inside,slash} from '../shared/host.mjs'
 import {generated,gameInputs} from './preview.mjs'
 
 export function projectFiles(folder) {
-    const dir=inside(root,folder)
+    const dir=gameDirectory(folder)
     const records=new Map([['game.json',read(inside(dir,dir+'/game.json'))]])
     for (const section of gameInputs) {
         for (const [file,src] of files(inside(dir,dir+'/'+section),n=>generated(section+'/'+n))) {
@@ -97,7 +97,7 @@ export function validate(records) {
 
 if (process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
     const folder=slash(process.argv[2]||'')
-    assert(/^(?:(games|examples)\/[a-z][a-z0-9_]*|bin\/games\/tmp_\d+\/(?:blank|external))$/.test(folder))
+    assert((sdkPrefix && folder==='.') || /^(?:(games|examples)\/[a-z][a-z0-9_]*|bin\/games\/tmp_\d+\/(?:blank|external))$/.test(folder))
     const errors=validate(projectFiles(folder))
     for(const {file,line,text} of errors) console.error(`${folder}/${file}:${line}: error: ${text}`)
     if (errors.length) process.exitCode=1

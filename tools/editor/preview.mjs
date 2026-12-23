@@ -4,20 +4,20 @@ import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {root,inside,files,slash,json,write,sha,digest} from '../shared/host.mjs'
+import {root,sdkPrefix,gameFolder,gameDirectory,inside,files,slash,json,write,sha,digest} from '../shared/host.mjs'
 
 export const generated = name => /(^|\/)(\.lin|\.godot|\.git)(\/|$)|^godot\/addons\/godot_lin(\/|$)|^godot\/export_(credentials|presets)\.cfg$|\.(uid|import|tmp|swp)$/.test(name)
 
 // Keep the preview hash and file watchers on the same runtime inputs.
 // The host is compiled into the game. Platform export files do not enter live preview.
 export const gameInputs=['game','godot','hot','resources','tests/host']
-export const previewRoots=['framework','plugins/godot-lin-binding/src']
+export const previewRoots=[sdkPrefix+'framework',sdkPrefix+'plugins/godot-lin-binding/src']
 export function ignorePreviewInput(dir,name) {
-    return generated(name) || dir==='framework' && /^platforms(?:\/|$)/.test(name)
+    return generated(name) || (dir==='framework' || dir===sdkPrefix+'framework') && /^platforms(?:\/|$)/.test(name)
 }
 
 export function inputs(game) {
-    inside(root,game)
+    gameDirectory(game)
     const fixed=createHash('sha256'), hot=createHash('sha256'), data=createHash('sha256')
     const source=[]
     const settings=json(game+'/game.json')
@@ -109,8 +109,5 @@ export function promote(out,dest,current) {
 }
 
 export function paths(id) {
-    assert(/^[a-z][a-z0-9_]{0,47}$/.test(id) && !id.endsWith('_') && !id.includes('__'),'Invalid game ID')
-    const candidates=['examples','games'].map(base=>slash(inside(root,base+'/'+id))).filter(dir=>fs.existsSync(inside(dir,dir+'/game.json')))
-    assert(candidates.length===1,'Expected a unique project for '+id)
-    return candidates[0]
+    return slash(gameDirectory(path.join(root,gameFolder(id))))
 }

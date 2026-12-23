@@ -2,14 +2,14 @@
 set windows-shell := ["cmd.exe", "/d", "/c"]
 set quiet
 export LIN_ROOT := justfile_directory()
-dependencies := 'bootstrap/dependencies.json'
-import 'bootstrap/lin.just'
+dependencies := 'thirdparty/godot-lin/bootstrap/dependencies.json'
+import 'thirdparty/godot-lin/bootstrap/lin.just'
 boot := 'bin\tools\bootstrap.exe'
 
 default:
     just --list
 
-_boot: (_native-tool 'bootstrap/workspace' 'bootstrap')
+_boot: (_native-tool 'thirdparty/godot-lin/bootstrap/workspace' 'bootstrap')
 
 setup *$SDK_ARGS: _boot
     {{boot}} setup

@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import {brotliDecompressSync} from 'node:zlib'
-import {json,save,write,read,exists,run,digest,inside,root} from '../../tools/shared/host.mjs'
+import {sdkPrefix,json,save,write,read,exists,run,digest,inside,root} from '../../tools/shared/host.mjs'
 import {readZip} from '../../tools/shared/archive.mjs'
 import {fingerprints,verified} from './wechat_check.mjs'
 
@@ -12,7 +12,7 @@ const fixed = folder+'/packages/fixed'
 function loader(target) {
     assert.equal(json(folder+'/identity.json').build,digest(target+'/lin.wasm'))
     const scenario = src+'/tests/wasm.json'
-    const log = run(process.execPath,['tests/platforms/wechat_loader.js',path.resolve(target),...(exists(scenario)?[scenario]:[])])
+    const log = run(process.execPath,[sdkPrefix+'tests/platforms/wechat_loader.js',path.resolve(target),...(exists(scenario)?[scenario]:[])])
     write(folder+'/loader.log',log)
     console.log(log.trim())
 }
@@ -42,7 +42,7 @@ async function test(mode='test') {
         const active = fingerprints('bin/dist/'+id+'_wechat_wasm32')
         assert.deepEqual(managed(active),managed(hashes),'Run just device '+id+' -p wechat to sync the QA build')
     }
-    const log = run(process.execPath,['--experimental-vm-modules','tests/platforms/wechat_entry.js',path.resolve(fixed)])
+    const log = run(process.execPath,['--experimental-vm-modules',sdkPrefix+'tests/platforms/wechat_entry.js',path.resolve(fixed)])
     write(folder+'/entry.log',log)
     const dir = folder+'/client_probe'
     fs.mkdirSync(dir,{recursive:true})
@@ -61,7 +61,7 @@ async function test(mode='test') {
     if (!simulate && !updates && exists(sequence)) {
         const steps = json(sequence)
         // Exercise compiled Lin against the real Godot engine before the first physics frame.
-        const source = read('tests/platforms/wasm_contract.js')
+        const source = read(sdkPrefix+'tests/platforms/wasm_contract.js')
         const log = await captureChrome(folder,dir,{
             transform: html => html.replace('await engine.start(',source.replace('/*steps*/[]',JSON.stringify(steps))+'\n        await engine.start('),
             query:'?smoke=1',finished:/WASM_CONTRACT/
@@ -75,16 +75,16 @@ async function test(mode='test') {
     for (const name of ['game.js','adapter.js','js/libs/godot.js'])
         write(dir+'/'+name,fs.readFileSync(fixed+'/'+name))
     const touch = src+'/tests/touch.json'
-    if (updates) fs.copyFileSync('tests/platforms/wechat_updates.js',dir+'/wechat_updates.js')
+    if (updates) fs.copyFileSync(sdkPrefix+'tests/platforms/wechat_updates.js',dir+'/wechat_updates.js')
     const recipe = updates ? {updates:(await import('./web_updates.mjs')).updateFixture(folder,dir)} : simulate ? {device:json(src+'/tests/device.json')} : exists(touch) ? json(touch) : {steps:[],expect:[]}
     if (exists(src+'/game.json') && json(src+'/game.json').display?.orientation==='auto') {
         assert.equal(json(fixed+'/game.json').deviceOrientation,'portrait')
         recipe.auto_rotate=true
     }
-    if (simulate) fs.copyFileSync('tests/platforms/wechat_device.js',dir+'/wechat_device.js')
+    if (simulate) fs.copyFileSync(sdkPrefix+'tests/platforms/wechat_device.js',dir+'/wechat_device.js')
     save(dir+'/touch.json',recipe)
-    fs.copyFileSync('tests/platforms/touch.mjs',dir+'/touch.js')
-    fs.copyFileSync('tests/platforms/wechat_game.js',dir+'/wechat_game.js')
+    fs.copyFileSync(sdkPrefix+'tests/platforms/touch.mjs',dir+'/touch.js')
+    fs.copyFileSync(sdkPrefix+'tests/platforms/wechat_game.js',dir+'/wechat_game.js')
     const frames=new Set(['left','portrait','right',...recipe.wechat_frames??[]])
     const started=performance.now()
     const messages = await captureChrome(folder,dir,{

@@ -5,7 +5,7 @@ import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {setTimeout as delay} from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import {gameOutput,json,save,write,read,exists,digest,inside,temporary} from '../../tools/shared/host.mjs'
+import {sdkPrefix,gameOutput,json,save,write,read,exists,digest,inside,temporary} from '../../tools/shared/host.mjs'
 
 const chrome = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const folder = (id,platform) => gameOutput(id)+'/'+platform.replace('-','_')+'_wasm32'
@@ -99,11 +99,11 @@ export async function browser(id,src,base,dir,benchmark,spatial=false) {
     const script = src+'/tests/browser.json'
     const actions = exists(script) ? json(script) : []
     const transform = html => html.replace('<body>','<body><script>window.benchActions='+
-        JSON.stringify(actions).replaceAll('</','<\\/')+';'+read('tests/platforms/browser_timing.js')+'</script>')
+        JSON.stringify(actions).replaceAll('</','<\\/')+';'+read(sdkPrefix+'tests/platforms/browser_timing.js')+'</script>')
         .replace('console.log(text);','window.markStartup(text);console.log(text);')
     let frame
     const capture3d = html => html.replace('<script src="godot.js">',()=>
-        '<script>'+read('tests/platforms/binding_scene.js')+'</script><script src="godot.js">')
+        '<script>'+read(sdkPrefix+'tests/platforms/binding_scene.js')+'</script><script src="godot.js">')
         .replace('console.log(text);','window.observeStage(text); console.log(text);')
     const messages = await captureChrome(base,dir,{
         transform:benchmark?transform:spatial?capture3d:null, query:benchmark?'':'?smoke=1',

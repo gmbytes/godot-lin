@@ -93,7 +93,7 @@ fun EmptyMac() {
 			Copy(EMPTY_DIR+"/godot/project.godot",src+"/project.godot")
 			Write(src+"/main.tscn","[gd_scene format=3]\n\n[node name=\"Main\" type=\"Node\"]\n")
 		}
-		let preset = Read(PLATFORMS+"/desktop/export_presets.cfg").Split("[preset.0.options]")[0].Replace("@NAME@","macOS")
+		let preset = Read(PlatformsDir()+"/desktop/export_presets.cfg").Split("[preset.0.options]")[0].Replace("@NAME@","macOS")
 		let settings = ["[preset.0.options]","custom_template/release="+template,"custom_template/debug="+template,
 			"binary_format/architecture=\"arm64\"","application/bundle_identifier=\"org.godotengine.lin.emptyprobe\"",
 			"codesign/codesign=0","notarization/notarization=0","debug/export_console_wrapper=0"]

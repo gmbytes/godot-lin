@@ -2,7 +2,7 @@
 
 在根目录执行 `just setup`。`just check --api --blank` 隔离验证绑定与空工程，不向 `games/` 写入游戏。下文的 `my_game` 代表自己的[项目 ID](naming.md)。
 
-建项完成后，先阅读 `games/my_game/framework_rules.md`。这份[开发规范](framework_rules.md)与游戏源码一起维护，独立工程在首次恢复 SDK 前就能阅读。团队可以补充自己的约定。升级框架后，对照 `docs/framework_rules.md` 按需合并新版规范。
+建项完成后，独立工程先阅读 `thirdparty/godot-lin/framework_rules.md`，工作区游戏先阅读 `games/my_game/framework_rules.md`。这份[开发规范](framework_rules.md)与游戏源码一起维护，独立工程在首次恢复 SDK 前就能阅读。团队可以补充自己的约定。升级框架后，对照 `docs/framework_rules.md` 按需合并新版规范。
 
 **独立目录**　要把游戏作为单独的项目维护，指定一个尚不存在的目录。下面的命令会生成带[SDK 版本锁](framework.md#独立仓库)的竖屏工程。
 
@@ -15,7 +15,7 @@ just build
 just run
 ```
 
-在新目录用 Godot 打开 `games/my_game/godot/project.godot`。独立工程可以直接提交 `games/my_game/` 下的源文件、场景与 SDK 版本锁。`keys/`、`bin/` 和同步到 Godot 的框架产物仍由 Git 忽略。本页后续命令中的游戏 ID 在独立工程中可以省略。
+在独立工程根目录用 Godot 打开 `godot/project.godot`。提交游戏源文件、场景和 `thirdparty/godot-lin/` 下的规范、SDK 版本锁、引导工具与版本包。`keys/`、`bin/` 和同步到 Godot 的框架产物仍由 Git 忽略。本页后续命令中的游戏 ID 在独立工程中可以省略。
 
 **同一工作区**　希望与框架共用源码时，在框架根目录执行以下命令。
 
@@ -52,7 +52,7 @@ just run my_game
 
 ## 更新外部游戏
 
-支持相对于框架根目录的路径和本机盘符路径。独立 SDK 工程只需传根目录，例如 `just update-framework "../我的游戏/client app"`。工具从 `games/` 中选择唯一一款游戏进行隔离验证。独立工程根目录禁用 `--apply`，正式升级请在该工程内按[版本锁流程](framework.md#独立仓库)操作。
+支持相对于框架根目录的路径和本机盘符路径。独立 SDK 工程只需传根目录，例如 `just update-framework "../我的游戏/client app"`。工具读取根目录的 `game.json` 并在副本中验证游戏。独立工程根目录禁用 `--apply`，正式升级请在该工程内按[版本锁流程](framework.md#独立仓库)操作。
 
 如果把 `games/<id>/` 整个移出工作区，可直接指定含 `game.json`、`game/`、`hot/`、`resources/` 和 `godot/` 的目录，例如 `just update-framework ../client`。目录名可以和 `game.json` 的 `product` 不同。下文写回操作只用于这种单独移出的游戏目录。
 

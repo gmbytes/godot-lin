@@ -2,8 +2,6 @@
 //! remain in the framework and are assembled by the same pipeline for every game.
 import std.strings
 
-const FRAMEWORK_RULES = "framework_rules.md"
-
 fun DefaultFeatures() -> List[String] {
     ["ui_mount","settings","confirm","loading","retry"]
 }
@@ -91,7 +89,7 @@ fun InitGame(folder: String,id: String,orientation: String) {
     Require(ValidID(id),"Invalid game ID: "+id)
     Write(folder+"/game.json",EmptyManifest(id,orientation))
     // This copy belongs to the game. SDK refreshes must never replace team edits.
-    Copy("docs/"+FRAMEWORK_RULES,folder+"/"+FRAMEWORK_RULES)
+    Copy(SdkPath("docs/"+FRAMEWORK_RULES),folder+"/"+FRAMEWORK_RULES)
     Write(folder+"/godot/project.godot",ProjectSettings(id,orientation))
     Write(folder+"/godot/main.tscn",EmptyScene())
     Write(folder+"/game/bootstrap/main.lin",GameEntry())

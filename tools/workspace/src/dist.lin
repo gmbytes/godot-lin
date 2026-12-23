@@ -66,7 +66,7 @@ fun Publish(g: Game) {
 	}
 	if !android {
 		Copy(Parent(Parent(Compiler())) + "/LICENSE", staged + "/notices/lin.txt")
-		Copy("docs/third_party.md", staged + "/notices/third_party.md")
+		Copy(SdkPath("docs/third_party.md"), staged + "/notices/third_party.md")
 		let font = g.editor + "/fonts/ofl.txt"
 		if fs.Exists(font) { Copy(font, staged + "/notices/ofl.txt") }
 		let variant = if g.platform == "web" { "full" } else { "compact_2d" }

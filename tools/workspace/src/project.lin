@@ -4,11 +4,31 @@ import std.strings
 
 const WINDOWS = "x86_64-windows"
 const WEB = "wasm32-none"
-const FRAMEWORK = "framework"
-const GAME_HOST = "framework/host"
-const RUNTIME = "framework/game"
-const PLATFORMS = "framework/platforms"
-const BINDING = "plugins/godot-lin-binding"
+
+// Always run from the project root. Only framework-owned inputs move in an SDK.
+fun Standalone() -> Bool {
+	fs.Exists(SDK_PREFIX + SDK_LOCK)
+}
+
+fun SdkPath(name: String) -> String {
+	if Standalone() { SDK_PREFIX + name } else { name }
+}
+
+fun SdkRelative(name: String) -> String {
+	if name.StartsWith(SDK_PREFIX) { name.Slice(SDK_PREFIX.Len(),name.Len()) } else { name }
+}
+
+fun GameHost() -> String { SdkPath("framework/host") }
+fun RuntimeDir() -> String { SdkPath("framework/game") }
+fun PlatformsDir() -> String { SdkPath("framework/platforms") }
+fun BindingDir() -> String { SdkPath("plugins/godot-lin-binding") }
+
+fun StandaloneID() -> String {
+	SafePath("game.json")
+	let id = Field(Json("game.json"),"product")
+	Require(ValidID(id),"Expected a valid game.json product")
+	id
+}
 
 fun ValidOrigin(origin: String) -> Bool {
 	if !origin.StartsWith("https://") || origin.Len() < 9 || origin.Len() > 1200 || origin.Contains("..") { return false }
@@ -34,6 +54,10 @@ fun ValidOrigin(origin: String) -> Bool {
 
 fun GamePath(id: String) -> String {
 	Require(ValidID(id), "Invalid game ID: " + id)
+	if Standalone() {
+		Require(id == StandaloneID(),"Unknown standalone game: " + id)
+		return "."
+	}
 	let game = "games/" + id
 	let example = "examples/" + id
 	SafePath(game)
@@ -55,6 +79,7 @@ fun GameFolders() -> List[String] {
 }
 
 fun Games() -> List[String] {
+	if Standalone() { return [StandaloneID()] }
 	let out: List[String] = []
 	for root in GameFolders() {
 		for name in Entries(root) {
@@ -116,7 +141,7 @@ struct Game {
 }
 
 fun LoadGame(id: String, path: String, output: String, keys: String, platform: String) -> Game {
-	SafePath(path)
+	SafePath(path+"/game.json")
 	SafePath(output)
 	SafePath(keys)
 	let cfg = Json(path + "/game.json")
@@ -201,7 +226,7 @@ fun Create(id: String, path: String, orientation: String) {
 fun ShowPaths(id: String, platform: String) {
 	let paths: List[String] = []
 	if id == "" {
-		for p in ["examples", "games", "plugins/third-party", PLUGIN, FRAMEWORK, "framework/bindings", PLATFORMS, GAME_HOST, "tools", "tests", "docs", "keys", "bin/deps", "bin/games", DIST] {
+		for p in ["examples", "games", "plugins/third-party", MiniPlugin(), SdkPath("framework"), "framework/bindings", PlatformsDir(), GameHost(), "tools", "tests", "docs", "keys", "bin/deps", "bin/games", DIST] {
 			paths.Push(p)
 		}
 	} else {

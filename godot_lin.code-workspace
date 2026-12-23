@@ -27,6 +27,7 @@
       "keys": true,
       "bin/templates": true,
       "bin/dist/.state": true,
+      "godot/addons/godot_lin": true,
       "games/*/godot/addons/godot_lin": true,
       "**/.godot": true,
       "**/.lin": true,
@@ -39,6 +40,7 @@
       "bin": true,
       "keys": true,
       "data": true,
+      "godot/addons/godot_lin": true,
       "games/*/godot/addons/godot_lin": true,
       "examples/*/godot/addons/godot_lin": true,
       "bin/deps": true

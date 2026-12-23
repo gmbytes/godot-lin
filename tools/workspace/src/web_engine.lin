@@ -4,7 +4,7 @@ import std.strings
 import std.hash
 import process
 
-const WEB_ENGINE = "framework/platforms/web"
+fun WebEngineDir() -> String { SdkPath("framework/platforms/web") }
 
 fun WebInputs() -> List[String] {
 	["build_engine.just", "compact.patch", "lin_host/register_types.cpp", "lin_host/register_types.h"]
@@ -16,7 +16,7 @@ fun WebToolchain() -> String {
 
 fun WebMetadata(variant: String, zip: String) -> String {
 	let parts = ["\"variant\":" + Quote(variant), "\"sha256\":" + Quote(Digest(zip)), "\"toolchain\":" + Quote(WebToolchain())]
-	for name in WebInputs() { parts.Push(Quote(name) + ":" + Quote(Digest(WEB_ENGINE + "/" + name))) }
+	for name in WebInputs() { parts.Push(Quote(name) + ":" + Quote(Digest(WebEngineDir() + "/" + name))) }
 	"{" + String.Join(parts.AsSlice(), ",") + "}\n"
 }
 
@@ -27,7 +27,7 @@ fun TemplateCurrent(dir: String, variant: String) -> Bool {
 	let meta = Json(dir + "/engine.json")
 	if Field(meta, "variant") != variant || Field(meta, "toolchain") != WebToolchain() { return false }
 	for name in WebInputs() {
-		if Field(meta, name) != Digest(WEB_ENGINE + "/" + name) { return false }
+		if Field(meta, name) != Digest(WebEngineDir() + "/" + name) { return false }
 	}
 	Read(dir + "/godot_copyright.txt").Trim() != "" && Field(meta, "sha256") == Digest(dir + "/godot.zip")
 }
@@ -37,7 +37,7 @@ fun WebSource(variant: String) -> String {
 	let base = DEPS + "/web/" + variant
 	let dir = base + "/godot"
 	let stamp = base + "/source.sha256"
-	let patch = WEB_ENGINE + "/compact.patch"
+	let patch = WebEngineDir() + "/compact.patch"
 	let version = Field(spec, "commit") + (if variant == "compact_2d" { Digest(patch) } else { "" })
 	SafePath(dir)
 	if !fs.Exists(dir) {
@@ -59,7 +59,7 @@ fun WebSource(variant: String) -> String {
 	let dest = base + "/modules/lin_host/"
 	// 直接复用此 Godot 版本的通用 C++ 模块规则，保持上游文件原样。
 	for file in ["SCsub", "config.py"] { Copy(dir + "/modules/bmp/" + file, dest + file) }
-	for file in ["register_types.cpp", "register_types.h"] { Copy(WEB_ENGINE + "/lin_host/" + file, dest + file) }
+	for file in ["register_types.cpp", "register_types.h"] { Copy(WebEngineDir() + "/lin_host/" + file, dest + file) }
 	dir
 }
 
@@ -72,7 +72,7 @@ fun CompileWebEngine(variant: String, output: String) {
 	let dir = WebSource(variant)
 	process.Set("LIN_WEB_EMSCRIPTEN", Absolute(Parent(Parent(ems))))
 	process.Set("LIN_WEB_UVX", uvx)
-	Run("just", ["--justfile", WEB_ENGINE + "/build_engine.just", "compile", variant], "", "")
+	Run("just", ["--working-directory", ".", "--justfile", WebEngineDir() + "/build_engine.just", "compile", variant], "", "")
 	let archives: List[String] = []
 	for file in Entries(dir + "/bin") {
 		if file.StartsWith("godot.web.template_release.wasm32") && file.EndsWith(".zip") {

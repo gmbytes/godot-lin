@@ -8,7 +8,7 @@ const DEPENDENCIES = "plugins/third-party/dependencies.json"
 const DEPS = "bin/deps"
 
 fun Spec(name: String) -> json.JsonValue {
-	Json(DEPENDENCIES).Get(name) ?? .Null
+	Json(SdkPath(DEPENDENCIES)).Get(name) ?? .Null
 }
 
 fun Version() -> String {

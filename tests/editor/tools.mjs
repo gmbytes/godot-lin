@@ -1,15 +1,38 @@
 import {checkViews} from './views.mjs'
+import workspace from '../../tools/editor/extension.cjs'
+import path from 'node:path'
 import {collectMethods,receiver} from '../../tools/editor/godot_completion.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {spawnSync} from 'node:child_process'
-import {root,temporary,write,read,json,save,files,sha} from '../../tools/shared/host.mjs'
+import {root,sdkPrefix,temporary,write,read,json,save,files,sha} from '../../tools/shared/host.mjs'
 import {projectFiles,validate} from '../../tools/editor/validate.mjs'
-import {inputs,choose,generated,promote,ignorePreviewInput} from '../../tools/editor/preview.mjs'
+import {paths,inputs,choose,generated,promote,ignorePreviewInput} from '../../tools/editor/preview.mjs'
 
 const blank=process.env.LIN_BLANK_PROJECT
 assert(blank,'Run the test suite with just unit')
+test('the editor and live preview use the game root and keep SDK tests separate',()=>{
+    const projects=workspace.projects(root)
+    assert.equal(workspace.sdkPrefix(root),sdkPrefix)
+    if (sdkPrefix) {
+        assert.equal(projects.size,1)
+        assert.equal(path.resolve(sdkPrefix,json(sdkPrefix+'godot_lin.code-workspace').folders[0].path),root)
+        assert(fs.existsSync(sdkPrefix+'tests/runtime/common.lin'))
+        assert(!fs.existsSync('games/'+json('game.json').product+'/game.json'))
+    }
+    for (const [id,manifest] of projects) {
+        const game=paths(id)
+        assert.equal(path.resolve(game,'game.json'),manifest)
+        assert.equal(workspace.owner(root,path.join(game,'game/bootstrap/main.lin')),id)
+        if (sdkPrefix) {
+            assert.equal(path.resolve(game),root)
+            const sources=inputs(game).source.map(([name])=>name)
+            assert(sources.includes('game/bootstrap/main.lin'))
+            assert(!sources.some(p=>p.startsWith('thirdparty/')))
+        }
+    }
+})
 test('literal validator reports original files and lines; no extra game needed',()=>{
     const entries=projectFiles(blank)
     assert.deepEqual(validate(entries),[])
@@ -47,10 +70,10 @@ test('editor checks @lin bindings, guide examples, stale files, reverse imports 
     const tmp=temporary('bin/cache','check_')
     t.after(()=>tmp.close())
     const put=(file,body)=>write(tmp.dir+'/'+file,body)
-    for(const [name,file] of files('framework',name=>generated(name)||name==='platforms'))
+    for(const [name,file] of files(sdkPrefix+'framework',name=>generated(name)||name==='platforms'))
         put('framework/'+name,fs.readFileSync(file))
     for(const file of ['tools/shared/host.mjs','tools/editor/validate.mjs','tools/editor/preview.mjs','plugins/third-party/dependencies.json'])
-        put(file,read(file))
+        put(file,read(sdkPrefix+file))
     for (const [name,file] of files(blank)) put('games/blank/'+name,fs.readFileSync(file))
     put('games/blank/resources/localization/en.json','{}')
     const tool=root+'/bin/tools/workspace.exe'
@@ -74,7 +97,7 @@ test('editor checks @lin bindings, guide examples, stale files, reverse imports 
     run(/bootstrap\/main\.lin:2: error: Missing key missing_key/)
     put(main,read(blank+'/game/bootstrap/main.lin'))
     const spec='framework/features.json'
-    const original=json(spec)
+    const original=json(sdkPrefix+spec)
     put(spec,JSON.stringify({...original,events:{version:1,requires:['settings']}}))
     run(/cyclic framework feature/)
     put(spec,JSON.stringify({...original,settings:{version:1,scene:'ui/pages/not_found.tscn'}}))
@@ -94,13 +117,13 @@ test('editor checks @lin bindings, guide examples, stale files, reverse imports 
     run(/Undeclared shared scene/)
     put(spec,JSON.stringify(original))
     const shell='framework/game/ui/assets/mount/ui_root.tscn'
-    put(shell,read(shell)+'\n[ext_resource type="PackedScene" path="res://features/shop/hud.tscn" id="app"]\n')
+    put(shell,read(sdkPrefix+shell)+'\n[ext_resource type="PackedScene" path="res://features/shop/hud.tscn" id="app"]\n')
     run(/Shared resource depends on game/)
-    put(shell,read(shell))
+    put(shell,read(sdkPrefix+shell))
     const source='framework/game/ui/internal/pages.lin'
-    put(source,read(source)+'\nimport\tsrc.gameplay.aim\n')
+    put(source,read(sdkPrefix+source)+'\nimport\tsrc.gameplay.aim\n')
     run(/Service depends on game/)
-    put(source,read(source))
+    put(source,read(sdkPrefix+source))
     const base='games/blank/game/'
     for (const pkg of ['godot','services','std.fs','std.time','std.net','core.ffi','std.ffi','std.alloc','src.ui']) {
         put(base+'features/shop/model.lin','import '+pkg+'\n')

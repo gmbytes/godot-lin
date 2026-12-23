@@ -3,8 +3,19 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {spawn} = require('node:child_process')
 
+function sdkPrefix(root) {
+    return fs.existsSync(path.join(root,'thirdparty/godot-lin/framework.lock.json')) ? 'thirdparty/godot-lin/' : ''
+}
+
 function projects(root) {
     const ids=new Map()
+    if (sdkPrefix(root)) {
+        const file=path.join(root,'game.json')
+        const id=JSON.parse(fs.readFileSync(file,'utf8')).product
+        if (!/^[a-z][a-z0-9_]{0,47}$/.test(id)) throw Error('Invalid game.json product')
+        ids.set(id,file)
+        return ids
+    }
     for (const parent of ['examples','games']) {
         const folder=path.join(root,parent)
         if (!fs.existsSync(folder)) continue
@@ -21,12 +32,13 @@ function projects(root) {
 function owner(root,file) {
     if (!file) return
     const parts=path.relative(root,file).split(path.sep)
+    if (sdkPrefix(root) && !['..','thirdparty'].includes(parts[0])) return projects(root).keys().next().value
     if (['examples','games'].includes(parts[0]) && parts.length>=3) return parts[1]
 }
 function activate(context) {
     const vscode=require('vscode')
     const {window,workspace,commands,RelativePattern}=vscode
-    const folder=workspace.workspaceFolders?.find(f=>f.uri.scheme==='file' && fs.existsSync(path.join(f.uri.fsPath,'tools/workspace/src/editor.lin')))
+    const folder=workspace.workspaceFolders?.find(f=>f.uri.scheme==='file' && fs.existsSync(path.join(f.uri.fsPath,sdkPrefix(f.uri.fsPath),'tools/workspace/src/editor.lin')))
     if (!folder || !workspace.isTrusted) return
     const root=folder.uri.fsPath
     const log=window.createOutputChannel('Godot + Lin')
@@ -84,11 +96,13 @@ function activate(context) {
     use({dispose(){disposed=true;clearTimeout(timer)}})
     // The exporter rewrites generated Lin files only when the reader changes.
     // Data-only exports must not invalidate the language server's source tree.
-    const tables='{games,examples}/*/bin/config/src/*.lin'
-    const runtime='framework/{bindings,game,host}/**/*.lin'
+    const sdk=sdkPrefix(root)
+    const base=sdk ? '' : '{games,examples}/*/'
+    const tables=base+'bin/config/src/*.lin'
+    const runtime=sdk+'framework/{bindings,game,host}/**/*.lin'
     // A saved callback or page policy can change the generated API without a rename.
-    const views='{games,examples}/*/game/features/*/{ui_*,controller}.lin'
-    for (const pattern of ['{games,examples}/*/{game,hot}/**/*.lin','{games,examples}/*/tests/host/*.lin',tables,'{games,examples}/*/game.json',views,'{games,examples}/*/godot/**/*.tscn',runtime,'framework/features.json']) {
+    const views=base+'game/features/*/{ui_*,controller}.lin'
+    for (const pattern of [base+'{game,hot}/**/*.lin',base+'tests/host/*.lin',tables,base+'game.json',views,base+'godot/**/*.tscn',runtime,sdk+'framework/features.json']) {
         const namesOnly=pattern.endsWith('.lin') && pattern!==tables && pattern!==views
         const watcher=workspace.createFileSystemWatcher(new RelativePattern(folder,pattern),false,namesOnly,false)
         use(watcher)
@@ -97,4 +111,4 @@ function activate(context) {
         if(!namesOnly) use(watcher.onDidChange(changed))
     }
 }
-module.exports={activate,owner,projects}
+module.exports={activate,owner,projects,sdkPrefix}

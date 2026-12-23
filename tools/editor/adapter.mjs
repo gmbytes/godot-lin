@@ -1,4 +1,5 @@
 // VS Code DAP. This adapter can pause and inspect game ticks. It never evaluates code.
+import workspace from './extension.cjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -31,13 +32,13 @@ function project(args) {
     const root = path.resolve(args.cwd)
     const id = args.game ?? get(root+'/bin/editor/debug.json').game
     assert(/^[a-z][a-z0-9_]{0,47}$/.test(id),'Invalid game id')
-    const games = ['games','examples'].map(p=>path.join(root,p,id)).filter(p=>fs.existsSync(p+'/game.json'))
-    assert.equal(games.length,1,'Unknown or ambiguous game')
-    const game = games[0]
+    const manifest = workspace.projects(root).get(id)
+    assert(manifest,'Unknown or ambiguous game')
+    const game = path.dirname(manifest)
     const op=args.headless===true ? args.testCommand??0 : 0
     assert(Number.isSafeInteger(op) && op>=0 && op<=2147483647,'Invalid debug replay command')
     const dir = path.join(root,'bin/games',id,'debug/frames/windows_x86_64/project')
-    const version = get(root+'/plugins/third-party/dependencies.json').godot.version
+    const version = get(path.join(root,workspace.sdkPrefix(root),'plugins/third-party/dependencies.json')).godot.version
     assert(/^\d+\.\d+(?:\.\d+)?-stable$/.test(version))
     const engine = path.join(root,'bin/deps/godot','Godot_v'+version+'_win64_console.exe')
     assert(fs.existsSync(dir+'/project.godot') && fs.existsSync(dir+'/.godot') && fs.existsSync(engine),'Run just debug '+id+' before starting the debugger')

@@ -5,7 +5,7 @@ import path from 'node:path'
 import {spawn} from 'node:child_process'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import assert from 'node:assert/strict'
-import {exists,inside,json,root,slash,spec} from '../shared/host.mjs'
+import {exists,inside,json,root,sdkPrefix,slash,spec} from '../shared/host.mjs'
 import {generatedApi} from './godot_completion.mjs'
 import {frame,decode} from './protocol.mjs'
 
@@ -16,9 +16,10 @@ const sdk = root+'/bin/deps/toolchains/lin-'+spec.lin.version+'-windows-x86_64/b
 
 export function locations(file=config) {
     const direct = new Map(), inverse = new Map()
+    const input = sdkPrefix ? /^(?:game|hot|bin\/config\/src|tests\/host|thirdparty\/godot-lin\/framework)\/.*\.lin$/ : /^(?:games|examples|framework)\/.*\.lin$/
     for (const project of json(file).projects) {
         for (const [original,copy] of project) {
-            assert(/^(?:games|examples|framework)\/.*\.lin$/.test(original))
+            assert(input.test(original),original)
             assert(/^bin\/games\/[a-z][a-z0-9_]*\/editor\/windows_x86_64\/(?:source|versions)\/.*\.lin$/.test(copy))
             const src = inside(root,root+'/'+original)
             const dest = inside(root+'/bin/games',root+'/'+copy)
