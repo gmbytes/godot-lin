@@ -13,5 +13,5 @@
 
 - 先读游戏的 `framework_rules.md` 第 4 节。编辑 `godot/features/<模块>/ui_<页面>.tscn` 和同名 `game/features/<模块>/ui_<页面>.lin`。需要游戏状态时再改该模块的 `controller.lin`。
 - 节点保留语义名称，在节点头的 `groups` 数组追加 `"@lin"`。保留已有组、资源 ID、主题、容器和非目标节点。不要写死节点路径、手动重复连接信号或编辑生成物。
-- 先运行 `just gen-view <id>`，查看 `bin/games/<id>/generated/ui/manifest.json` 中的字段、信号、回调签名和连接状态。修改后重跑并核对差异，再运行 `just test-editor <id>`。独立工程的两条命令都省略游戏 ID。
+- 先读 `bin/games/<id>/generated/ui/manifest.json`。空工程可查 `signals`、`lifecycle` 和 `sharedPages`，已有页面看 `pages` 中的字段、回调和连接。编辑器索引会刷新清单。清单缺失、过期或刚改完源码时，运行 `just gen-view <id>` 核对差异，再运行 `just test-editor <id>`。独立工程的命令省略游戏 ID。
 - 修改交互时优先在游戏的 `tests/host/editor_ui.lin` 复现操作，检查状态变化和页面释放。只验证了信号时，说明尚未检查实际触控位置与视觉结果。

@@ -1,28 +1,44 @@
 //! Supported controls and signals are also the completion list in manifest.json.
 //! The declared Godot class determines the payload, never a node-name prefix.
 
-pub fun Button(kind: String) -> Bool {
-    for ty in ["BaseButton","Button","TextureButton","CheckBox","CheckButton","OptionButton"] {
-        if ty == kind { return true }
-    }
+fun ButtonTypes() -> List[String] {
+    ["BaseButton","Button","TextureButton","CheckBox","CheckButton","OptionButton"]
+}
+
+fun ControlTypes() -> List[String] {
+    ["Control","Label","TextureRect","ColorRect","Range","ProgressBar","TextureProgressBar",
+        "GridContainer","BoxContainer","ScrollContainer","Panel","PanelContainer","Container","MarginContainer",
+        "CenterContainer","HBoxContainer","VBoxContainer","FlowContainer","HFlowContainer","VFlowContainer",
+        "AspectRatioContainer","RichTextLabel","LineEdit","TextEdit","HSlider","VSlider"]
+}
+
+// Discovery and the editor catalog must accept exactly the same node types,
+// including when an empty game has not yet authored its first page.
+pub fun NodeTypes() -> List[String] {
+    let types = ButtonTypes()
+    for kind in ControlTypes() { types.Push(kind) }
+    for kind in ["AnimationPlayer","Timer","Node","Node2D","Sprite2D","CanvasLayer"] { types.Push(kind) }
+    types.Sort()
+    types
+}
+
+fun Button(kind: String) -> Bool {
+    for ty in ButtonTypes() { if ty == kind { return true } }
     false
 }
 
 pub fun Control(kind: String) -> Bool {
     if Button(kind) { return true }
-    for ty in ["Control","Label","TextureRect","ColorRect","Range","ProgressBar","TextureProgressBar",
-        "GridContainer","BoxContainer","ScrollContainer","Panel","PanelContainer","Container","MarginContainer",
-        "CenterContainer","HBoxContainer","VBoxContainer","FlowContainer","HFlowContainer","VFlowContainer",
-        "AspectRatioContainer","RichTextLabel","LineEdit","TextEdit","HSlider","VSlider"] {
-        if ty == kind { return true }
-    }
+    for ty in ControlTypes() { if ty == kind { return true } }
     false
 }
 
-pub fun Signals(page: String, field: Field) -> List[Handler] {
-    let kind = field.kind
+pub fun SignalPrefix(page: String, field: String) -> String {
+    Pascal(page)+"On"+Pascal(field)
+}
+
+pub fun Signals(kind: String, prefix: String) -> List[Handler] {
     let out: List[Handler] = []
-    let prefix = Pascal(page)+"On"+Pascal(field.name)
     if Button(kind) {
         for key in ["pressed","button_down","button_up","toggled"] {
             let payload = if key == "toggled" { "Bool" } else { "" }
@@ -52,6 +68,10 @@ pub fun Signals(page: String, field: Field) -> List[Handler] {
         }
     }
     out
+}
+
+pub fun AcceptsPageArgument(phase: String) -> Bool {
+    phase != "Create" && phase != "Destroy"
 }
 
 pub fun Phases() -> List[String] {

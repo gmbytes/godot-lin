@@ -147,7 +147,7 @@ fun ReadViewHooks(p: viewgen.Page, tree: viewgen.Scene, file: String, declaratio
         let suffix = d.name.Slice(prefix.Len()+2,d.name.Len())
         if Has(viewgen.Phases(),suffix) {
             if sig.payload != "" {
-                Require(suffix!="Create" && suffix!="Destroy" && sig.payload=="I64",where+": expected one I64 page argument or none")
+                Require(viewgen.AcceptsPageArgument(suffix) && sig.payload=="I64",where+": expected one I64 page argument or none")
                 Require(page.arg=="" || sig.name==page.arg,where+": use the same page argument name "+page.arg)
                 page.arg = sig.name
             }

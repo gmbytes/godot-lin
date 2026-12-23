@@ -70,7 +70,7 @@ just dev tower --check
 一次运行一条命令。`just dev` 为该会话生成隔离的 Windows 开发包和本机更新目录。修改 `resources/` 或 `hot/` 后连续保存会合并。单独修改一份配置时自动选对应版本，热规则默认使用最后一个版本，`--version` 可锁定。游戏确认激活后终端才显示耗时。编译失败或更早的构建已过期时保留原对局，配置更新只复用运行中游戏已经确认的规则。
 
 - Excel 表由 [lin-xlsx-config](https://github.com/gmbytes/lin-xlsx-config) 导出。首次导出会生成 Lin 类型，预览自动重建并重新开始游戏。以后只改数据会保留当前对局和规则档位。新增表或修改字段类型后输入 `r` 回车重建。VS Code 工作区扩展监听生成的 Lin 源码，只有类型代码变化才刷新表索引。手动刷新可用 `just index <id>`。
-- 保存 `ui_*.tscn`、`ui_*.lin` 或模块的 `controller.lin` 会触发索引刷新。使用 `just gen-view <id>` 检查 `bin/games/<id>/generated/ui/manifest.json` 中的控件与连接，具体约定见[页面绑定](ui.md)。
+- 安装工作区扩展后，保存 `ui_*.tscn`、`ui_*.lin` 或模块的 `controller.lin` 会触发索引刷新，同时更新 `bin/games/<id>/generated/ui/manifest.json`。空工程也能查到支持的控件、信号参数和共享页面。只刷新绑定时运行 `just gen-view <id>`，独立工程省略游戏 ID。详见[页面绑定](ui.md)。
 - 固定源码、共享页面、场景和绑定变化需要重建，在终端输入 `r` 回车。输入 `q` 回车结束。开发会话独立于正式存档和 `bin/dist/`。
 - 在有共享弹窗的项目中按 F4 开启本地网络检查。关闭页面即可取消。`--check` 也会运行同样一组请求，核对成功、超时、503 后重试、取消，再验证规则和资源激活。
 - `just validate <id>` 检查静态资源路径、场景引用、依赖图与语言键。`just check --blank` 在临时目录创建并验证空工程。

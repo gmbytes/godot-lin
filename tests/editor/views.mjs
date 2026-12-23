@@ -2,7 +2,31 @@
 // disposable project. Only the workspace tool may produce generated files.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import {read,json} from '../../tools/shared/host.mjs'
+import {read,json,files} from '../../tools/shared/host.mjs'
+
+// The language server and the AI inventory must describe the same compilation.
+// No separate gen-view command is run before this check.
+export function checkIndexedViews(id) {
+    const base='bin/games/'+id+'/'
+    const views=base+'generated/ui/'
+    const source=base+'editor/windows_x86_64/source/'
+    const catalog=json(views+'manifest.json')
+    assert.equal(catalog.marker,'@lin')
+    assert(catalog.signals.Button.some(h=>h.signal==='pressed' && h.payload===''))
+    const names=['src/ui/_views.lin','services/_views.lin','src/_ui_dispatch.generated.lin']
+    for(const page of catalog.pages) {
+        if(page.nodes.length) names.push('src/ui_'+page.feature+'/ui_'+page.page+'.generated.lin')
+        for(const node of page.nodes) for(const conn of node.connections) {
+            const option=catalog.signals[node.type].find(h=>h.signal===conn.signal)
+            assert(option,conn.handler)
+            assert.equal(node.prefix+option.suffix,conn.handler)
+            assert.equal(option.payload,conn.payload)
+        }
+    }
+    assert.deepEqual([...files(views)].map(([name])=>name).filter(name=>name.endsWith('.lin')).sort(),names.sort())
+    for(const name of names) assert.equal(read(views+name),read(source+name),name)
+    console.log('PASS indexed UI inventory and Lin bindings',catalog.pages.length,'pages')
+}
 
 export function checkViews(dir,put,run) {
     const remove=file=>fs.unlinkSync(dir+'/'+file)
@@ -24,6 +48,36 @@ export function checkViews(dir,put,run) {
     const api=output+'src/ui/_views.lin', glue=output+'services/_views.lin'
     const registry=output+'src/_ui_dispatch.generated.lin', inventory=output+'manifest.json'
     const nodes=output+'src/ui_shop/ui_purchase.generated.lin'
+    // A fresh game has no authored page or signal dependencies. An editor
+    // can still select an appropriate type and signature for its first node.
+    generate()
+    const empty=json(inventory)
+    assert.deepEqual(empty.pages,[])
+    assert.equal(empty.marker,'@lin')
+    assert.deepEqual(empty.sharedPages.map(p=>p.request).sort(),['ConfirmPage','LoadingPage','RetryPage','SettingsPage'])
+    assert(empty.lifecycle.some(h=>h.suffix==='OnOpen' && h.acceptsPageArgument))
+    assert(empty.lifecycle.some(h=>h.suffix==='OnCreate' && !h.acceptsPageArgument))
+    for(const [kind,name,payload] of [['LineEdit','text_submitted','String'],['Button','pressed',''],
+        ['HSlider','value_changed','F64'],['OptionButton','item_selected','I64'],['CheckBox','toggled','Bool']]) {
+        assert(empty.signals[kind].some(h=>h.signal===name && h.payload===payload),kind)
+    }
+    assert.doesNotMatch(read(glue),/BindSignal\(|LineEditApi|RangeApi/)
+    const marker='bin/games/blank/generated/ui/.lin_generated'
+    const previous=read(dir+'/'+marker)
+    put(marker,'unmanaged')
+    generate(/Refusing to replace unmanaged views/)
+    assert.deepEqual(json(inventory),empty)
+    put(marker,previous)
+    const settings=read(dir+'/'+base+'game.json')
+    const select=features=>put(base+'game.json',JSON.stringify({...JSON.parse(settings),features}))
+    select(['ui_mount'])
+    generate()
+    assert.deepEqual(json(inventory).sharedPages,[])
+    assert.doesNotMatch(read(api),/SettingsPage\(/)
+    select(['unknown_page'])
+    generate(/Unknown framework feature/)
+    assert(!fs.existsSync(inventory))
+    put(base+'game.json',settings)
     put(panel,scene)
     generate(/missing paired Lin file.*ui_purchase\.lin/)
     put(page,code)
@@ -142,7 +196,7 @@ export function checkViews(dir,put,run) {
     remove(panel)
     generate()
     assert(!fs.existsSync(nodes)&&!fs.existsSync(other))
-    assert.deepEqual(json(inventory).pages,[])
+    assert.deepEqual(json(inventory),empty)
     for(const file of [base+'ui.json',src+'ui.json']) {
         put(file,'{}')
         generate(/remove this file/)

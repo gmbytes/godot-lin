@@ -9,6 +9,7 @@ fun Preset(g: Game) -> Bool {
 
 fun Stage(g: Game, root: String) -> List[RuleSet] {
 	let services = ServiceSources()
+	let viewIndex = if g.purpose == "index" { ResetViewOutput(g.id) } else { "" }
 	var features = Features(g.path)
 	if g.purpose == "stress" {
 		Require(g.suite == "services","Stress capacities belong to service tests")
@@ -17,6 +18,9 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 		features.capacity = plan.source
 		Println("Isolated service stress build\n" + plan.source)
 	}
+	let views = if viewIndex != "" {
+		IndexViews(viewIndex,g.path,features,false)
+	} else { CompileViews(g.path,features) }
 	let game = GameModuleSources(g)
 	let work = root + "/source"
 	let modules = root + "/modules"
@@ -31,7 +35,6 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	for file in config { Copy(file.source,work+"/"+file.relative) }
 	for entry in game { Copy(entry.source, work + "/src/" + entry.relative) }
 	// 将实际编译的依赖纳入固定包摘要，排除工具、测试和子模块元数据。
-	let views = CompileViews(g.path,features)
 	let classes = RequestedClasses(g)
 	for name in views.apis { if !Has(classes,name) { classes.Push(name) } }
 	StageBinding(work,g.target == WEB,classes,false)

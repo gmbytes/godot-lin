@@ -155,7 +155,7 @@ just run my_game
 
 **新建项目默认是空场景。** 首次执行 `just run` 后看到深色背景是预期结果。打开游戏的 `godot/main.tscn`，在 `SceneRoot` 下编辑世界。场景中的 `UIRoot` 直接实例化[框架根场景](framework/game/ui/assets/mount/ui_root.tscn)。`Runtime` 连接 Lin 宿主。启动逻辑写在 `game/bootstrap/main.lin`，玩法、状态和界面代码由游戏自己添加。无需复制框架源码或维护起步游戏。
 
-**添加界面**　配对创建 `godot/features/<模块>/ui_<页面>.tscn` 和 `game/features/<模块>/ui_<页面>.lin`。把需要访问的节点加入 `@lin` 分组，按约定命名信号回调。构建、预览和编辑器索引都会自动生成 NoGC 绑定。用 `just gen-view my_game` 检查 `bin/games/my_game/generated/ui/manifest.json` 中的控件类型、路径与连接状态，独立工程直接运行 `just gen-view`。从 Lin 导入 `src.ui` 后，调用 `ui.Open(ui.SettingsPage())` 即可打开框架设置页。详见[从空项目接入第一个弹窗](docs/ui.md)。
+**添加界面**　配对创建 `godot/features/<模块>/ui_<页面>.tscn` 和 `game/features/<模块>/ui_<页面>.lin`。把需要访问的节点加入 `@lin` 分组，按约定命名信号回调。构建、预览和编辑器索引都会自动生成 NoGC 绑定。首次索引后就能在 `bin/games/my_game/generated/ui/manifest.json` 查到支持的控件、信号和共享页面。只刷新绑定时运行 `just gen-view my_game`，独立工程运行 `just gen-view`。从 Lin 导入 `src.ui` 后，调用 `ui.Open(ui.SettingsPage())` 即可打开框架设置页。详见[从空项目接入第一个弹窗](docs/ui.md)。
 
 **查看可玩的示例**　用 `just run tower`，点击右上角的“背包”，选择道具并使用。参考[背包页面](examples/tower/game/features/bag/ui_bag.lin)、[原生场景](examples/tower/godot/features/bag/)、[库存结算](examples/tower/game/features/bag/model.lin)和[页面接入指南](docs/framework.md#添加-hud-按钮)。
 

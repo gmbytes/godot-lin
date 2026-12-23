@@ -64,7 +64,7 @@ setup *$LIN_ARGS: _tools _editor
 gen-view *$LIN_ARGS: _tools
     {{tool}} gen-view
 
-# 刷新开发索引，保留已安装的 VS Code 插件
+# 刷新开发索引和 UI 绑定清单，保留已安装的 VS Code 插件
 index *$LIN_ARGS: _tools
     {{tool}} editor
 

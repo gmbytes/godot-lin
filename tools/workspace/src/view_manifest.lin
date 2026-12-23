@@ -11,9 +11,25 @@ fun HookLocation(h: viewgen.Handler, dir: String, file: String) -> String {
 fun ViewManifest(pages: List[viewgen.Page]) -> String {
     let rows: List[String] = []
     let types: List[String] = []
-    let seen: Set[String] = Set.New()
+    let phases: List[String] = []
+    let shared: List[String] = []
+    // The full catalog is editor data. Only connected signals contribute
+    // dependencies to a build, even if the game starts without any pages.
+    for kind in viewgen.NodeTypes() {
+        let options: List[String] = []
+        for h in viewgen.Signals(kind,"") {
+            options.Push("{\"signal\":"+Quote(h.signal)+",\"suffix\":"+Quote(h.method)+",\"payload\":"+Quote(h.payload)+"}")
+        }
+        types.Push("    "+Quote(kind)+":["+String.Join(options.AsSlice(),",")+"]")
+    }
+    for name in viewgen.Phases() {
+        phases.Push("{\"suffix\":"+Quote("On"+name)+",\"acceptsPageArgument\":"+viewgen.AcceptsPageArgument(name).ToString()+"}")
+    }
     for p in pages {
-        if p.owner == "" { continue }
+        if p.owner == "" {
+            shared.Push("{\"page\":"+Quote(p.name)+",\"request\":"+Quote(viewgen.Pascal(p.name)+"Page")+"}")
+            continue
+        }
         let dir = "game/features/"+p.owner+"/"
         let file = dir+"ui_"+p.name+".lin"
         let prefix = viewgen.Pascal(p.name)
@@ -25,23 +41,13 @@ fun ViewManifest(pages: List[viewgen.Page]) -> String {
             hooks.Push("{\"name\":"+Quote(h.name)+",\"phase\":"+Quote(h.method)+",\"payload\":"+Quote(h.payload)+HookLocation(h,dir,file)+"}")
         }
         for f in p.fields {
-            // Describe available signatures once per Godot class. Each node
-            // lists only the callbacks that this build will actually bind.
-            if !seen.Has(f.kind) {
-                seen.Add(f.kind)
-                let options: List[String] = []
-                for h in f.available {
-                    options.Push("{\"signal\":"+Quote(h.signal)+",\"suffix\":"+Quote(h.method)+",\"payload\":"+Quote(h.payload)+"}")
-                }
-                types.Push("    "+Quote(f.kind)+":["+String.Join(options.AsSlice(),",")+"]")
-            }
             let connections: List[String] = []
             for h in f.handlers {
                 connections.Push("{\"signal\":"+Quote(h.signal)+",\"handler\":"+Quote(h.name)+",\"payload\":"+Quote(h.payload)+HookLocation(h,dir,file)+"}")
             }
             let origin = if f.origin == p.scene { "" } else { ",\"scene\":"+Quote("godot/"+f.origin.Slice(6,f.origin.Len())) }
             fields.Push("      {\"field\":"+Quote(f.name)+origin+",\"type\":"+Quote(f.kind)+",\"path\":"+Quote(f.path)+",\"line\":"+f.line.ToString()+
-                ",\"prefix\":"+Quote(prefix+"On"+viewgen.Pascal(f.name))+",\"connections\":["+String.Join(connections.AsSlice(),",")+"]}")
+                ",\"prefix\":"+Quote(viewgen.SignalPrefix(p.name,f.name))+",\"connections\":["+String.Join(connections.AsSlice(),",")+"]}")
         }
         rows.Push("    {\"page\":"+Quote(p.name)+",\"feature\":"+Quote(p.owner)+",\"scene\":"+Quote("godot/"+p.scene.Slice(6,p.scene.Len()))+
             ",\"source\":"+Quote(file)+",\"view\":"+Quote(if p.fields.Len()>0 { prefix+"View" } else { "" })+
@@ -50,5 +56,6 @@ fun ViewManifest(pages: List[viewgen.Page]) -> String {
             ",\"watch\":["+String.Join(watch.AsSlice(),",")+"],\n     \"hooks\":["+String.Join(hooks.AsSlice(),",")+"],\n     \"nodes\":[\n"+
             String.Join(fields.AsSlice(),",\n")+"\n    ]}")
     }
-    "{\n  \"schema\":1,\n  \"marker\":\"@lin\",\n  \"signals\":{\n"+String.Join(types.AsSlice(),",\n")+"\n  },\n  \"pages\":[\n"+String.Join(rows.AsSlice(),",\n")+"\n  ]\n}\n"
+    "{\n  \"schema\":1,\n  \"marker\":\"@lin\",\n  \"sharedPages\":["+String.Join(shared.AsSlice(),",")+"],\n"+
+        "  \"lifecycle\":["+String.Join(phases.AsSlice(),",")+"],\n  \"signals\":{\n"+String.Join(types.AsSlice(),",\n")+"\n  },\n  \"pages\":[\n"+String.Join(rows.AsSlice(),",\n")+"\n  ]\n}\n"
 }

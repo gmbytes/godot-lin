@@ -1,4 +1,5 @@
 import {sdkCompletion} from './completion.mjs'
+import {checkIndexedViews} from './views.mjs'
 import {base,source,file,recipe,id} from './project.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -12,6 +13,7 @@ import {generatedApi} from '../../tools/editor/godot_completion.mjs'
 
 assert.equal(applyChanges('字😀a\nb',[{range:{start:{line:0,character:3},end:{line:1,character:0}},text:'-'}]),'字😀-b')
 assert.equal(mappedPath(['a/bin/games/g/editor/source/first','a/bin/games/g/editor/versions/v0002/other'],{game:'g',version:2}),'a/bin/games/g/editor/versions/v0002/other')
+checkIndexedViews(id)
 const config = JSON.parse(read('godot_lin.code-workspace'))
 const child = spawn(config.settings['lin.executablePath'],['lsp'],{cwd:root,windowsHide:true,stdio:['pipe','pipe','inherit'],
     env:{...process.env,LIN_TOOLCHAIN:'0.0.0'}})

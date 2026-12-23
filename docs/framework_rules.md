@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 首次准备 | `just setup` | `just setup` |
 | 编辑器验证 | `just test-editor <id>` | `just test-editor` |
-| 刷新源码索引 | `just index <id>` | `just index` |
+| 刷新源码索引和 UI 绑定 | `just index <id>` | `just index` |
 | 检查页面绑定 | `just gen-view <id>` | `just gen-view` |
 | 检查配置和资源 | `just validate <id>` | `just validate` |
 | 本地运行 | `just run <id>` | `just run` |
@@ -73,6 +73,8 @@ bin/                        本地生成物
 
 ### AI 和人工都能直接编辑的页面
 
+工作区新游戏在首次建立编辑器索引时生成 `bin/games/<id>/generated/ui/manifest.json`。独立工程在根目录运行 `just setup` 后可直接读取。空工程的 `pages` 为空，`sharedPages` 列出已启用的共享页，`signals` 可查支持的节点类型和信号参数，`lifecycle` 列出生命周期回调。添加页面只需编辑下方的场景和 Lin 源码，无需 `ui.json` 或 Unique Name。
+
 页面由同一模块下同名的两个文件组成。场景放在 `godot/features/<模块>/ui_<页面>.tscn`，回调放在 `game/features/<模块>/ui_<页面>.lin`。页面名在游戏内唯一。普通组件用 `card.tscn` 这样的文件名。只有需要注册到页面栈或作为常驻 HUD 的场景使用 `ui_` 前缀。
 
 以下两个文件可以直接放进空工程。在 `godot/features/bag/ui_item_detail.tscn` 创建详情弹窗。
@@ -125,7 +127,7 @@ pub fun ItemDetailOnBackPressed() { _ = ui.Back() }
 - 信号回调用 `页面名On节点名信号名`，例如 `ItemDetailOnBackPressed`。无业务状态的回调放在页面文件并加 `pub`。需要游戏状态时把该回调写到同模块的 `controller.lin`，第一个参数用 `g: ^Game`。同名回调只定义一次。
 - 默认页面不需要 `Config`。若需要策略，返回一个静态 `ui.Config{...}` 字面量。普通页面用 `.Page`，弹窗用 `.Modal`，浮层用 `.Popup`，常驻 HUD 用 `.Main`。生命周期方法可接收一个同名的 `I64` 业务 ID，生成器据此生成打开函数。
 - 标记必须位于 `[node ...]` 的 `groups` 数组内。清单里用节点的 `scene` 和 `line` 定位继承的定义。未提供节点 `scene` 时使用页面的 `scene`。用字段的 `prefix` 加上 `signals` 表里对应信号的 `suffix` 得到函数名，参数类型看 `payload`。
-- 修改前后运行 `just gen-view <id>`，检查工程根目录的 `bin/games/<id>/generated/ui/manifest.json`。核对页面、节点、类型、回调签名和 `connections`，确认没有丢失旧连接或意外导出装饰节点。生成文件只读。最后运行 `just test-editor <id>`。独立工程省略命令里的游戏 ID。
+- 修改前读取清单，缺失或过期时用 `just gen-view <id>` 单独生成。修改后刷新清单并对比差异。`just index <id>` 和编辑器验证也会刷新清单。核对页面、节点、类型、回调签名和 `connections`，确认没有丢失旧连接或意外导出装饰节点。生成文件只读。最后运行 `just test-editor <id>`。独立工程省略命令里的游戏 ID。
 - 导航提交后执行打开和关闭回调，`OnTick` 后合并布局和刷新。
 - 生命周期按 `OnCreate`、`OnOpen`、`OnShow`、`OnLayout`、`OnRefresh`、`OnHide`、`OnClose`、`OnDestroy` 组织，函数名加页面前缀。缓存页可多次打开，`OnFailed` 处理创建或绑定失败，`OnBack` 接管系统返回。
 - 计时器、订阅和租约绑定当前页面的 `Owner()`。异步回调保留发起时的页面快照，写回前确认该快照仍有效。关闭后重开的页面不能接收上一次操作的结果。

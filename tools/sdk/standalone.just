@@ -57,6 +57,7 @@ bench-editor *$SDK_ARGS: _boot
 native-debug *$SDK_ARGS: _boot
     {{boot}} exec native-debug @GAME@
 
+# 刷新开发索引和 UI 绑定清单
 index *$SDK_ARGS: _boot
     {{boot}} exec index @GAME@
 

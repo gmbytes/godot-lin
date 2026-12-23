@@ -83,8 +83,11 @@ try {
     run(['check'],/Local SDK modification: plugins\/godot-lin-binding\/src\/resources\.lin/)
     write(pluginSource,originalPlugin)
     run(['validate'])
-    run(['gen-view'])
+    run(['index'])
     const views=dir+'/bin/games/'+id+'/generated/ui/'
+    const indexed=read(views+'manifest.json')
+    run(['gen-view'])
+    assert.equal(read(views+'manifest.json'),indexed)
     const viewFiles=[...files(views)].map(([name])=>name).filter(name=>name.endsWith('.lin'))
     assert(viewFiles.includes('src/ui/_views.lin')&&viewFiles.includes('services/_views.lin'))
     assert(viewFiles.includes('src/_ui_dispatch.generated.lin'))

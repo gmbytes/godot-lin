@@ -11,6 +11,8 @@
 
 `just new my_game --orientation portrait` 创建空场景，已挂载 `UIRoot`、`SceneRoot` 和 `Runtime`。初次启动只有背景。独立工程可用 `just new my_game --orientation portrait --output ../my_game`。在新目录运行 `just setup`，到 `games/my_game/` 中编辑源文件。独立工程的命令省略游戏 ID。
 
+工作区新游戏首次建立编辑器索引时就会生成 `bin/games/my_game/generated/ui/manifest.json`，独立工程在运行 `just setup` 后生成。`just setup --core` 跳过编辑器索引。空工程的 `pages` 是空数组，可以先从 `signals.Button` 查按钮回调，或从 `sharedPages` 选择共享页面。无需创建 `ui.json` 或配置 Unique Name。
+
 ## 从空项目接入第一个弹窗
 
 页面由同一模块下同名的两个文件组成。场景放在 `godot/features/<模块>/ui_<页面>.tscn`，回调放在 `game/features/<模块>/ui_<页面>.lin`。页面名在游戏内唯一。普通组件用 `card.tscn` 这样的文件名。只有需要注册到页面栈或作为常驻 HUD 的场景使用 `ui_` 前缀。
@@ -62,7 +64,7 @@ pub fun ItemDetailOnBackPressed() { _ = ui.Back() }
 
 ## AI 编辑流程
 
-1. 先读游戏的 `framework_rules.md`。在工程根目录运行 `just gen-view my_game`，打开 `bin/games/my_game/generated/ui/manifest.json`，按 `feature` 和 `page` 找到目标。点开节点的 `scene`（省略时取页面的 `scene`）和 `line` 可定位到实际定义。这个文件只用于核对。
+1. 先读游戏的 `framework_rules.md`。打开工程根目录下的 `bin/games/my_game/generated/ui/manifest.json`。文件缺失或过期时运行 `just gen-view my_game`。修改已有页面时，按 `feature` 和 `page` 找到目标。点开节点的 `scene`（省略时取页面的 `scene`）和 `line` 可定位到实际定义。这个文件只用于核对。
 2. 在 Godot 的节点分组中加入 `@lin`，或直接修改文本场景的节点头。例如 `groups=["qa", "@lin"]`。保留原有分组、资源 ID、节点名、主题和其他页面。不要把标记写进节点名、属性行或注释。无需设置 Unique Name，也不按控件种类添加前缀。
 3. 只标记 Lin 需要访问的节点。用正常的语义名，例如 `Confirm`、`Title`、`Volume`。同一页的导出名不能重复。生成器把 `Title` 转为 `title: godot.Label`，把 `Confirm` 转为 `confirm: godot.Button`。移动节点时更新场景内的 `parent`、连接和动画路径，保持节点名即可保留 Lin 访问方式。
 4. 重新生成。在 `signals` 中按控件类型查找信号，把节点的 `prefix` 与信号的 `suffix` 连起来就是回调名，`payload` 给出参数类型。纯界面回调写在同名 Lin 文件，使用 `pub`。需要状态时，改写到同模块的 `controller.lin` 并把 `g: ^Game` 放在首位。每个回调只写一次。
@@ -74,7 +76,7 @@ pub fun ItemDetailOnBackPressed() { _ = ui.Back() }
 
 ### 输出在哪里
 
-`just gen-view <id>` 会更新工程根目录下的 `bin/games/<id>/generated/ui/`。重复生成的结果稳定。场景或声明不合法时，命令报错并清理该目录里上一次受管理的结果。构建和编辑器索引在各自的工作目录调用同一生成器。所有生成的 Lin 文件都有 `@file:NoGC`。无需手动复制、编辑或提交它们。
+`just index <id>` 和 `just test-editor <id>` 都会更新工程根目录下的 `bin/games/<id>/generated/ui/`。只想刷新这份输出时运行 `just gen-view <id>`。生成器拒绝覆盖没有管理标记的目录。页面校验失败时会清理上一次受管理的结果，避免误读旧清单。编译时直接读取场景和 Lin 源码，生成的 Lin 文件使用 `@file:NoGC`。无需复制、编辑或提交它们。
 
 | 文件 | 用途 |
 | --- | --- |
@@ -83,6 +85,8 @@ pub fun ItemDetailOnBackPressed() { _ = ui.Back() }
 | `src/ui_bag/ui_item_detail.generated.lin` | 模块内的 `ItemDetailNodes` 和 `ItemDetailView()`，有导出节点时生成 |
 | `src/_ui_dispatch.generated.lin` | 将连接和生命周期匹配到已声明的函数 |
 | `services/_views.lin` | 挂载、路径解析、类型校验、连接和清理策略 |
+
+清单中的 `sharedPages[].request` 是共享页面的请求函数名，例如 `SettingsPage`。`lifecycle[].suffix` 要加在页面名后，`acceptsPageArgument` 表示回调能否接收页面 ID。`signals` 的键是可导出的节点类型，值为空数组表示可获取引用但没有自动连接的信号。`pages[].nodes[].connections` 只列出已声明并匹配的连接。未使用的信号不会引入额外的运行时绑定。
 
 页面文件名使用小写下划线，例如 `ui_item_detail` 生成 `ItemDetail`。同一游戏内页面名唯一，业务模块之间可以复用控件名。场景的继承基类参与解析。嵌套实例只导出显式标记的实例根，内部节点由子场景管理。普通组件使用 `card.tscn` 这样的名字。布局辅助文件如 `ui_layout.lin` 不需要同名场景。
 

@@ -73,6 +73,7 @@ fun ReadViewScene(folder: String, scene: String, depth: I64) -> viewgen.Scene {
 
 fun ViewFields(folder: String, name: String, tree: viewgen.Scene) -> List[viewgen.Field] {
     let out: List[viewgen.Field] = []
+    let supported = viewgen.NodeTypes()
     let names: Map[String,String] = Map.New()
     let signals: Map[String,String] = Map.New()
     for node in tree.nodes {
@@ -92,10 +93,9 @@ fun ViewFields(folder: String, name: String, tree: viewgen.Scene) -> List[viewge
                 if connection.StartsWith("..") { tree.connected.Push(node.path+connection.Slice(1,connection.Len())) }
             }
         }
-        Require(viewgen.Control(kind) || Has(["AnimationPlayer","Timer","Node","Node2D","Sprite2D","CanvasLayer"],kind),
-            where+": unsupported @lin type "+kind)
+        Require(Has(supported,kind),where+": unsupported @lin type "+kind)
         var item = viewgen.Field{name:field;node:node.name;origin:node.origin;kind:kind;path:node.path;line:node.line}
-        item.available = viewgen.Signals(name,item)
+        item.available = viewgen.Signals(kind,viewgen.SignalPrefix(name,field))
         for signal in item.available {
             Require(!signals.Has(signal.name),where+": ambiguous signal handler with "+signals.GetOr(signal.name,""))
             signals.Set(signal.name,node.path)
@@ -193,10 +193,15 @@ fun WriteViews(work: String, generated: viewgen.GeneratedViews) {
     }
 }
 
-fun GenerateViews(id: String) {
-    Require(ValidID(id),"just gen-view <game>")
-    let folder = GamePath(id)
-    let work = "bin/games/"+id+"/generated/ui"
+fun ViewOutput(id: String) -> String {
+    Require(ValidID(id),"Invalid UI project "+id)
+    "bin/games/"+id+"/generated/ui"
+}
+
+// Invalidate the previous catalog under the editor lock before reading the
+// feature list. A bad shared page selection must not leave stale requests.
+fun ResetViewOutput(id: String) -> String {
+    let work = ViewOutput(id)
     SafePath(work)
     let marker = work+"/.lin_generated"
     if fs.Exists(work) {
@@ -204,11 +209,20 @@ fun GenerateViews(id: String) {
         Require(ReadOptional(marker).Trim()==GENERATED_MARKER,"Refusing to replace unmanaged views: "+work)
         RemoveTree(work)
     }
-    let pages = ViewSpecs(folder,Features(folder))
+    work
+}
+
+// During workspace creation folder is still a private staging directory.
+// Never look it up again or record its absolute path in the catalog.
+fun IndexViews(work: String, folder: String, features: FeaturePlan, verbose: Bool) -> viewgen.GeneratedViews {
+    let pages = ViewSpecs(folder,features)
     let generated = GenerateViewSources(folder,pages)
-    Write(marker,GENERATED_MARKER+"\n")
-    WriteViews(work,generated)
-    Write(work+"/manifest.json",ViewManifest(pages))
+    let stage = Temp(Parent(work))
+    Write(stage+"/.lin_generated",GENERATED_MARKER+"\n")
+    WriteViews(stage,generated)
+    Write(stage+"/manifest.json",ViewManifest(pages))
+    Rename(stage,work,false)
+    if !verbose { return generated }
     for p in pages {
         if p.owner == "" { continue }
         var count: I64 = 0
@@ -216,4 +230,14 @@ fun GenerateViews(id: String) {
         Println(p.owner+"/ui_"+p.name+"  nodes="+p.fields.Len().ToString()+"  signals="+count.ToString()+"  hooks="+p.hooks.Len().ToString())
     }
     Println("Generated UI bindings "+Absolute(work)+"/manifest.json")
+    generated
+}
+
+fun GenerateViews(id: String) {
+    Require(ValidID(id),"just gen-view <game>")
+    let lock = BuildLock("editor_index")
+    defer { ReleaseBuildLock(lock) }
+    let folder = GamePath(id)
+    let work = ResetViewOutput(id)
+    _ = IndexViews(work,folder,Features(folder),true)
 }

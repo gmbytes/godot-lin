@@ -55,6 +55,7 @@ fun Parse(cmd: String, args: List[String]) -> Options {
 			Println("just new <game> [--orientation landscape|portrait|auto] [--output <directory>]")
 			Println("  just new my_game --orientation portrait --output ../my_game")
 			Println("  游戏开发规范随 game.json 创建在 games/<game>/"+FRAMEWORK_RULES)
+			Println("  首次索引会生成 bin/games/<game>/generated/ui/manifest.json，空工程可查控件和信号。")
 			Println("  just update-framework ../my_game   (check with the current framework)")
 			Println("just gen-view <game> | just validate <game>")
 			Println("just migrate <game> [--orientation landscape|portrait|auto]")
