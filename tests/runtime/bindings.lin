@@ -45,11 +45,11 @@ fun OnCommand(g: ^Game,op: I64,a: I64,b: I64) -> I64 {
 
 fun Op(t: ^Suite,op: I32,expected: I32) {
     let result = Check(op,0)
-    Probe(t,result == expected,"binding op "+I64ToString(op as I64)+" result "+I64ToString(result as I64))
+    Probe(t,result == expected,"binding op "+(op as I64).ToString()+" result "+(result as I64).ToString())
 }
 
 fun SpatialProbe(t: ^Suite, result: I32, feature: String) {
-    Probe(t,result == 1,"3D " + feature + " result " + I64ToString(result as I64))
+    Probe(t,result == 1,"3D " + feature + " result " + (result as I64).ToString())
 }
 
 // Verify that the extended, on-demand bindings see the same objects as the
@@ -99,7 +99,7 @@ fun CopiedArgument(values: Array[I64,16],x: F64,y: F64) -> I64 {
 
 fun ClearedRoot(x: F64,y: F64,key: I64) -> I64 {
     var names: Array[String,8] = Array.Zero()
-    names[0] = "abcdefg"+I64ToString(key)
+    names[0] = "abcdefg"+key.ToString()
     names[3] = "a"+names[0]
     return names[0].Len()+names[3].Len()+((x*100.0+y) as I64)
 }
@@ -234,7 +234,7 @@ fun CheckNodeCalls(t: ^Suite, button: godot.V) {
         node.CallKey(method).Integer() == -5,"dynamic and generated receiver calls agree")
     let freshMark = godot.Mark()
     for i in 0..256 {
-        _ = node.HasSignal("unused_signal_" + I64ToString(i))
+        _ = node.HasSignal("unused_signal_" + i.ToString())
     }
     let ready = godot.Key("ready")
     let afterNames = godot.Mark()
@@ -243,7 +243,7 @@ fun CheckNodeCalls(t: ^Suite, button: godot.V) {
     let byName = node.EmitSignal("ready")
     let byKey = node.EmitSignalKey(ready)
     Probe(t,byName >= 0 && byKey == byName && godot.Mark() == afterNames,
-        "signal dispatch after many names, status " + I64ToString(byName) + "/" + I64ToString(byKey))
+        "signal dispatch after many names, status " + byName.ToString() + "/" + byKey.ToString())
     godot.ReleaseTo(freshMark)
     let handle = godot.Node{id:node.Id()}
     Probe(t,handle.FreeDetached(),"release generated API receiver")

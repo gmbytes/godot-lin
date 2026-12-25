@@ -13,7 +13,7 @@ export function checkIndexedViews(id) {
     const catalog=json(views+'manifest.json')
     assert.equal(catalog.marker,'@lin')
     assert(catalog.signals.Button.some(h=>h.signal==='pressed' && h.payload===''))
-    const names=['src/ui/_views.lin','services/_views.lin','src/_ui_dispatch.generated.lin']
+    const names=['src/ui/generated_views.lin','services/generated_views.lin','src/generated_ui_dispatch.generated.lin']
     for(const page of catalog.pages) {
         if(page.nodes.length) names.push('src/ui_'+page.feature+'/ui_'+page.page+'.generated.lin')
         for(const node of page.nodes) for(const conn of node.connections) {
@@ -45,8 +45,8 @@ export function checkViews(dir,put,run) {
         'pub fun PurchaseOnOpen(itemId: I64) {}\n'+
         'pub fun PurchaseOnAcceptPressed() { let example = "fun PurchaseOnFake() {}" }\n'
     const output=dir+'/bin/games/blank/generated/ui/'
-    const api=output+'src/ui/_views.lin', glue=output+'services/_views.lin'
-    const registry=output+'src/_ui_dispatch.generated.lin', inventory=output+'manifest.json'
+    const api=output+'src/ui/generated_views.lin', glue=output+'services/generated_views.lin'
+    const registry=output+'src/generated_ui_dispatch.generated.lin', inventory=output+'manifest.json'
     const nodes=output+'src/ui_shop/ui_purchase.generated.lin'
     // A fresh game has no authored page or signal dependencies. An editor
     // can still select an appropriate type and signature for its first node.

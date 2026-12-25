@@ -1,5 +1,5 @@
 [package]
 name = "cfg"
-lin = "=0.20.2"
+lin = "=0.21.3"
 version = "0.1.0"
 entry = "src"

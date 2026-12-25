@@ -23,7 +23,7 @@ assert(/^[a-z][a-z_0-9]*(?:\.[a-z][a-z_0-9]*)+\.device$/.test(pkg))
 const root='bin/games/'+id+'/device/'+(flag?'ldplayer/':'')+'android_aarch64'
 const apk=root+'/packages/fixed/'+id+'_arm64_v8a.apk'
 const out=root+(rotation ? '/qa/rotation' : '/qa')
-assert(exists(apk) && read(root+'/source/src/_build.lin').includes('DeviceTest() -> Bool { true }'),
+assert(exists(apk) && read(root+'/source/src/generated_build.lin').includes('DeviceTest() -> Bool { true }'),
     'Run just device '+id+' -p android-arm64'+(flag?' --emulator':'')+' first')
 const zip=readZip(apk)
 const identity=JSON.parse(zip.get('assets/addons/godot_lin/identity.json').read())

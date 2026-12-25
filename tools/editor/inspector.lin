@@ -82,7 +82,7 @@ fun EditorUITick(game: ^Game) {
     let tick = services.Ticks()
     if let .Some(ok) = CheckEditorUI(game,tick) {
         debuggerTestUI = false
-        Trace((if ok { "LIN_EDITOR_UI PASS" } else { "ERROR: LIN_EDITOR_UI FAILED" })+" tick="+I64ToString(tick))
+        Trace((if ok { "LIN_EDITOR_UI PASS" } else { "ERROR: LIN_EDITOR_UI FAILED" })+" tick="+tick.ToString())
     }
 }
 
@@ -227,15 +227,15 @@ fun EditorOverlay() {
     let w = services.Smaller(436.0,a.field.w*s) as I64
     let x = (a.field.x*s) as I64+2
     let y = (a.field.y*s) as I64+2
-    let top = (if debuggerPaused { "PAUSED" } else { "F3" }) + "  " + I64ToString(m.width as I64) + " x " + I64ToString(m.height as I64) + "    layout " + I64ToString(a.version) + "    tick " + I64ToString(services.Ticks()) + "    v" + I64ToString(services.Profile())
-    let bottom = "events " + I64ToString(services.Pending() as I64) + "    network " + I64ToString(services.TransferCount() as I64) + "    cache " + I64ToString(cache.bytes/1024) + " KiB"
+    let top = (if debuggerPaused { "PAUSED" } else { "F3" }) + "  " + (m.width as I64).ToString() + " x " + (m.height as I64).ToString() + "    layout " + a.version.ToString() + "    tick " + (services.Ticks()).ToString() + "    v" + (services.Profile()).ToString()
+    let bottom = "events " + (services.Pending() as I64).ToString() + "    network " + (services.TransferCount() as I64).ToString() + "    cache " + (cache.bytes/1024).ToString() + " KiB"
     if services.Ticks()-timingTick >= 30 || (debuggerPaused && services.Ticks() != timingTick) {
         timingTick = services.Ticks()
         let report = services.TimingReport()
-        timingLine = "P95 us    layout " + I64ToString(report.Get("layout").Get("p95").Integer()) +
-            "    game " + I64ToString(report.Get("game").Get("p95").Integer()) +
-            "    net " + I64ToString(report.Get("network").Get("p95").Integer()) +
-            "    update " + I64ToString(report.Get("updates").Get("p95").Integer())
+        timingLine = "P95 us    layout " + (report.Get("layout").Get("p95").Integer()).ToString() +
+            "    game " + (report.Get("game").Get("p95").Integer()).ToString() +
+            "    net " + (report.Get("network").Get("p95").Integer()).ToString() +
+            "    update " + (report.Get("updates").Get("p95").Integer()).ToString()
     }
     p.Rect(x,y,w,94,0xe3122130)
     p.Text("F4   performance / memory / events / pool",x,y+84,w,14,0x8ce2b3)
@@ -247,7 +247,7 @@ fun EditorOverlay() {
 // Rendered only in the debugger. The four views share the DAP snapshot format.
 fun InspectorNumber(row: godot.V,key: String) -> String {
     let value = row.Get(key)
-    if value.Type() == 2 { return I64ToString(value.Integer()) }
+    if value.Type() == 2 { return (value.Integer()).ToString() }
     "-"
 }
 
@@ -292,7 +292,7 @@ fun InspectorTimes(p: godot.Painter,r: services.Bounds) {
         }
     }
     let fps = godot.Singleton("Engine").Call("get_frames_per_second").Number()
-    InspectorRow(p,r,8,"FPS  "+I64ToString(fps as I64)+"      tick  "+I64ToString(services.Ticks())+
+    InspectorRow(p,r,8,"FPS  "+(fps as I64).ToString()+"      tick  "+(services.Ticks()).ToString()+
         "      last 120 samples per stage",0x8ce2b3)
     InspectorRow(p,r,10,"Peak since timing started. Dashes mean no samples.",0x9cb5c8)
 }
@@ -301,8 +301,8 @@ fun InspectorMemory(p: godot.Painter,r: services.Bounds) {
     let capacity = services.CapacityReport()
     let m = services.MemoryReport()
     let info = if m.Get("static_available").Boolean() {
-        "Godot static  "+I64ToString(m.Get("static_bytes").Integer()/1024)+" KiB    peak  "+
-            I64ToString(m.Get("static_peak_bytes").Integer()/1024)+" KiB"
+        "Godot static  "+(m.Get("static_bytes").Integer()/1024).ToString()+" KiB    peak  "+
+            (m.Get("static_peak_bytes").Integer()/1024).ToString()+" KiB"
     } else { "Godot static memory unavailable" }
     InspectorRow(p,r,1,info,0x8ac6de)
     InspectorRow(p,r,2,"Cache  "+InspectorNumber(m,"cache_bytes")+" + "+InspectorNumber(m,"reserved_bytes")+
@@ -354,7 +354,7 @@ fun InspectorItems(p: godot.Painter,r: services.Bounds,events: Bool) {
         godot.ReleaseTo(base)
     }
     if rows.Size() > 0 {
-        InspectorRow(p,r,11,"PgUp / PgDn       "+I64ToString(debugPage+1)+" / "+InspectorNumber(data,"pages")+
+        InspectorRow(p,r,11,"PgUp / PgDn       "+(debugPage+1).ToString()+" / "+InspectorNumber(data,"pages")+
             "        "+InspectorNumber(data,"total")+" entries",0x8ce2b3)
     }
 }

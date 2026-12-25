@@ -84,7 +84,12 @@ try {
     if (/^godot\.\w+Api\./.test(member)) {
         const mapped=mappedPath(locations().direct.get(slash(path.resolve(source)).toLowerCase()),{game:id})
         const position=find(file,member.slice(0,-label.length))
-        const actual=await sdkCompletion(mapped,file,position)
+        // Query the SDK for the type's methods in isolation. The editor below
+        // must supply the same signatures for qualified and partial calls.
+        const type=member.split('.')[1]
+        const probe=file+'\nfun CompletionProbe() { '+type+'.Available() }'
+        const actual=await sdkCompletion(mapped,probe,{line:file.split('\n').length,character:('fun CompletionProbe() { '+type+'.').length})
+        assert(actual.some(item=>item.label===label),'SDK did not resolve '+type)
         // A silent fallback to the SDK would also return the right list, but miss the index.
         const indexed=generatedApi()(mapped,{text:file},position)
         assert(indexed?.length,'The generated class index did not recognize the active Godot binding')
@@ -92,7 +97,7 @@ try {
         assert.deepEqual(lookup,actual)
         const partial=await send('textDocument/completion',{textDocument,position:find(file,member.slice(0,member.length-label.length+2))})
         assert.deepEqual(partial,actual)
-        console.log('PASS static API completion matches unmodified Lin SDK, including partial names and signatures')
+        console.log('PASS qualified API completion matches SDK type signatures, including partial names')
     }
     console.log('PASS completion',lookup.length,'entries including',member)
     const change = (version,text)=>send('textDocument/didChange',{textDocument:{...textDocument,version},contentChanges:[{text}]},true)

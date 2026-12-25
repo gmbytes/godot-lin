@@ -37,7 +37,7 @@ just setup
 just run tower
 ```
 
-`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.20.2** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。各个 Lin 包用 `lin = "=0.20.2"` 锁定版本。
+`just setup` 会在缺少源码时初始化 [godot-lin-binding](https://github.com/gmbytes/godot-lin-binding) 子模块，下载并校验 Lin **0.21.3** 和 Godot **4.8 Standard**，放入 `bin/deps/`。请保留系统自带的 `curl.exe`、`tar.exe` 和 `certutil.exe`。默认还会生成 VS Code 的 Lin 编辑工程和调试扩展。只准备核心工具时可用 `just setup --core`，此命令不启动 Node.js 或编辑器诊断。Windows 版直接使用 Godot Standard，Lin 编译器由仓库管理。各个 Lin 包用 `lin = "=0.21.3"` 锁定版本。
 
 **构建约定**　项目脚本统一使用 Just，复杂逻辑使用编译后的 Lin。项目不引入 Python 或 Shell 构建脚本。第三方库和 Godot 源码构建可使用上游自己的工具链。详见[工程约定](AGENTS.md)和[工具目录](tools/readme.md)。
 

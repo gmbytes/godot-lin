@@ -22,8 +22,8 @@ fun MapBuild(g: Game,root: String,game: List[SourceFile],shared: List[SourceFile
         if file.relative.EndsWith(".lin") { pairs.Push(MapEntry(file.relative,file.source)) }
     }
     for path in RequireIo(fs.ListWithExt(SdkPath("framework/bindings"),".lin")) { pairs.Push(MapEntry("godot/src/"+path,SdkPath("framework/bindings/")+path)) }
-    if g.purpose == "dev" { pairs.Push(MapEntry("src/_inspector.lin",SdkPath("tools/editor/network_check.lin"))) }
-    if g.purpose == "debug" { pairs.Push(MapEntry("src/_inspector.lin",SdkPath("tools/editor/inspector.lin"))) }
+    if g.purpose == "dev" { pairs.Push(MapEntry("src/generated_inspector.lin",SdkPath("tools/editor/network_check.lin"))) }
+    if g.purpose == "debug" { pairs.Push(MapEntry("src/generated_inspector.lin",SdkPath("tools/editor/inspector.lin"))) }
     if Preset(g) {
         for version in versions { MapRules(g,root,version,"profiles/profile"+version.version.ToString(),pairs) }
     } else { MapRules(g,root,versions[0],"rules",pairs) }

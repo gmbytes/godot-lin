@@ -32,8 +32,8 @@ fun SyncEffects(t: ^Roster,b: ^battle.Battle) -> Bool {
         if value != item.number {
             if !item.damage.SetVisible(!reward) || !item.reward.SetVisible(reward) { return false }
             if reward {
-                if !item.reward.SetText("+"+I64ToString(value)) { return false }
-            } else if !item.damage.SetText(I64ToString(value)) { return false }
+                if !item.reward.SetText("+"+value.ToString()) { return false }
+            } else if !item.damage.SetText(value.ToString()) { return false }
             item.number = value
         }
         if !item.node.SetPosition(effect.pos.x as I32,effect.pos.y as I32) ||

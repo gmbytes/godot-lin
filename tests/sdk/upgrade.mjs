@@ -95,8 +95,8 @@ try {
     run(['gen-view'])
     assert.equal(read(views+'manifest.json'),indexed)
     const viewFiles=[...files(views)].map(([name])=>name).filter(name=>name.endsWith('.lin'))
-    assert(viewFiles.includes('src/ui/_views.lin')&&viewFiles.includes('services/_views.lin'))
-    assert(viewFiles.includes('src/_ui_dispatch.generated.lin'))
+    assert(viewFiles.includes('src/ui/generated_views.lin')&&viewFiles.includes('services/generated_views.lin'))
+    assert(viewFiles.includes('src/generated_ui_dispatch.generated.lin'))
     const inventory=json(views+'manifest.json')
     assert.equal(inventory.marker,'@lin')
     for(const page of inventory.pages) {
@@ -122,12 +122,12 @@ try {
     const config=json(gameFile)
     if (['ui_mount','settings','confirm','loading','retry'].every(name=>config.features?.includes(name))) {
         const saved=digest(gameFile)
-        const profile=dir+'/bin/games/'+id+'/windows_x86_64/source/services/_features.lin'
+        const profile=dir+'/bin/games/'+id+'/windows_x86_64/source/services/generated_features.lin'
         const normal=read(profile)
         assert(normal.includes('CAP_ENTITIES: I32 = '+(config.capacity?.entities??64)+'\n'))
         const log=run(['services','--stress'])
         assert.match(log,/SERVICES_RESULT PASS checks=\d+ failures=0/)
-        const limits=read(dir+'/bin/games/'+id+'/stress/windows_x86_64/source/services/_features.lin')
+        const limits=read(dir+'/bin/games/'+id+'/stress/windows_x86_64/source/services/generated_features.lin')
         assert.match(limits,/CAP_ENTITIES: I32 = 1024\b/)
         assert.match(limits,/CAP_MOUNTS: I32 = 127\b/)
         assert.equal(read(profile),normal,'stress changed the normal build')

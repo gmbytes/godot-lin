@@ -83,14 +83,14 @@ fun OnInit(data: USize, level: I32) {
     if level != 2 { return }
     InitRules()
     if godot.Register(ffi.CFunc.Of(Dispatch).Addr() as USize, ffi.CFunc.Of(ReadFrame).Addr() as USize, ffi.CFunc.Of(Allocate).Addr() as USize, ffi.CFunc.Of(FreeState).Addr() as USize) {
-        Println("LIN_INIT #" + I64ToString(CurrentPatch()))
+        Println("LIN_INIT #" + (CurrentPatch()).ToString())
     }
 }
 
 fun OnExit(data: USize, level: I32) {
     if level == 2 {
-        Println("LIN_HANDLES " + I64ToString(sffi.GcHandle.ActiveCount()))
-        Println("LIN_CONTEXTS " + I64ToString(services.ActiveCount()))
+        Println("LIN_HANDLES " + (sffi.GcHandle.ActiveCount()).ToString())
+        Println("LIN_CONTEXTS " + (services.ActiveCount()).ToString())
         godot.Stop()
         Println("LIN_EXIT")
     }

@@ -24,10 +24,10 @@ pub fun RefreshDetail(tables: ^cfg.Tables, stock: bag.Inventory, coins: I64, id:
     }
     _ = nodes.iron.SetVisible(id == bag.IRON)
     _ = nodes.silver.SetVisible(id == bag.SILVER)
-    _ = nodes.gold.SetText("金币  "+I64ToString(coins))
+    _ = nodes.gold.SetText("金币  "+coins.ToString())
     _ = nodes.itemTitle.SetText(title)
-    _ = nodes.quantity.SetText("持有  "+I64ToString(count))
-    _ = nodes.reward.SetText(if reward == 0 { "此物品不可用" } else if count == 0 { "本局已用完" } else { "使用后获得 "+I64ToString(reward)+" 金币" })
+    _ = nodes.quantity.SetText("持有  "+count.ToString())
+    _ = nodes.reward.SetText(if reward == 0 { "此物品不可用" } else if count == 0 { "本局已用完" } else { "使用后获得 "+reward.ToString()+" 金币" })
     _ = nodes.useButton.SetDisabled(count <= 0 || reward <= 0)
     _ = nodes.useButton.SetVisible(rules.BagUseVisible(count))
     if count <= 0 || reward <= 0 {

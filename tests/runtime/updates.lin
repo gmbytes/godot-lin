@@ -40,7 +40,7 @@ fun Expected(t: ^Suite) -> I32 {
 fun Condition(t: ^Suite,g: ^Game,name: String) {
     let rc = services.UpdateStatus()
     let profile = services.Profile()
-    Trace("UPDATE_CHECK "+t.phase+" "+name+" code="+I64ToString(rc as I64)+" active="+I64ToString(profile))
+    Trace("UPDATE_CHECK "+t.phase+" "+name+" code="+(rc as I64).ToString()+" active="+profile.ToString())
     Probe(t,rc == Expected(t),"status for "+name)
     if t.phase == "first" && t.step < 9 {
         Probe(t,profile == 0 && services.Generation() == 1 && CurrentPatch() == 0,"partial or rejected download never activates")

@@ -98,7 +98,7 @@ fun TestMountTree(t: ^Suite) {
             let ok = services.PlaceControl(n,guess)
             let b = MountNodeRect(n)
             Probe(t,ok && n.id == safe.GetChild(i).id && b.x == MountExpectation(p,i*4) as F64 && b.y == MountExpectation(p,i*4+1) as F64 &&
-                b.w == MountExpectation(p,i*4+2) as F64 && b.h == MountExpectation(p,i*4+3) as F64,"L01 "+I64ToString(w[p])+" "+names[i])
+                b.w == MountExpectation(p,i*4+2) as F64 && b.h == MountExpectation(p,i*4+3) as F64,"L01 "+(w[p]).ToString()+" "+names[i])
         }
         Probe(t,services.PlaceControl(n,old) && n.id == safe.GetChild(i).id,"L02 restore "+names[i])
     }
@@ -108,7 +108,7 @@ fun TestMountTree(t: ^Suite) {
     Probe(t,services.SolveSlots(200.0,100.0).Cell(0).w == 0.0 && services.SolveSlots(200.0,100.0).Cell(4).w == 200.0 && services.SolveSlots(43.0,96.0).Cell(4).w == 0.0,"L03 center only and invalid")
     TestUIInstances(t)
     TestLayerInput(t)
-    Trace("MOUNT_PROBE checks="+I64ToString(t.checks)+" total_failures="+I64ToString(t.failed))
+    Trace("MOUNT_PROBE checks="+t.checks.ToString()+" total_failures="+t.failed.ToString())
 }
 
 fun TestUIInstances(t:^Suite) {
@@ -202,7 +202,7 @@ fun TestMountCapacity(t:^Suite) {
     for i in 0..(services.CAP_MOUNTS as I64+1) {
         let mark = godot.Mark()
         nodes.Push(godot.Node{id:godot.NewObject("Control").Id()})
-        handles.Push(services.MountUI("capacity_"+I64ToString(i),nodes[i],spec))
+        handles.Push(services.MountUI("capacity_"+i.ToString(),nodes[i],spec))
         godot.ReleaseTo(mark)
         if handles[i].error != 0 { break }
         total += 1
@@ -766,9 +766,9 @@ fun TestOwnership(t: ^Suite) {
         ok = ok && services.Scene().id != old.id && !old.IsValid() && !owned.Ready() && waiting.Progress().state == 0 && !services.CancelTimer(token)
         ok = ok && services.Pending() == 0 && services.CacheStats().leases == expected && (host.GetChildCount() ?? -1) == count
         if !ok {
-            Trace("SCENE_SWAP_FAILED i="+I64ToString(i)+" ownerTimer="+I64ToString(token as I64)+" held="+I64ToString(owned.count as I64)+
-                " old="+I64ToString(old.id)+" now="+I64ToString(services.Scene().id)+" nodes="+I64ToString((host.GetChildCount() ?? -1) as I64)+
-                " expected="+I64ToString(count as I64)+" leases="+I64ToString(services.CacheStats().leases as I64)+" pending="+I64ToString(services.Pending() as I64))
+            Trace("SCENE_SWAP_FAILED i="+i.ToString()+" ownerTimer="+(token as I64).ToString()+" held="+(owned.count as I64).ToString()+
+                " old="+old.id.ToString()+" now="+(services.Scene().id).ToString()+" nodes="+((host.GetChildCount() ?? -1) as I64).ToString()+
+                " expected="+(count as I64).ToString()+" leases="+(services.CacheStats().leases as I64).ToString()+" pending="+(services.Pending() as I64).ToString())
             godot.ReleaseTo(mark)
             break
         }
@@ -938,7 +938,7 @@ fun DriveNetwork(t: ^Suite) {
         let value = m.payload.Read()
         if m.action >= 510 && m.action <= 514 {
             if !t.flag { Probe(t,m.source == t.b,"highest priority first"); t.flag = true }
-            Trace("HTTP "+I64ToString(m.action as I64)+" status="+I64ToString(m.status as I64))
+            Trace("HTTP "+(m.action as I64).ToString()+" status="+(m.status as I64).ToString())
             if m.action == 510 { Probe(t,m.status == -5 && !value.Valid(),"hash mismatch"); t.mask = t.mask | 1 }
             if m.action == 511 { Probe(t,m.status == 200 && services.ReadBytes(value,100).Call("get_string_from_utf8").Is("lin-local-test"),"verified download"); t.mask = t.mask | 2 }
             if m.action == 512 { Probe(t,m.status == 200 && value.Call("get_string_from_utf8").Is("lin-local-test"),"HTTP GET"); t.mask = t.mask | 4 }
@@ -965,7 +965,7 @@ fun DriveNetwork(t: ^Suite) {
         _ = m.payload.Release()
     }
     if t.mask == 511 || services.Milliseconds()-t.began > 11000 {
-        Probe(t,t.mask == 511 && services.ChannelCount() == 0 && services.TransferCount() == 0,"network complete "+I64ToString(t.mask))
+        Probe(t,t.mask == 511 && services.ChannelCount() == 0 && services.TransferCount() == 0,"network complete "+t.mask.ToString())
         let log = services.Diagnostics()
         Probe(t,log.Get("network_retries").Integer() == 1 && log.Get("network_timeouts").Integer() == 1,"network counters")
         Probe(t,services.ReservedReplies() == 0,"no outstanding completion slots")

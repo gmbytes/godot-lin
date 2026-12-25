@@ -34,7 +34,7 @@ fun Probe(t: ^Suite,ok: Bool,description: String) {
 
 fun TestDone(t: ^Suite,label: String) {
     t.done = true
-    Trace(label+"_RESULT "+(if t.failed == 0 { "PASS" } else { "FAIL" })+" checks="+I64ToString(t.checks)+" failures="+I64ToString(t.failed)+" code="+(RuleMode()=="lbc").ToString())
+    Trace(label+"_RESULT "+(if t.failed == 0 { "PASS" } else { "FAIL" })+" checks="+t.checks.ToString()+" failures="+t.failed.ToString()+" code="+(RuleMode()=="lbc").ToString())
     if TargetId() != "wasm32-none" { services.EndTest(if t.failed == 0 { 0 } else { 1 }) }
 }
 
@@ -50,7 +50,7 @@ fun RunSuite(g: ^Game) {
         }
         if let .Some(t) = testSession {
             if t.done { services.FinishTest(); return }
-            if services.Milliseconds() - t.began > 75000 { Probe(t,false,"timeout step "+I64ToString(t.step)); TestDone(t,"SUITE"); return }
+            if services.Milliseconds() - t.began > 75000 { Probe(t,false,"timeout step "+t.step.ToString()); TestDone(t,"SUITE"); return }
             SuiteStep(t,g)
         }
     }

@@ -112,10 +112,10 @@ fun CheckFeatureSource(name: String, file: String, relative: String) {
 fun GameSources(folder: String) -> List[SourceFile] {
 	let out: List[SourceFile] = []
 	let seen: Map[String,String] = Map.New()
-	seen.Set("ui/_views.lin","generated UI")
-	seen.Set("_test_editor_ui.lin","editor UI test")
+	seen.Set("ui/generated_views.lin","generated UI")
+	seen.Set("generated_test_editor_ui.lin","editor UI test")
 	for name in ["host","config","profiles","policy","inspector","build","session","controls","ui_callbacks","ui_dispatch.generated","case","qa","probe_common","probe_scenes"] {
-		seen.Set("_" + name + ".lin","generated host")
+		seen.Set("generated_" + name + ".lin","generated host")
 	}
 	let root = folder+"/game"
 	for name in Entries(root) {
@@ -140,7 +140,7 @@ fun GameSources(folder: String) -> List[SourceFile] {
 			if !file.EndsWith(".lin") { continue }
 			let local = file.Slice(host.Len()+1,file.Len())
 			Require(!local.Contains("/") && ValidID(local.Slice(0,local.Len()-4)),"Invalid host test file: "+file)
-			if local != "editor_ui.lin" { AddSource(out,seen,file,"_test_"+local) }
+			if local != "editor_ui.lin" { AddSource(out,seen,file,"generated_test_"+local) }
 		}
 	}
 	for name in GameFeatures(folder) {
@@ -164,24 +164,24 @@ fun GameModuleSources(g: Game) -> List[SourceFile] {
 	// debugger only. No scripted actions are linked into a distribution.
 	let probe = g.path+"/tests/host/editor_ui.lin"
 	if (g.purpose == "index" || g.purpose == "debug") && fs.Exists(probe) {
-		out.Push(SourceFile{source:probe;relative:"_test_editor_ui.lin"})
+		out.Push(SourceFile{source:probe;relative:"generated_test_editor_ui.lin"})
 	}
 	let backend = if g.target == WEB { "web" } else { "native" }
 	let policy = if Preset(g) { "preset" } else { "bytecode" }
 	for name in ["session","config","controls","ui_callbacks"] {
-		out.Push(SourceFile{source:GameHost()+"/"+name+".lin";relative:"_"+name+".lin"})
+		out.Push(SourceFile{source:GameHost()+"/"+name+".lin";relative:"generated_"+name+".lin"})
 	}
-	out.Push(SourceFile{source:GameHost()+"/"+backend+".lin";relative:"_host.lin"})
-	out.Push(SourceFile{source:GameHost()+"/"+policy+".lin";relative:"_policy.lin"})
+	out.Push(SourceFile{source:GameHost()+"/"+backend+".lin";relative:"generated_host.lin"})
+	out.Push(SourceFile{source:GameHost()+"/"+policy+".lin";relative:"generated_policy.lin"})
 	out
 }
 
 fun ServiceSources() -> List[SourceFile] {
 	let out: List[SourceFile] = []
 	let seen: Map[String,String] = Map.New()
-	seen.Set("_version.lin","generated services")
-	seen.Set("_views.lin","generated UI")
-	seen.Set("_features.lin","generated services")
+	seen.Set("generated_version.lin","generated services")
+	seen.Set("generated_views.lin","generated UI")
+	seen.Set("generated_features.lin","generated services")
 	for layer in ["bootstrap","resources","services","state","ui"] {
 		for file in Files(RuntimeDir() + "/" + layer,[".lin"]) {
 			if !file.EndsWith(".lin") { continue }

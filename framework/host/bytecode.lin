@@ -27,7 +27,7 @@ fun SwitchRules(game: ^Game, version: I64, patch: I64, functions: I64, payload: 
                 hot.RevertAll()
                 return false
             }
-            Println("LIN_PATCH " + I64ToString(patch) + " functions=" + I64ToString(functions))
+            Println("LIN_PATCH " + patch.ToString() + " functions=" + functions.ToString())
         }
     }
     true

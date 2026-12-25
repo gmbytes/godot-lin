@@ -1,6 +1,6 @@
 # 构建和验证
 
-本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.20.2 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
+本版以 Windows x64、Godot 4.8 Standard（`6b1d9928d`）和 Lin 0.21.3 为基准。先按[快速运行](../README.md)执行 `just setup`。在 [justfile](../justfile) 中查看命令，或运行 `just --list`。
 
 ## Godot API 调用性能
 
@@ -92,9 +92,9 @@ A1 用 `V.Get`、`V.Set`、`V.HasSignal` 访问属性和信号，动态方法使
 
 ## Lin 工具链
 
-版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 核对官方下载地址，首次解压前校验 SDK 压缩包，每次安装时校验 `lin.exe` 和配套 VSIX。运行 `just setup` 重建工具和[编辑工程](editor.md)，再用 `just lin version` 确认输出 `lin 0.20.2 (x86_64-windows)`。
+版本和摘要统一读取[依赖清单](../plugins/third-party/dependencies.json)。`just install` 核对官方下载地址，首次解压前校验 SDK 压缩包，每次安装时校验 `lin.exe` 和配套 VSIX。运行 `just setup` 重建工具和[编辑工程](editor.md)，再用 `just lin version` 确认输出 `lin 0.21.3 (x86_64-windows)`。
 
-各包的 `[package]` 声明 `lin = "=0.20.2"`。Just 使用 `LIN_TOOLCHAIN=local` 禁止委派到机器上的其他编译器。工作区、插件、独立 SDK、按平台生成的规则和测试使用同一版本。版本变更后重建每个平台的固定包和[累计补丁](updates.md)，存档仍由游戏自己的 schema 管理。
+各包的 `[package]` 声明 `lin = "=0.21.3"`。Just 使用 `LIN_TOOLCHAIN=local` 禁止委派到机器上的其他编译器。工作区、插件、独立 SDK、按平台生成的规则和测试使用同一版本。版本变更后重建每个平台的固定包和[累计补丁](updates.md)，存档仍由游戏自己的 schema 管理。
 
 | 目标 | 编译与链接 | 验证要点 |
 |---|---|---|
@@ -211,16 +211,16 @@ just verify-tower
 
 `just test-layout` 用 `--bare` 链接 Windows 动态库，执行没有宿主导入的 WASM，再把每个样本与 Windows 命令行程序的结果比对。`just test-layout tower` 追加地块坐标往返与消歧检查。两套测试还覆盖 15 项布局变化，包含实测视口取整和关卡参考框偏移。`just test tower` 通过 `Viewport.push_input` 注入触控，临时把设置按钮移到地块上验证不会扣费或造塔。`just replay tower` 和 `just test-layout tower` 先用无窗口 Godot 在独立副本中导出同一份[地图输入](tower_maps.md)，然后脱离引擎执行 Windows x64 与 WASM 检查。两次 `scene fixture` 摘要可直接比对，玩家存档不参与。没有定义 `tests/fixture.lin` 的游戏和不带游戏名的 `just test-layout` 跳过场景准备。`just verify-tower` 读取各平台的所有现有日志，需先完成对应平台的测试。用 `just verify-tower -p windows,web,web-2d,wechat` 可以只核对指定平台。每个平台至少要有一份完整记录，重复名称、缺日志、八波结果不一致或任意记录失败均报错。该命令不启动游戏，也不判断日志是否由当前版本生成。已有手机记录只对当时的包有效。
 
-### Lin 0.20.2 编辑器验证
+### Lin 0.21.3 编辑器验证
 
-2026-12-23 在 Windows x64、Godot 4.8 Standard 上验证。框架、绑定、导表工具和独立 SDK 直接使用 [Lin 0.20.2](https://github.com/linlang-dev/lin/releases/tag/0.20.2)。升级时请先按[快速运行](../README.md)重新导出 Tower 的配置包，再运行以下编辑器检查。
+2026-12-23 在 Windows x64、Godot 4.8 Standard 上验证。框架、绑定、导表工具和独立 SDK 直接使用 [Lin 0.21.3](https://github.com/linlang-dev/lin/releases/tag/0.21.3)。升级时请先按[快速运行](../README.md)重新导出 Tower 的配置包，再运行以下编辑器检查。
 
 | 场景 | 命令 | 结果 |
 | --- | --- | --- |
 | Tower | `just test-editor tower` | 121 个源码映射，跳转到 Excel 生成的 `cfg.Tables`，Godot API 补全与原版 SDK 一致。调试构建生成两版累计补丁。 |
 | 独立竖屏工程 | `just new linfresh --orientation portrait --output bin/qa/lin_0202_editor`，进入输出目录依次运行 `just setup`、`just test-editor` | SDK 还原成功，82 个源码映射，跳转到内置空配置。 |
 
-两次语言服务均报告 0.20.2 和零源码错误。未保存编辑、撤销、断点、单步、监视及进程退出通过。本次只验收编辑器。以下各历史记录的结果对应各自的编译器和平台。
+两次语言服务均报告 0.21.3 和零源码错误。未保存编辑、撤销、断点、单步、监视及进程退出通过。本次只验收编辑器。以下各历史记录的结果对应各自的编译器和平台。
 
 ### Lin 0.19.0 框架与插件升级
 

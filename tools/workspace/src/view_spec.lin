@@ -185,9 +185,9 @@ fun GenerateViewSources(folder: String, pages: List[viewgen.Page]) -> viewgen.Ge
 }
 
 fun WriteViews(work: String, generated: viewgen.GeneratedViews) {
-    Write(work+"/services/_views.lin",generated.service)
-    Write(work+"/src/ui/_views.lin",generated.client)
-    Write(work+"/src/_ui_dispatch.generated.lin",generated.registry)
+    Write(work+"/services/generated_views.lin",generated.service)
+    Write(work+"/src/ui/generated_views.lin",generated.client)
+    Write(work+"/src/generated_ui_dispatch.generated.lin",generated.registry)
     for file in generated.bindings.Keys() {
         Write(work+"/src/ui_"+file,generated.bindings.GetOr(file,""))
     }

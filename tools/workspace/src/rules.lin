@@ -213,6 +213,6 @@ fun BundleRules(work: String, versions: List[RuleSet]) -> List[Record] {
 		lines.Push("    profile0" + call + "\n}")
 	}
 	Write(work + "/rules/profiles.lin", String.Join(lines.AsSlice(), "\n") + "\n")
-	Write(work + "/src/_profiles.lin", "import rules\nfun SelectPreset(id: I64) -> Bool { rules.SelectProfile(id) }\n")
+	Write(work + "/src/generated_profiles.lin", "import rules\nfun SelectPreset(id: I64) -> Bool { rules.SelectProfile(id) }\n")
 	records
 }

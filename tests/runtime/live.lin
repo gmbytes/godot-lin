@@ -5,7 +5,7 @@ import std.strings
 
 fun FileAt(t: ^Suite,name: String) -> godot.V { godot.Str(t.url+"/"+name) }
 fun Acknowledge(t: ^Suite) {
-    Probe(t,services.WriteChecked(FileAt(t,"done"+I64ToString(t.step)),godot.Str("1").Call("to_utf8_buffer")),"ack")
+    Probe(t,services.WriteChecked(FileAt(t,"done"+t.step.ToString()),godot.Str("1").Call("to_utf8_buffer")),"ack")
     t.step += 1
 }
 fun SameSnapshot(g: ^Game,t: ^Suite) -> Bool {
@@ -24,7 +24,7 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
         return
     }
     if !t.flag {
-        if !services.Exists(FileAt(t,"step"+I64ToString(t.step))) { return }
+        if !services.Exists(FileAt(t,"step"+t.step.ToString())) { return }
         Probe(t,services.Changed(dir) && services.BeginLocal(dir),"new local decision")
         t.flag = true
     }
@@ -40,7 +40,7 @@ fun SuiteStep(t: ^Suite,g: ^Game) {
     if services.Updating() { return }
     let code = services.UpdateStatus()
     let version = services.Profile()
-    Trace("LIVE_STEP "+I64ToString(t.step)+" status="+I64ToString(code as I64))
+    Trace("LIVE_STEP "+t.step.ToString()+" status="+(code as I64).ToString())
     Probe(t,t.node == services.Host().id,"same host")
     if t.step == 1 { Probe(t,code == 1 && version == 1 && CurrentPatch() == 1,"patch after startup") }
     if t.step == 2 {

@@ -81,10 +81,10 @@ pub fun ItemDetailOnBackPressed() { _ = ui.Back() }
 | 文件 | 用途 |
 | --- | --- |
 | `manifest.json` | 页面与源码位置、策略、生命周期、导出字段、可用信号、签名和连接状态 |
-| `src/ui/_views.lin` | 共享页面 ID、请求构造函数、订阅常量和导航 API |
+| `src/ui/generated_views.lin` | 共享页面 ID、请求构造函数、订阅常量和导航 API |
 | `src/ui_bag/ui_item_detail.generated.lin` | 模块内的 `ItemDetailNodes` 和 `ItemDetailView()`，有导出节点时生成 |
-| `src/_ui_dispatch.generated.lin` | 将连接和生命周期匹配到已声明的函数 |
-| `services/_views.lin` | 挂载、路径解析、类型校验、连接和清理策略 |
+| `src/generated_ui_dispatch.generated.lin` | 将连接和生命周期匹配到已声明的函数 |
+| `services/generated_views.lin` | 挂载、路径解析、类型校验、连接和清理策略 |
 
 清单中的 `sharedPages[].request` 是共享页面的请求函数名，例如 `SettingsPage`。`lifecycle[].suffix` 要加在页面名后，`acceptsPageArgument` 表示回调能否接收页面 ID。`signals` 的键是可导出的节点类型，值为空数组表示可获取引用但没有自动连接的信号。`pages[].nodes[].connections` 只列出已声明并匹配的连接。未使用的信号不会引入额外的运行时绑定。
 

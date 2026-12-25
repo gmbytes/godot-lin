@@ -25,7 +25,7 @@ pub struct Status {
     pub menu: Bool
 }
 
-fun N(i: I64) -> String { I64ToString(i) }
+fun N(i: I64) -> String { i.ToString() }
 fun Title(i: I64) -> String { if i == 0 { "风羽枭" } else if i == 1 { "霜花灵" } else { "焰尾狸" } }
 fun TraitName(i: I64) -> String { if i == 0 { "迅捷连射" } else if i == 1 { "冰霜减速" } else { "范围灼击" } }
 pub fun RuleName(i: I64) -> String { if i == 0 { "初始" } else if i == 1 { "花期" } else { "盛放" } }

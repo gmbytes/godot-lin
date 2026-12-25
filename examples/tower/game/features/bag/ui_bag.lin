@@ -21,14 +21,14 @@ pub struct BagSession {
 fun ItemText(tables: ^cfg.Tables, stock: bag.Inventory, id: I64, selected: I64) -> String {
     if let .Some(row) = tables.items.Get(id) {
         let prefix = if id == selected { "✓  " } else { "" }
-        return prefix+row.name+"      × "+I64ToString(stock.Count(id))
+        return prefix+row.name+"      × "+(stock.Count(id)).ToString()
     }
     "物品配置缺失"
 }
 
 pub fun RefreshBag(tables: ^cfg.Tables, stock: bag.Inventory, coins: I64, session: BagSession) {
     let nodes = BagView()
-    _ = nodes.gold.SetText("金币  "+I64ToString(coins))
+    _ = nodes.gold.SetText("金币  "+coins.ToString())
     _ = nodes.iron.SetText(ItemText(tables,stock,bag.IRON,session.selected))
     _ = nodes.silver.SetText(ItemText(tables,stock,bag.SILVER,session.selected))
     _ = nodes.iron.SetDisabled(!tables.items.Has(bag.IRON))

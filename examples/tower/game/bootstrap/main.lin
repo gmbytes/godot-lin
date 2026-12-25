@@ -7,7 +7,7 @@ import src.view_battle
 import rules
 import src.ui_battle
 
-fun N(i: I64) -> String { I64ToString(i) }
+fun N(i: I64) -> String { i.ToString() }
 
 @NoGC
 fun ValidateTables(tables: ^cfg.Tables) -> Bool {
@@ -17,7 +17,7 @@ fun ValidateTables(tables: ^cfg.Tables) -> Bool {
 fun OnConfigChanged(game: ^Game, oldRelease: String, newRelease: String) {
     game.play.b.tuning = TableTuning(game.tables)
     game.dirty = true
-    Trace("TOWER_CONFIG damage="+I64ToString(game.play.b.tuning.damage[1])+" old="+oldRelease+" new="+newRelease)
+    Trace("TOWER_CONFIG damage="+(game.play.b.tuning.damage[1]).ToString()+" old="+oldRelease+" new="+newRelease)
 }
 
 fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game {

@@ -73,7 +73,7 @@ fun ApplyProfile(game: ^Game,id: I64) -> Bool {
     OnProfile(game,id,change.data)
     _ = OnCommand(game,0,0,0)
     services.VersionChanged(true,false)
-    Trace("[INFO] Version "+I64ToString(id))
+    Trace("[INFO] Version "+id.ToString())
     true
 }
 
@@ -118,7 +118,7 @@ fun ActivateUpdate(game: ^Game) -> Bool {
     }
     services.VersionChanged(!same || next.version != prior.version,false)
     NotifyTables(game,previousTables.release)
-    Trace("LIN_UPDATE version="+I64ToString(id)+" generation="+I64ToString(services.Generation()))
+    Trace("LIN_UPDATE version="+id.ToString()+" generation="+(services.Generation()).ToString())
     true
 }
 
@@ -146,7 +146,7 @@ fun ServiceTick(game: ^Game) {
     if pending && !services.Updating() {
         let status = services.UpdateStatus()
         if status < 0 && status != services.NO_RECEIPT && status != services.STALE_UPDATE && status != services.OUTSIDE_ROLLOUT {
-            Trace("LIN_UPDATE_REJECTED code="+I64ToString(status as I64))
+            Trace("LIN_UPDATE_REJECTED code="+(status as I64).ToString())
         }
     }
     let n = services.Pending()
@@ -167,7 +167,7 @@ fun UpdateViewport(force: Bool) {
     if !services.RefreshScreen(Portrait(),force) || !services.AutoRotate() { return }
     let screen = services.Screen()
     if !screen.ready { return }
-    Trace("LIN_VIEWPORT turn="+I64ToString(screen.turn)+" portrait="+(if screen.portrait { "true" } else { "false" }))
+    Trace("LIN_VIEWPORT turn="+screen.turn.ToString()+" portrait="+(if screen.portrait { "true" } else { "false" }))
 }
 
 fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
@@ -180,7 +180,7 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
         if !services.Boot(test || SuiteBuild()) { Trace("ERROR: Lin context unavailable"); return }
         if DebugBuild() { services.EnableTimings(true) }
         let mounted = services.Mount(GameId(),TargetId(),RuleMode(),Fingerprint())
-        if mounted != 0 { Trace("ERROR: Signed package rejected at check " + I64ToString(mounted)); services.Quit(1); return }
+        if mounted != 0 { Trace("ERROR: Signed package rejected at check " + mounted.ToString()); services.Quit(1); return }
         if services.HasUIMount() && !services.BindUIRoots() {
             Trace("ERROR: UI mount contract failed at " + VmString(services.MountFailure()))
             services.Quit(1)
@@ -195,7 +195,7 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
         vm.game = .Some(game)
         let rc = OnCommand(game,0,0,0)
         if rc < 0 || !ApplyProfile(game,0) || !OnReady(game) {
-            Trace("ERROR: Lin game failed to start " + I64ToString(rc))
+            Trace("ERROR: Lin game failed to start " + rc.ToString())
             services.ShutdownViews()
             FlushViews(game)
             OnStop(game)
@@ -236,7 +236,7 @@ fun NotifyVM(vm: ^GameVM, what: I32, event: I64, test: Bool) {
         } else if what == 30 {
             vm.presented = true
             OnDraw(game)
-            if services.FirstDraw() { Trace("LIN_GAME_DRAWN game="+GameId()+" target="+TargetId()+" time_ms="+I64ToString(services.Milliseconds())) }
+            if services.FirstDraw() { Trace("LIN_GAME_DRAWN game="+GameId()+" target="+TargetId()+" time_ms="+(services.Milliseconds()).ToString()) }
         } else if what == -3 {
             let cancel = services.TakeCancellation()
             if cancel.cancelled { OnInput(game,cancel) }

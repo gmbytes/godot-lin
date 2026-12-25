@@ -47,7 +47,7 @@ pub fun BindMap(t: ^Roster) -> Bool {
     if t.reference.w <= 0.0 || t.reference.h <= 0.0 || !t.road.IsValid() ||
         (t.fieldNode.GetNode("Plots").GetChildCount() ?? -1) != battle.PLOTS { return false }
     for i in 0..battle.PLOTS {
-        let plot = t.fieldNode.GetNode("Plots/Plot"+I64ToString(i))
+        let plot = t.fieldNode.GetNode("Plots/Plot"+i.ToString())
         if !plot.AsNode2D().IsValid() { return false }
         t.slots[i] = Plot{
             node:plot.AsNode2D()

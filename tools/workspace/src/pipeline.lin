@@ -51,10 +51,10 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	if g.purpose != "dev" { info += "fun EditorNotice(response: services.Notice) -> Bool { false }\n" }
 	if g.purpose != "debug" { info += "fun EditorUITick(g: ^Game) {}\n" }
 	if g.purpose == "dev" {
-		Copy(SdkPath("tools/editor/network_check.lin"),work + "/src/_inspector.lin")
+		Copy(SdkPath("tools/editor/network_check.lin"),work + "/src/generated_inspector.lin")
 	} else if g.purpose == "debug" {
 		Require(g.target == WINDOWS && g.suite == "","The inspector is only available in a local debug build")
-		Copy(SdkPath("tools/editor/inspector.lin"),work + "/src/_inspector.lin")
+		Copy(SdkPath("tools/editor/inspector.lin"),work + "/src/generated_inspector.lin")
 		if !fs.Exists(g.path+"/tests/host/editor_ui.lin") {
 			info += "fun CheckEditorUI(g: ^Game, tick: I64) -> ?Bool { .None }\n"
 		}
@@ -64,16 +64,16 @@ fun Stage(g: Game, root: String) -> List[RuleSet] {
 	if g.suite != "" {
 		Require(Has(["services","live","updates","bindings","fixture","tower_profile"],g.suite), "Unknown Lin test suite")
 		if g.suite == "bindings" {
-			for probe in ["common","scenes","spatial"] { Copy(BindingDir() + "/tests/probe/src/" + probe + ".lin",work + "/src/_probe_" + probe + ".lin") }
+			for probe in ["common","scenes","spatial"] { Copy(BindingDir() + "/tests/probe/src/" + probe + ".lin",work + "/src/generated_probe_" + probe + ".lin") }
 		}
-		Copy(SdkPath("tests/runtime/common.lin"),work + "/src/_qa.lin")
+		Copy(SdkPath("tests/runtime/common.lin"),work + "/src/generated_qa.lin")
 		let test = if g.suite == "fixture" { g.path + "/tests/fixture.lin" } else { SdkPath("tests/runtime/") + g.suite + ".lin" }
-		Copy(test,work + "/src/_case.lin")
+		Copy(test,work + "/src/generated_case.lin")
 		info += "fun SuiteBuild() -> Bool { true }\n"
 	} else {
 		info += "fun SuiteBuild() -> Bool { false }\nfun RunSuite(g: ^Game) {}\n"
 	}
-	Write(work + "/src/_build.lin",info + "fun DeviceTest() -> Bool { " + (g.purpose == "device").ToString() + " }\n")
+	Write(work + "/src/generated_build.lin",info + "fun DeviceTest() -> Bool { " + (g.purpose == "device").ToString() + " }\n")
 	if g.target != WEB {
 		Copy(RuntimeDir() + "/rules/lin.toml", work + "/rules/lin.toml")
 
@@ -299,7 +299,7 @@ fun Smoke(g: Game, repeat: I64) {
 }
 
 fun StageServices(work: String, files: List[SourceFile]) {
-	Write(work + "/services/_version.lin", "@file:NoGC\npub fun CompilerVersion() -> String { " + Quote(Version()) + " }\n")
+	Write(work + "/services/generated_version.lin", "@file:NoGC\npub fun CompilerVersion() -> String { " + Quote(Version()) + " }\n")
 	Copy(RuntimeDir() + "/services/lin.toml",work + "/services/lin.toml")
 	for file in files { Copy(file.source,work + "/services/" + file.relative) }
 }

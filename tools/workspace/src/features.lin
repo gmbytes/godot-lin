@@ -118,7 +118,7 @@ fun StageFeatures(work: String,plan: FeaturePlan,preview: Bool) {
 		source.Append("    if !RegisterPage(\"network_probe\",\"res://addons/godot_lin/ui/pages/dialog.tscn\") { return false }\n")
 	}
 	source.Append("    InitializeViews()\n}\n")
-	Write(work + "/services/_features.lin",source.Build())
+	Write(work + "/services/generated_features.lin",source.Build())
 }
 
 // Coverage declarations are checked on the framework, without touching game files.

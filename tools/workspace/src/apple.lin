@@ -41,7 +41,7 @@ fun AppleProbe(g: Game, work: String) {
 	let source = tmp + "/source"
 	Tree(work,source,[".lin"])
 	// 静态归档由宿主入口初始化，动态库保留原始入口与上游生命周期。
-	let entry = source + "/src/_host.lin"
+	let entry = source + "/src/generated_host.lin"
 	let symbol = "@Export(\"lin_godot_init\")"
 	Require(Read(entry).Split(symbol).Len() == 2, "Expected one Godot entry")
 	Write(entry,Read(entry).Replace(symbol,"@Export(\"lin_game_entry\")"))

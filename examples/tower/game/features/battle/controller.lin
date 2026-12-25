@@ -80,7 +80,7 @@ fun OnProfile(g: ^Game,id: I64,data: godot.V) {
     g.accent = data.Get("accent").Call("trim_prefix",godot.Str("#")).Call("hex_to_int").Integer()
     g.radius = rules.TouchRadius(61)
     g.dirty = true
-    Trace("TOWER_PROFILE id="+I64ToString(id)+" damage="+I64ToString(g.play.b.tuning.damage[1])+" reward="+I64ToString(battle.Payout(0))+" tick="+I64ToString(g.play.b.tick))
+    Trace("TOWER_PROFILE id="+id.ToString()+" damage="+(g.play.b.tuning.damage[1]).ToString()+" reward="+(battle.Payout(0)).ToString()+" tick="+g.play.b.tick.ToString())
 }
 // Exercise the real window, container sorting, input transforms and font
 // scaling without editing project.godot or keeping another gameplay scene.
