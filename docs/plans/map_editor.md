@@ -45,13 +45,12 @@
 
 主仓库沿用现有 [插件子模块约定](../../.gitmodules)。目标仓库为 [gmbytes/godot-lin-map-edit](https://github.com/gmbytes/godot-lin-map-edit.git)，路径为 `plugins/godot-lin-map-edit/`。插件和主仓库分别提交，主仓库锁定可从远端检出的插件版本。
 
-| 拟建位置 | 职责 |
+| 源码位置 | 职责 |
 |---|---|
-| `plugins/godot-lin-map-edit/src/editor/` | Lin 原生插件注册、主界面、输入、文档及撤销历史 |
-| `plugins/godot-lin-map-edit/src/core/` | 不依赖 Godot 节点的六边形坐标、地图数据、编辑命令、寻路、生成和校验 |
-| `plugins/godot-lin-map-edit/src/hygd/` | HYGD 配置、本地地图读写、客户端和服务端导出 |
-| `plugins/godot-lin-map-edit/addons/godot_lin_map_edit/` | 扩展描述文件、工作区场景、主题和图标 |
-| `plugins/godot-lin-map-edit/tests/` | 最小 Godot 宿主工程、Lin 测试、合成样本及预期结果 |
+| [src/](../../plugins/godot-lin-map-edit/src/) | 按职责平铺 Lin 文件，包含工作区、输入、地图读写、笔刷、贴图和编辑器测试 |
+| [runtime/](../../plugins/godot-lin-map-edit/runtime/) | 扩展描述文件和工作区场景，构建时安装到宿主的 `addons/godot_lin_map_edit/` |
+| [bindings/](../../plugins/godot-lin-map-edit/bindings/) | 编辑器插件注册、原生接口和生命周期 |
+| [host/](../../plugins/godot-lin-map-edit/host/) | 独立 Godot 编辑器工程模板 |
 | [godot-lin-binding](../../plugins/godot-lin-binding/) | 可复用的编辑器 ABI 和绑定生成能力，按需启用 |
 | [根 justfile](../../justfile) 与 `bin/map-edit/` | 命令入口及本地构建、测试宿主、验证副本和报告 |
 

@@ -17,8 +17,8 @@ fun BuildMapEditor(host: String) {
     Tree(plugin+"/src",work+"/src",[])
     Copy(plugin+"/lin.toml",work+"/lin.toml")
     Tree(plugin+"/host",host,[])
-    Tree(plugin+"/"+addon,host+"/"+addon,[])
-    Write(host+"/.godot/extension_list.cfg","res://"+addon+"/map_edit.gdextension\n")
+    Tree(plugin+"/runtime",host+"/"+addon,[])
+    RegisterLinHost(host,addon+"/map_edit.gdextension")
     let dll = host+"/"+addon+"/map_edit.dll"
     Run(Compiler(),["build",work,"--shared","--opt=default","-o",dll],"","")
 }
@@ -27,13 +27,14 @@ fun MapEditor(cmd: String) {
     Require(!Standalone(),"Open the godot-lin workspace for map editing")
     let base = "bin/map-edit"
     let test = cmd != "map-edit"
-    let host = base + (if test { "/test" } else { "/host" })
     let client = if cmd == "test-map-edit" { "" } else { os.Env("MAP_CLIENT") }
     Require(cmd != "test-map-edit-data" || client != "","Specify the Unity client root")
+    // A clean test host prevents a previous install from masking missing runtime files.
+    let scratch = if test { Temp(base) } else { "" }
+    let host = if test { scratch+"/host" } else { base+"/host" }
     BuildMapEditor(host)
     process.Set("MAP_CLIENT",client)
     let args = ["--editor","--path",Absolute(host)]
-    let scratch = if test { Temp(base) } else { "" }
     if test {
         args.Push("--headless")
         args.Push("--quit-after")
