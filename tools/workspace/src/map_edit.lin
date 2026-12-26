@@ -47,7 +47,7 @@ fun MapEditor(cmd: String) {
         Println(output)
         Require(output.Contains("MAP_TEST_OK") && output.Contains("MAP_FILE_GUARDS_OK") &&
             output.Contains("MAP_UI_VERIFIED") && output.Contains("MAP_UNLOADED") && !output.Contains("ERROR:") &&
-            (cmd != "test-map-edit-data" || output.Contains("MAP_CATALOG_OK")),"Map editor validation failed")
+            output.Contains("MAP_SINGLE_OK 120x120") && output.Contains("MAP_COPIES_OK"),"Map editor validation failed")
         RemoveTree(scratch)
     }
 }
