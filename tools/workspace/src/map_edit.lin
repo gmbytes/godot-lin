@@ -1,0 +1,53 @@
+//! The optional map plugin has its own editor-only extension and host.
+import std.fs
+import std.os
+import process
+
+fun BuildMapEditor(host: String) {
+    let plugin = "plugins/godot-lin-map-edit"
+    let work = "bin/map-edit/source"
+    let addon = "addons/godot_lin_map_edit"
+    let lock = BuildLock("map_edit")
+    defer { ReleaseBuildLock(lock) }
+    if !fs.Exists(Engine()) { InstallEngine() }
+    if fs.Exists(work+"/src") { RemoveTree(work+"/src") }
+    if fs.Exists(work+"/godot/src") { RemoveTree(work+"/godot/src") }
+    StageBinding(work,false,[],false)
+    Tree(plugin+"/bindings",work+"/godot/src",[])
+    Tree(plugin+"/src",work+"/src",[])
+    Copy(plugin+"/lin.toml",work+"/lin.toml")
+    Tree(plugin+"/host",host,[])
+    Tree(plugin+"/"+addon,host+"/"+addon,[])
+    Write(host+"/.godot/extension_list.cfg","res://"+addon+"/map_edit.gdextension\n")
+    let dll = host+"/"+addon+"/map_edit.dll"
+    Run(Compiler(),["build",work,"--shared","--opt=default","-o",dll],"","")
+}
+
+fun MapEditor(cmd: String) {
+    Require(!Standalone(),"Open the godot-lin workspace for map editing")
+    let base = "bin/map-edit"
+    let test = cmd != "map-edit"
+    let host = base + (if test { "/test" } else { "/host" })
+    let client = if cmd == "test-map-edit" { "" } else { os.Env("MAP_CLIENT") }
+    Require(cmd != "test-map-edit-data" || client != "","Specify the Unity client root")
+    BuildMapEditor(host)
+    process.Set("MAP_CLIENT",client)
+    let args = ["--editor","--path",Absolute(host)]
+    let scratch = if test { Temp(base) } else { "" }
+    if test {
+        args.Push("--headless")
+        args.Push("--quit-after")
+        args.Push("8")
+        process.Set("MAP_TEST",Absolute(scratch).Replace("\\","/"))
+    } else { process.Set("MAP_TEST","") }
+    let log = if test { base+"/"+cmd+".log" } else { "" }
+    Run(Engine(),args,"",log)
+    if test {
+        let output = Read(log)
+        Println(output)
+        Require(output.Contains("MAP_TEST_OK") && output.Contains("MAP_FILE_GUARDS_OK") &&
+            output.Contains("MAP_UI_VERIFIED") && output.Contains("MAP_UNLOADED") && !output.Contains("ERROR:") &&
+            (cmd != "test-map-edit-data" || output.Contains("MAP_CATALOG_OK")),"Map editor validation failed")
+        RemoveTree(scratch)
+    }
+}

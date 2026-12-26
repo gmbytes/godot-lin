@@ -176,6 +176,7 @@ Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置�
 | 核对 Tower 八波战斗结果 | `just verify-tower -p windows,web,web-2d,wechat` 只检查指定平台的现有日志，省略 `-p` 检查所有已有日志 |
 | 验证空工程、最小容量及首次更新 | `just check --blank` |
 | 接入自己的玩法 | [移植指南](docs/porting.md) · [目录规划](docs/plans/framework_directories.md) · [适配策略](docs/plans/adaptive_ui.md) |
+| 编辑 HYGD 六边形地图 | `just map-edit E:/hygd/work/client`，详见[插件操作说明](plugins/godot-lin-map-edit/README.md)和[迁移进度](docs/plans/map_editor.md) |
 
 ## 目录说明
 
@@ -187,6 +188,7 @@ Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置�
 | [framework/host/](framework/host/) | 随游戏编译的生命周期、原生 / WASM 入口和规则切换 |
 | [new_game.lin](tools/workspace/src/new_game.lin) · [viewgen/](tools/viewgen/) | 生成最小工程和声明式页面绑定 |
 | [plugins/godot-lin-binding/](https://github.com/gmbytes/godot-lin-binding) | 无 GC 的 Lin 绑定、API 生成器和独立验证工程，所有目标共用 |
+| [plugins/godot-lin-map-edit/](https://github.com/gmbytes/godot-lin-map-edit) | 纯 Lin 地图编辑器子模块，按需初始化。运行 `just test-map-edit` 或 `just test-map-edit-data <client 根目录>` 验证 |
 | [framework/platforms/](framework/platforms/) | 原生、Web、微信等运行后端和导出配置 |
 | [plugins/third-party/](plugins/third-party/README.md) | 随工程提交的第三方库源码、许可证与依赖清单 |
 | [tools/](tools/readme.md) · [tests/](tests/) | 编译、导出、发布和回归测试 |

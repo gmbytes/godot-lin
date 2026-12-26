@@ -4,3 +4,6 @@
 [submodule "plugins/godot-lin-binding"]
 	path = plugins/godot-lin-binding
 	url = https://github.com/gmbytes/godot-lin-binding.git
+[submodule "plugins/godot-lin-map-edit"]
+	path = plugins/godot-lin-map-edit
+	url = https://github.com/gmbytes/godot-lin-map-edit.git

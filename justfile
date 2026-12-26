@@ -82,6 +82,22 @@ vscode: editor
 test-editor *$LIN_ARGS: _editor
     {{tool}} test-editor
 
+_map-edit: _tools
+    {{assert(sdk == '', '请从 godot-lin 工作区启动地图编辑器')}}
+    {{if path_exists('plugins/godot-lin-map-edit/lin.toml') == 'true' { '' } else { 'git submodule update --init -- plugins/godot-lin-map-edit' } }}
+
+# 在独立 Godot 工程中打开 Lin 地图插件，可指定 client 根目录
+map-edit $MAP_CLIENT='': _map-edit
+    {{tool}} map-edit
+
+# 用真实 Godot 编辑器验证地图插件，无需外部资源
+test-map-edit: _map-edit
+    {{tool}} test-map-edit
+
+# 读取指定 client 的真实地图，测试结果只写入 bin
+test-map-edit-data $MAP_CLIENT: _map-edit
+    {{tool}} test-map-edit-data
+
 # 通过 LLDB 观察 Windows 固定包函数与真实调用栈，--check 自动验收
 native-debug *$LIN_ARGS: _tools
     node {{sdk}}tools/editor/native.mjs

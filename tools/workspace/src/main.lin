@@ -196,6 +196,10 @@ pub fun Main() -> I64 {
 	let args = os.Args()
 	Require(args.Len() >= 2 && os.Env("LIN_ROOT") != "", "Use just --list")
 	let cmd = args[1]
+	if Has(["map-edit", "test-map-edit", "test-map-edit-data"],cmd) {
+		MapEditor(cmd)
+		return 0
+	}
 	if cmd == "update-framework" {
 		// Validation and compiler errors exit the worker. Keep cleanup in its parent
 		// so even failed builds never leave a copy of a private game in bin/games.
