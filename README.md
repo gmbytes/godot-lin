@@ -176,7 +176,7 @@ Tower 和新游戏通过同一份[共享框架](docs/framework.md)接入设置�
 | 核对 Tower 八波战斗结果 | `just verify-tower -p windows,web,web-2d,wechat` 只检查指定平台的现有日志，省略 `-p` 检查所有已有日志 |
 | 验证空工程、最小容量及首次更新 | `just check --blank` |
 | 接入自己的玩法 | [移植指南](docs/porting.md) · [目录规划](docs/plans/framework_directories.md) · [适配策略](docs/plans/adaptive_ui.md) |
-| 编辑唯一的 120 × 120 本地六边形地图 | `just map-edit E:/hygd/work/client`，client 只提供配置和贴图。详见[插件操作说明](plugins/godot-lin-map-edit/README.md)和[迁移进度](docs/plans/map_editor.md) |
+| 新建、扩展和编辑本地六边形地图 | `just map-edit E:/hygd/work/client`，client 只提供配置和贴图。详见[插件操作说明](plugins/godot-lin-map-edit/README.md)和[迁移进度](docs/plans/map_editor.md) |
 
 ## 目录说明
 

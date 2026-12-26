@@ -86,7 +86,7 @@ _map-edit: _tools
     {{assert(sdk == '', '请从 godot-lin 工作区启动地图编辑器')}}
     {{if path_exists('plugins/godot-lin-map-edit/lin.toml') == 'true' { '' } else { 'git submodule update --init -- plugins/godot-lin-map-edit' } }}
 
-# 打开唯一的本地 120 × 120 地图，client 只提供配置和贴图
+# 新建、扩展和编辑本地地图，client 只提供配置和贴图
 map-edit $MAP_CLIENT='': _map-edit
     {{tool}} map-edit
 
@@ -94,7 +94,7 @@ map-edit $MAP_CLIENT='': _map-edit
 test-map-edit: _map-edit
     {{tool}} test-map-edit
 
-# 使用 client 的配置和贴图验证本地小图，测试只写入 bin
+# 使用 client 的配置和贴图验证地图扩展与保存，测试只写入 bin
 test-map-edit-data $MAP_CLIENT: _map-edit
     {{tool}} test-map-edit-data
 

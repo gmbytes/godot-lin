@@ -34,7 +34,9 @@ fun MapEditor(cmd: String) {
     let host = if test { scratch+"/host" } else { base+"/host" }
     BuildMapEditor(host)
     process.Set("MAP_CLIENT",client)
-    let args = ["--editor","--path",Absolute(host)]
+    // Keep setup and confirmation dialogs in the map workspace, even while
+    // the editor restores its window layout on the first launch.
+    let args = ["--editor","--single-window","--path",Absolute(host)]
     if test {
         args.Push("--headless")
         args.Push("--quit-after")
@@ -48,7 +50,8 @@ fun MapEditor(cmd: String) {
         Println(output)
         Require(output.Contains("MAP_TEST_OK") && output.Contains("MAP_FILE_GUARDS_OK") &&
             output.Contains("MAP_UI_VERIFIED") && output.Contains("MAP_UNLOADED") && !output.Contains("ERROR:") &&
-            output.Contains("MAP_SINGLE_OK 120x120") && output.Contains("MAP_COPIES_OK"),"Map editor validation failed")
+            output.Contains("MAP_GRID_DATA_OK") && output.Contains("MAP_GRID_UI_OK") &&
+            output.Contains("MAP_PRIMARY_OK") && output.Contains("MAP_COPIES_OK"),"Map editor validation failed")
         RemoveTree(scratch)
     }
 }
