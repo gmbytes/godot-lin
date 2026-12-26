@@ -22,7 +22,7 @@
 
 | 从后到前 | Lin 常量 | 适用内容与输入行为 |
 |---|---|---|
-| `UIMain` | `UI_MAIN` | 常驻 HUD，指定 `Full`、`Projected` 或安全区九个槽位之一 |
+| `UIHUD` | `UI_MAIN` | 常驻 HUD，指定 `Full`、`Projected` 或安全区九个槽位之一 |
 | `UIPanel` | `UI_PANEL` | 普通面板，如物品详情。仅操作区接收点击 |
 | `UIPopup` | `UI_POPUP` | 高级浮层，如下拉菜单。允许点击空白处的下层控件 |
 | `UIModal` | `UI_MODAL` | 模态弹窗，沿用页面栈、遮罩和返回操作 |
@@ -47,7 +47,7 @@ _ = node.FreeDetached()
 
 `just new` 默认生成空场景。下面以 [Tower](../examples/tower/game/features/bag/ui_bag.lin) 的背包为例，按钮与交互范围都在 Godot 中编辑。
 
-1. 在 [HUD](../examples/tower/godot/features/battle/ui_hud.tscn) 的 `UIMain/SafeArea/TopRight/System` 下添加 `Button`，命名为 `Bag`，在分组中加入 `@lin`。由 Godot 布局、命中和绘制。
+1. 在 [HUD](../examples/tower/godot/features/battle/ui_hud.tscn) 的 `UIHUD/SafeArea/TopRight/System` 下添加 `Button`，命名为 `Bag`，在分组中加入 `@lin`。由 Godot 布局、命中和绘制。
 2. 在[战斗控制器](../examples/tower/game/features/battle/controller.lin)中定义 `HudOnBagPressed(g: ^Game)`，调用 `ui.Open(ui.BagPage())`。[背包页面](../examples/tower/game/features/bag/ui_bag.lin)通过 `BagConfig` 选择缓存、焦点和订阅。选择物品后用 `ui.Open(ui.ItemDetailPage(1002))` 传递 ID。
 3. 运行 `just gen-view tower`。在 `bin/games/tower/generated/ui/manifest.json` 中确认 `Bag` 的 `pressed` 已连接。编译与编辑器索引自动调用同一生成器。
 4. [库存模型](../examples/tower/game/features/bag/model.lin)只验证和结算数据。[背包控制器](../examples/tower/game/features/bag/controller.lin)在提交库存与金币后调用 `ui.Invalidate(ui.WATCH_INVENTORY | ui.WATCH_COINS)`，由[页面控制器](../examples/tower/game/features/bag/ui_bag.lin)使用 `BagView()` 和 `ItemDetailView()` 刷新控件。

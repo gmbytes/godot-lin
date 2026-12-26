@@ -1,4 +1,4 @@
-//! A resident HUD borrows UIMain. It has a session owner, never a stack entry.
+//! A resident HUD borrows UIHUD. It has a session owner, never a stack entry.
 @file:NoGC
 @file:Unsafe
 import godot

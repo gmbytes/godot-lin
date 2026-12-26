@@ -8,6 +8,7 @@ import {createInterface} from 'node:readline'
 import {decode,frame} from './protocol.mjs'
 
 let seq=0, child, debug, stopped=false, sourceBreak=false, functionBreak=false, quitting=false
+let hostExited=false
 const breakpoint=()=>sourceBreak===true || functionBreak===true || sourceBreak || functionBreak
 const continuation=()=>breakpoint()===true ? 'next' : breakpoint() ? JSON.stringify(breakpoint()) : 'continue'
 function condition(expression) {
@@ -64,6 +65,7 @@ function command(action) {
     fs.renameSync(tmp,debug.control)
 }
 function handleLine(line) {
+    if (line==='LIN_EXIT') hostExited=true
     if (!line.startsWith('LIN_DEBUG ')) return output(line,'stdout')
     let snapshot
     try { snapshot = JSON.parse(line.substring(10)) }
@@ -98,8 +100,16 @@ function shutdown() {
     if (quitting) return
     quitting=true
     if (!child || child.exitCode!==null) { process.stdin.destroy(); return }
-    try { command('exit') } catch { child.kill() }
-    setTimeout(()=>{ if(child.exitCode===null) child.kill() },4000).unref()
+    try { command('exit') } catch { child.kill(); return }
+    // LIN_EXIT confirms host teardown, not process termination. Godot can take
+    // five seconds to finish cleanup on Windows. Keep the original deadline
+    // for a stuck host and extend it only once for an acknowledged exit.
+    const killIfRunning=()=>{ if(child.exitCode===null && child.signalCode===null) child.kill() }
+    setTimeout(()=>{
+        if (child.exitCode!==null || child.signalCode!==null) return
+        if (hostExited) setTimeout(killIfRunning,4000).unref()
+        else killIfRunning()
+    },4000).unref()
 }
 function describe(name,value) {
     const nested = value!==null && typeof value==='object'

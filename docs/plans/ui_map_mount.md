@@ -1,8 +1,8 @@
 # 地图、UI 挂点与业务框架
 
-Tower 已接入共享场景，`just new` 也用这套入口。横屏设计稿为 **1920 × 1080**，按宽度适配。选择竖屏时按 1080 × 1920 的高度适配。`SceneRoot` 管世界，`UIRoot` 管屏幕，`UIMain` 与五个叠加层平级。节点名描述用途，数字只用于内部排序。
+Tower 已接入共享场景，`just new` 也用这套入口。横屏设计稿为 **1920 × 1080**，按宽度适配。选择竖屏时按 1080 × 1920 的高度适配。`SceneRoot` 管世界，`UIRoot` 管屏幕，`UIHUD` 与五个叠加层平级。节点名描述用途，数字只用于内部排序。
 
-依据《通用 UI 与地图工程实现规范》和配套交互页。项目统一使用 `SceneRoot`、`UIRoot`、`UIMain`。Tower 是唯一游戏示例。参见[可复算的输入与期望值](ui_mount_reference.json)、[Tower 试算、回归和验收清单](ui_mount_validation.md)。当前仓库的行为见[屏幕适配](adaptive_ui.md)和[框架手册](../framework.md)。
+依据《通用 UI 与地图工程实现规范》和配套交互页。项目统一使用 `SceneRoot`、`UIRoot`、`UIHUD`。Tower 是唯一游戏示例。参见[可复算的输入与期望值](ui_mount_reference.json)、[Tower 试算、回归和验收清单](ui_mount_validation.md)。当前仓库的行为见[屏幕适配](adaptive_ui.md)和[框架手册](../framework.md)。
 
 ## 1. 先定三个边界
 
@@ -73,7 +73,7 @@ examples/tower/
 
 ### 与现行 UI 框架的兼容方式
 
-游戏的 `godot/features/battle/ui_hud.tscn` 继承 `res://addons/godot_lin/ui/mount/ui_root.tscn`。主场景实例化 HUD。已有项目从 `Interface/HUD` 迁入 `UIRoot/UIMain`，给需要导出的控件加 `@lin` 分组。新建项目的 `SceneRoot` 留空，Tower 在这里挂 `Battlefield`。
+游戏的 `godot/features/battle/ui_hud.tscn` 继承 `res://addons/godot_lin/ui/mount/ui_root.tscn`。主场景实例化 HUD。已有项目从 `Interface/HUD` 迁入 `UIRoot/UIHUD`，给需要导出的控件加 `@lin` 分组。新建项目的 `SceneRoot` 留空，Tower 在这里挂 `Battlefield`。
 
 **已验证的导出约束**　`main.tscn` 只组合 `SceneRoot`、游戏 HUD 的 `UIRoot` 实例与 `Runtime`。战报由 Tower 的 `ui_hud.tscn` 声明，父级为 `UIModal`。从 `main.tscn` 跨实例向 `UIRoot/UIModal` 塞入 `Report` 在早期隔离版 Windows 通过，导出 Web 后该节点却查找失败。改为 HUD 内声明后两种 Web 模板与微信模拟均通过。公共场景不引用 Tower 的资源。
 
@@ -93,7 +93,7 @@ Tower                   当前视口的场景入口
 ├─ SceneRoot            Node2D，1920 × 1080
 │  └─ Battlefield       地图、实体与视觉效果
 ├─ UIRoot               CanvasLayer，1920 × 1080
-│  ├─ UIMain            常驻主界面
+│  ├─ UIHUD            常驻主界面
 │  │  ├─ Full
 │  │  ├─ Projected
 │  │  └─ SafeArea
@@ -112,14 +112,14 @@ Tower                   当前视口的场景入口
 
 | 层级 | 输入策略 | 共享约束 | Tower 验证内容 |
 |---|---|---|---|
-| UIMain · 0 | childrenOnly | 空白穿透。Full 覆盖有效视口，Projected 使用同一原点，默认只绘制。SafeArea 放交互控件 | HUD、三张卡、开波、世界锚点提示 |
+| UIHUD · 0 | childrenOnly | 空白穿透。Full 覆盖有效视口，Projected 使用同一原点，默认只绘制。SafeArea 放交互控件 | HUD、三张卡、开波、世界锚点提示 |
 | UIPanel · 1 | childrenOnly | 可并行打开多个普通面板，只拦截有效子控件 | 选中塔的非模态详情 |
 | UIPopup · 2 | childrenOnly | 位于普通面板之上，空白区域仍能操作下方 | “更多”快捷菜单 |
 | UIModal · 3 | modal | 顶部页面接收操作，其余区域由遮罩消费 | 战报、地块候选、设置和确认 |
 | UIFeedback · 4 | ignore | 递归禁用鼠标、触摸与焦点 | 操作消息、只读 QA 信息 |
 | UIExclusive · 5 | exclusive | 独占时锁定下层，空层不拦截 | 转屏或放大窗口提示、独占中断回归 |
 
-`UIMain` 隐藏不影响其他五层。根节点忽略命中，交互交给实际的子控件。`UIModal` 的显示顺序由原导航栈维护。其余动态实例在场景预置控件之后，按 `order` 和稳定注册名排序。游戏控件应保持同一画布与默认 Z 值，避免越层。
+`UIHUD` 隐藏不影响其他五层。根节点忽略命中，交互交给实际的子控件。`UIModal` 的显示顺序由原导航栈维护。其余动态实例在场景预置控件之后，按 `order` 和稳定注册名排序。游戏控件应保持同一画布与默认 Z 值，避免越层。
 
 ## 4. 以 1920 × 1080 做一张完整设计稿
 

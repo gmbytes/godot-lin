@@ -45,7 +45,7 @@ pub fun BindUIRoots() -> Bool {
     if root.AsCanvasLayer().id == 0 ||
         (root.GetChildCount() ?? 0) != 6 { return RejectMount("UIRoot (CanvasLayer, 6 children)") }
     var ids = UIMounts{scene:scene.id;root:root.id}
-    let layers:Array[String,6] = ["UIMain","UIPanel","UIPopup","UIModal","UIFeedback","UIExclusive"]
+    let layers:Array[String,6] = ["UIHUD","UIPanel","UIPopup","UIModal","UIFeedback","UIExclusive"]
     for i in 0..6 {
         let child = root.GetChild(i)
         if child.id != root.GetNode(layers[i]).id || !ValidContainer(child) { return RejectMount(layers[i]) }
@@ -53,16 +53,16 @@ pub fun BindUIRoots() -> Bool {
         ids.layers[i] = child.id
     }
     let main = root.GetChild(UI_MAIN)
-    if (main.GetChildCount() ?? 0) != 3 { return RejectMount("UIRoot/UIMain (3 children)") }
+    if (main.GetChildCount() ?? 0) != 3 { return RejectMount("UIRoot/UIHUD (3 children)") }
     let zones:Array[String,3] = ["Full","Projected","SafeArea"]
     for i in 0..3 {
         let child = main.GetChild(i)
         if child.id != main.GetNode(zones[i]).id || !ValidContainer(child) { return RejectMount(zones[i]) }
-        if i == 1 && !DisplayOnly(child) { return RejectMount("UIMain/Projected (input must be disabled)") }
+        if i == 1 && !DisplayOnly(child) { return RejectMount("UIHUD/Projected (input must be disabled)") }
         if i < 2 { ids.targets[FULL+i] = child.id } else { ids.safe = child.id }
     }
     let safe = godot.Node{id:ids.safe}
-    if (safe.GetChildCount() ?? 0) != 9 { return RejectMount("UIRoot/UIMain/SafeArea (9 children)") }
+    if (safe.GetChildCount() ?? 0) != 9 { return RejectMount("UIRoot/UIHUD/SafeArea (9 children)") }
     let names:Array[String,9] = ["TopLeft","Top","TopRight","Left","Center","Right","BottomLeft","Bottom","BottomRight"]
     for i in 0..9 {
         let child = safe.GetChild(i)
@@ -74,7 +74,7 @@ pub fun BindUIRoots() -> Bool {
     if ctx.mounts.root != 0 {
         if ctx.mounts.scene != ids.scene || ctx.mounts.root != ids.root || ctx.mounts.safe != ids.safe { return RejectMount("viewport changed") }
         for i in 0..6 { if ctx.mounts.layers[i] != ids.layers[i] { return RejectMount(layers[i]) } }
-        for i in 0..11 { if ctx.mounts.targets[i] != ids.targets[i] { return RejectMount("UIMain slot changed") } }
+        for i in 0..11 { if ctx.mounts.targets[i] != ids.targets[i] { return RejectMount("UIHUD slot changed") } }
     }
     ctx.mounts = ids
     _ = Store("ui_errors").Call("erase",godot.Str("contract"))
@@ -122,6 +122,16 @@ pub fun StackPortraitRows() -> Bool {
     if ctx.layout.grid.stacked { return true }
     let next = PortraitRows(ctx.layout)
     if !next.grid.stacked || !CommitUIRoots(next) { return false }
+    ctx.layout = next
+    true
+}
+
+// The active game opts in on layout or when the corner content changes.
+pub fun ArrangeEdgeRows(rows:EdgeRows) -> Bool {
+    let ctx = Current()
+    if !HasUIMount() || !ctx.layout.ready || ctx.layout.grid.stacked || ctx.layout.grid.centerOnly { return false }
+    let next = FitEdgeRows(ctx.layout,rows)
+    if !CommitUIRoots(next) { return false }
     ctx.layout = next
     true
 }

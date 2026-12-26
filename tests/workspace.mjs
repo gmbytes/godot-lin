@@ -533,7 +533,7 @@ test('shared hierarchy and blank game have no example button or command dependen
     assert.equal(nodes[0][2],'CanvasLayer')
     assert(nodes.slice(1).every(row=>row[2]==='Control'))
     const children=path=>nodes.filter(row=>row[3]===path).map(row=>row[1])
-    assert.deepEqual(children('.'),['UIMain','UIPanel','UIPopup','UIModal','UIFeedback','UIExclusive'])
+    assert.deepEqual(children('.'),['UIHUD','UIPanel','UIPopup','UIModal','UIFeedback','UIExclusive'])
     const reference=sdkPrefix+'docs/plans/ui_mount_reference.json'
     if(exists(reference)) {
         const {project,layers}=json(reference)
@@ -541,8 +541,8 @@ test('shared hierarchy and blank game have no example button or command dependen
         assert.deepEqual(layers.map(layer=>layer.id),children('.'))
         assert.deepEqual(layers.map(layer=>layer.rank),[0,1,2,3,4,5])
     }
-    assert.deepEqual(children('UIMain'),['Full','Projected','SafeArea'])
-    assert.deepEqual(children('UIMain/SafeArea'),['TopLeft','Top','TopRight','Left','Center','Right','BottomLeft','Bottom','BottomRight'])
+    assert.deepEqual(children('UIHUD'),['Full','Projected','SafeArea'])
+    assert.deepEqual(children('UIHUD/SafeArea'),['TopLeft','Top','TopRight','Left','Center','Right','BottomLeft','Bottom','BottomRight'])
     assert(exists(sdkPrefix+'framework/host/session.lin'))
     independentGame(process.env.LIN_BLANK_PROJECT)
     for (const [name,file] of files(sdkPrefix+'framework',p=>p.split('/').includes('.lin')||p==='platforms')) {

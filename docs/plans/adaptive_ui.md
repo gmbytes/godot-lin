@@ -26,8 +26,8 @@ window/stretch/aspect="expand"
 
 ## 在 Godot 中排版
 
-- 建项生成的根场景直接实例化 [UIRoot](../../framework/game/ui/assets/mount/ui_root.tscn)。需要常驻 HUD 时可参考 [Tower HUD](../../examples/tower/godot/features/battle/ui_hud.tscn) 继承它。控件放在 `UIMain/SafeArea` 下的九个槽位中。`Full` 给全屏装饰，`Projected` 给世界对象的只读标记。
-- 五个叠加层从后到前为 `UIPanel` 普通面板、`UIPopup` 高级浮层、`UIModal` 模态弹窗、`UIFeedback` 透传提示、`UIExclusive` 独占界面。它们都与 `UIMain` 平级。层根放行点击，模态页用遮罩拦截其他操作。
+- 建项生成的根场景直接实例化 [UIRoot](../../framework/game/ui/assets/mount/ui_root.tscn)。需要常驻 HUD 时可参考 [Tower HUD](../../examples/tower/godot/features/battle/ui_hud.tscn) 继承它。控件放在 `UIHUD/SafeArea` 下的九个槽位中。`Full` 给全屏装饰，`Projected` 给世界对象的只读标记。
+- 五个叠加层从后到前为 `UIPanel` 普通面板、`UIPopup` 高级浮层、`UIModal` 模态弹窗、`UIFeedback` 透传提示、`UIExclusive` 独占界面。它们都与 `UIHUD` 平级。层根放行点击，模态页用遮罩拦截其他操作。
 - [九槽算法](../../framework/game/ui/internal/tracks.lin)以安全区的逻辑宽高选择轨道。先处理系统边距、键盘和铰链，再避开相交的微信胶囊。用 `SlotRect` 读全局设计坐标，在槽内按局部坐标和锚点排版。可操作控件按 44 dp 最小热区规划。
 - [Tower 排版](../../examples/tower/game/features/battle/ui_layout.lin)在竖屏时把侧栏改成战场上、下的横排，卡片与开波按钮分行。紧凑窗口可缩短顶栏文字、合并中行，把两侧操作移入“更多”。显示区域太小时暂停交互，保留对局。
 

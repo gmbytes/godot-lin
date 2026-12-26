@@ -30,7 +30,7 @@ fun NewGame(root: godot.Node, tables: ^cfg.Tables) -> ^Game {
     let mapped = battle.Valid(lane)
     let bound = mapped && hud.IsValid() && report.IsValid()
     if bound { ui_battle.PrepareTheme(hud) }
-    if !mapped { Trace("TOWER_SCENE_INVALID SceneRoot/Battlefield") } else if !bound { Trace("TOWER_SCENE_INVALID UIRoot/UIMain or UIModal/Report") }
+    if !mapped { Trace("TOWER_SCENE_INVALID SceneRoot/Battlefield") } else if !bound { Trace("TOWER_SCENE_INVALID UIRoot/UIHUD or UIModal/Report") }
     box Game{
         tables: tables
         play: box battle.Session{b:battle.NewBattle(lane,TableTuning(tables))}

@@ -72,7 +72,7 @@ fun CheckViewPolicy(p: viewgen.Page, root: String, mounts: Set[String]) -> viewg
     if spec.layer == "Main" {
         Require(spec.mount=="" && spec.focus=="" && spec.arg=="" && spec.content=="",scene+": invalid HUD options")
         for h in spec.hooks { Require(h.method!="Back",scene+": HUD cannot handle page back") }
-        spec.mount = "UIMain"
+        spec.mount = "UIHUD"
     }
     if spec.mount != "" {
         let prefix = if spec.modal { "UIModal/" } else if spec.layer=="Popup" { "UIPopup/" } else { "UIPanel/" }

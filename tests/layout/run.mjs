@@ -28,7 +28,8 @@ try {
     let points=0, expected=0, mountedAssisted=0
     if (id) {
         const game=paths(id)
-        if(process.argv[3]) source(process.argv[3],'src/_fixture.lin')
+        // A leading underscore excludes a Lin source from package discovery.
+        if(process.argv[3]) source(process.argv[3],'src/layout_fixture.lin')
         const recipe=json(inside(game,game+'/tests/layout.json'))
         for (const [name,file] of files(process.env.LIN_LOGIC_SOURCES)) source(file,'src/'+name)
         source(inside(game,game+'/tests/layout/check.lin'),'src/game_check.lin')
@@ -60,7 +61,7 @@ try {
     assert.equal(native.length,samples*queries)
     const mounted={accepted:0,rotated:0,assisted:0,autoPoses:0}
     const report={game:id||null,bare:!id,samples,transitions,landscape:0,portrait:0,rotated:0,points:0,gamePoints:0,assisted:0,mode:{1:0,2:0,3:0}}
-    if(process.argv[3]) report.fixture_sha256=digest(out+'/src/_fixture.lin')
+    if(process.argv[3]) report.fixture_sha256=digest(out+'/src/layout_fixture.lin')
     const failures=new Map()
     for(let k=0;k<samples;k++) {
         const [w,h]=sizes[Math.floor(k/casesPerSize)]

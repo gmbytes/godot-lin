@@ -78,7 +78,7 @@ just run tower --skip-build -- --preview --scene-map --preview-size=320x240 --me
 
 ## 3. 1920 × 1080 与附件样本
 
-两份 Markdown 的 SHA-256 相同，已按一份规范处理。四组参数、九格位置和一个底板样例取自 HTML 内嵌数据，36 个矩形与 Markdown 表格逐项一致。[对照 JSON](ui_mount_reference.json) 另外记录本项目主基准、投影及切片期望。项目标识统一为 `SceneRoot`、`UIRoot`、`UIMain`。`expected` 作为测试的独立参照，运行时不能把答案当布局输入。
+两份 Markdown 的 SHA-256 相同，已按一份规范处理。四组参数、九格位置和一个底板样例取自 HTML 内嵌数据，36 个矩形与 Markdown 表格逐项一致。[对照 JSON](ui_mount_reference.json) 另外记录本项目主基准、投影及切片期望。项目标识统一为 `SceneRoot`、`UIRoot`、`UIHUD`。`expected` 作为测试的独立参照，运行时不能把答案当布局输入。
 
 **真实地图**　通过 `just test-layout tower` 从 Godot 实例导出。`WorldBounds = (0,100,1440,640)`，541 个路点、8 个建造位。迁移前的基线与本轮正式实现的导出快照 SHA-256 均为 `4fb7b837f723e8285ea6d9c40d4fd0b8f6fd4da33498b3735c586f86bca4188a`。两版最终回放均在第 7726 个逻辑步得到 11 生命、247 金币、119 击杀、1 漏怪。
 

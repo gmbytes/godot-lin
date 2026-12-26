@@ -6,10 +6,10 @@
 
 [node name="UIRoot" instance=ExtResource("shell")]
 
-[node name="UIMain" parent="." index="0"]
+[node name="UIHUD" parent="." index="0"]
 theme = ExtResource("theme")
 
-[node name="Playback" type="BoxContainer" parent="UIMain/SafeArea/TopLeft" groups=["@lin"]]
+[node name="Playback" type="BoxContainer" parent="UIHUD/SafeArea/TopLeft" groups=["@lin"]]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -19,7 +19,7 @@ grow_vertical = 2
 mouse_filter = 2
 theme_override_constants/separation = 6
 
-[node name="Pause" type="Button" parent="UIMain/SafeArea/TopLeft/Playback" groups=["@lin"]]
+[node name="Pause" type="Button" parent="UIHUD/SafeArea/TopLeft/Playback" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -27,7 +27,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "暂停"
 
-[node name="Speed" type="Button" parent="UIMain/SafeArea/TopLeft/Playback" groups=["@lin"]]
+[node name="Speed" type="Button" parent="UIHUD/SafeArea/TopLeft/Playback" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -35,7 +35,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "1×"
 
-[node name="Header" type="PanelContainer" parent="UIMain/SafeArea/Top"]
+[node name="Header" type="PanelContainer" parent="UIHUD/SafeArea/Top"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -43,7 +43,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Report" type="Button" parent="UIMain/SafeArea/Top/Header" groups=["@lin"]]
+[node name="Report" type="Button" parent="UIHUD/SafeArea/Top/Header" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -52,7 +52,7 @@ clip_text = true
 text = ""
 theme_type_variation = &"StatusBar"
 
-[node name="Stats" type="HBoxContainer" parent="UIMain/SafeArea/Top/Header/Report" groups=["@lin"]]
+[node name="Stats" type="HBoxContainer" parent="UIHUD/SafeArea/Top/Header/Report" groups=["@lin"]]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -62,7 +62,7 @@ grow_vertical = 2
 mouse_filter = 2
 theme_override_constants/separation = 16
 
-[node name="Title" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats" groups=["@lin"]]
+[node name="Title" type="Label" parent="UIHUD/SafeArea/Top/Header/Report/Stats" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -74,7 +74,7 @@ theme_override_colors/font_color = Color(0.843, 0.969, 0.706, 1)
 theme_override_font_sizes/font_size = 36
 text = "苔光防线"
 
-[node name="WaveStat" type="HBoxContainer" parent="UIMain/SafeArea/Top/Header/Report/Stats"]
+[node name="WaveStat" type="HBoxContainer" parent="UIHUD/SafeArea/Top/Header/Report/Stats"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -82,7 +82,7 @@ mouse_filter = 2
 alignment = 1
 theme_override_constants/separation = 12
 
-[node name="WaveTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/WaveStat" groups=["@lin"]]
+[node name="WaveTitle" type="Label" parent="UIHUD/SafeArea/Top/Header/Report/Stats/WaveStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -94,7 +94,7 @@ theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
 theme_override_font_sizes/font_size = 28
 text = "波次"
 
-[node name="Wave" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/WaveStat" groups=["@lin"]]
+[node name="Wave" type="Label" parent="UIHUD/SafeArea/Top/Header/Report/Stats/WaveStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -106,7 +106,7 @@ theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
 theme_override_font_sizes/font_size = 28
 text = "0 / 8"
 
-[node name="LifeStat" type="HBoxContainer" parent="UIMain/SafeArea/Top/Header/Report/Stats"]
+[node name="LifeStat" type="HBoxContainer" parent="UIHUD/SafeArea/Top/Header/Report/Stats"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -114,7 +114,7 @@ mouse_filter = 2
 alignment = 1
 theme_override_constants/separation = 12
 
-[node name="LifeTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/LifeStat" groups=["@lin"]]
+[node name="LifeTitle" type="Label" parent="UIHUD/SafeArea/Top/Header/Report/Stats/LifeStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -126,7 +126,7 @@ theme_override_colors/font_color = Color(1.000, 0.686, 0.604, 1)
 theme_override_font_sizes/font_size = 28
 text = "生命"
 
-[node name="Life" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/LifeStat" groups=["@lin"]]
+[node name="Life" type="Label" parent="UIHUD/SafeArea/Top/Header/Report/Stats/LifeStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -138,7 +138,7 @@ theme_override_colors/font_color = Color(1.000, 0.686, 0.604, 1)
 theme_override_font_sizes/font_size = 28
 text = "12"
 
-[node name="CoinsStat" type="HBoxContainer" parent="UIMain/SafeArea/Top/Header/Report/Stats"]
+[node name="CoinsStat" type="HBoxContainer" parent="UIHUD/SafeArea/Top/Header/Report/Stats"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -146,7 +146,7 @@ mouse_filter = 2
 alignment = 1
 theme_override_constants/separation = 12
 
-[node name="CoinsTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/CoinsStat" groups=["@lin"]]
+[node name="CoinsTitle" type="Label" parent="UIHUD/SafeArea/Top/Header/Report/Stats/CoinsStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -158,7 +158,7 @@ theme_override_colors/font_color = Color(1.000, 0.855, 0.443, 1)
 theme_override_font_sizes/font_size = 28
 text = "金币"
 
-[node name="Coins" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/CoinsStat" groups=["@lin"]]
+[node name="Coins" type="Label" parent="UIHUD/SafeArea/Top/Header/Report/Stats/CoinsStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -170,7 +170,7 @@ theme_override_colors/font_color = Color(1.000, 0.855, 0.443, 1)
 theme_override_font_sizes/font_size = 28
 text = "180"
 
-[node name="KillsStat" type="HBoxContainer" parent="UIMain/SafeArea/Top/Header/Report/Stats"]
+[node name="KillsStat" type="HBoxContainer" parent="UIHUD/SafeArea/Top/Header/Report/Stats"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -178,7 +178,7 @@ mouse_filter = 2
 alignment = 1
 theme_override_constants/separation = 12
 
-[node name="KillsTitle" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/KillsStat" groups=["@lin"]]
+[node name="KillsTitle" type="Label" parent="UIHUD/SafeArea/Top/Header/Report/Stats/KillsStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -190,7 +190,7 @@ theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
 theme_override_font_sizes/font_size = 28
 text = "击败"
 
-[node name="Kills" type="Label" parent="UIMain/SafeArea/Top/Header/Report/Stats/KillsStat" groups=["@lin"]]
+[node name="Kills" type="Label" parent="UIHUD/SafeArea/Top/Header/Report/Stats/KillsStat" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 1
 size_flags_vertical = 3
@@ -202,7 +202,7 @@ theme_override_colors/font_color = Color(1.000, 0.976, 0.859, 1)
 theme_override_font_sizes/font_size = 28
 text = "0"
 
-[node name="Summary" type="Label" parent="UIMain/SafeArea/Top/Header/Report" groups=["@lin"]]
+[node name="Summary" type="Label" parent="UIHUD/SafeArea/Top/Header/Report" groups=["@lin"]]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -217,7 +217,7 @@ vertical_alignment = 1
 theme_override_colors/font_color = Color(1.000, 0.855, 0.443, 1)
 text = "波 0   生命 12   金 180"
 
-[node name="System" type="BoxContainer" parent="UIMain/SafeArea/TopRight" groups=["@lin"]]
+[node name="System" type="BoxContainer" parent="UIHUD/SafeArea/TopRight" groups=["@lin"]]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -227,7 +227,7 @@ grow_vertical = 2
 mouse_filter = 2
 theme_override_constants/separation = 6
 
-[node name="History" type="Button" parent="UIMain/SafeArea/TopRight/System" groups=["@lin"]]
+[node name="History" type="Button" parent="UIHUD/SafeArea/TopRight/System" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -235,7 +235,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "战报"
 
-[node name="Bag" type="Button" parent="UIMain/SafeArea/TopRight/System" groups=["@lin"]]
+[node name="Bag" type="Button" parent="UIHUD/SafeArea/TopRight/System" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -243,7 +243,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "背包"
 
-[node name="Settings" type="Button" parent="UIMain/SafeArea/TopRight/System" groups=["@lin"]]
+[node name="Settings" type="Button" parent="UIHUD/SafeArea/TopRight/System" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -251,7 +251,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "设置"
 
-[node name="Tools" type="BoxContainer" parent="UIMain/SafeArea/Left" groups=["@lin"]]
+[node name="Tools" type="BoxContainer" parent="UIHUD/SafeArea/Left" groups=["@lin"]]
 vertical = true
 layout_mode = 0
 offset_right = 160.0
@@ -259,7 +259,7 @@ offset_bottom = 136.0
 mouse_filter = 2
 theme_override_constants/separation = 8
 
-[node name="Help" type="Button" parent="UIMain/SafeArea/Left/Tools" groups=["@lin"]]
+[node name="Help" type="Button" parent="UIHUD/SafeArea/Left/Tools" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -267,7 +267,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "玩法说明"
 
-[node name="Auto" type="Button" parent="UIMain/SafeArea/Left/Tools" groups=["@lin"]]
+[node name="Auto" type="Button" parent="UIHUD/SafeArea/Left/Tools" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -275,7 +275,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "演示"
 
-[node name="Rules" type="BoxContainer" parent="UIMain/SafeArea/Right" groups=["@lin"]]
+[node name="Rules" type="BoxContainer" parent="UIHUD/SafeArea/Right" groups=["@lin"]]
 vertical = true
 layout_mode = 0
 offset_right = 160.0
@@ -283,7 +283,7 @@ offset_bottom = 208.0
 mouse_filter = 2
 theme_override_constants/separation = 8
 
-[node name="Initial" type="Button" parent="UIMain/SafeArea/Right/Rules" groups=["@lin"]]
+[node name="Initial" type="Button" parent="UIHUD/SafeArea/Right/Rules" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -292,7 +292,7 @@ clip_text = true
 text = "初始"
 toggle_mode = true
 
-[node name="Bloom" type="Button" parent="UIMain/SafeArea/Right/Rules" groups=["@lin"]]
+[node name="Bloom" type="Button" parent="UIHUD/SafeArea/Right/Rules" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -301,7 +301,7 @@ clip_text = true
 text = "花期"
 toggle_mode = true
 
-[node name="Solar" type="Button" parent="UIMain/SafeArea/Right/Rules" groups=["@lin"]]
+[node name="Solar" type="Button" parent="UIHUD/SafeArea/Right/Rules" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -310,7 +310,7 @@ clip_text = true
 text = "盛放"
 toggle_mode = true
 
-[node name="More" type="Button" parent="UIMain/SafeArea/BottomLeft" groups=["@lin"]]
+[node name="More" type="Button" parent="UIHUD/SafeArea/BottomLeft" groups=["@lin"]]
 layout_mode = 0
 offset_top = 6.0
 offset_right = 160.0
@@ -319,7 +319,7 @@ mouse_default_cursor_shape = 2
 clip_text = true
 text = "更多"
 
-[node name="Cards" type="HBoxContainer" parent="UIMain/SafeArea/Bottom" groups=["@lin"]]
+[node name="Cards" type="HBoxContainer" parent="UIHUD/SafeArea/Bottom" groups=["@lin"]]
 layout_mode = 0
 offset_left = 300.0
 offset_top = 6.0
@@ -328,7 +328,7 @@ offset_bottom = 70.0
 mouse_filter = 2
 theme_override_constants/separation = 8
 
-[node name="Wind" type="Button" parent="UIMain/SafeArea/Bottom/Cards" groups=["@lin"]]
+[node name="Wind" type="Button" parent="UIHUD/SafeArea/Bottom/Cards" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -337,7 +337,7 @@ clip_text = true
 text = "风羽枭   60 金"
 theme_type_variation = &"Wind"
 
-[node name="Frost" type="Button" parent="UIMain/SafeArea/Bottom/Cards" groups=["@lin"]]
+[node name="Frost" type="Button" parent="UIHUD/SafeArea/Bottom/Cards" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -346,7 +346,7 @@ clip_text = true
 text = "霜花灵   75 金"
 theme_type_variation = &"Ice"
 
-[node name="Flame" type="Button" parent="UIMain/SafeArea/Bottom/Cards" groups=["@lin"]]
+[node name="Flame" type="Button" parent="UIHUD/SafeArea/Bottom/Cards" groups=["@lin"]]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
@@ -355,7 +355,7 @@ clip_text = true
 text = "焰尾狸   90 金"
 theme_type_variation = &"Fire"
 
-[node name="Go" type="Button" parent="UIMain/SafeArea/BottomRight" groups=["@lin"]]
+[node name="Go" type="Button" parent="UIHUD/SafeArea/BottomRight" groups=["@lin"]]
 layout_mode = 0
 offset_top = 6.0
 offset_right = 160.0

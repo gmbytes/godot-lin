@@ -36,7 +36,7 @@ fun PlayEditedMap(g: ^Game,edited: ^battle.Lane) -> Bool {
 
 | 节点 | 约定 |
 |---|---|
-| `Battlefield` | `SceneRoot` 下的 `Node2D`。位置和缩放由 `FitWorld` 接管。HUD 位于 `UIRoot/UIMain`，守卫等级标记由 `Projected` 显示 |
+| `Battlefield` | `SceneRoot` 下的 `Node2D`。位置和缩放由 `FitWorld` 接管。HUD 位于 `UIRoot/UIHUD`，守卫等级标记由 `Projected` 显示 |
 | `WorldBounds` | 直接子节点 `ReferenceRect`，左上锚点、无旋转缩放、忽略鼠标，仅编辑器显示。框内为需要完整显示的区域 |
 | `Road` | `Line2D`，点序从入口到终点。每段固定 10 个模拟距离单位。按近似等距采样，避免速度突变 |
 | `Plots/Plot0` 至 `Plot7` | 八个 [plot.tscn](../examples/tower/godot/features/battle/plot.tscn) 实例。编号决定建造位 ID，树中顺序可变。保留守卫、等级、选择和攻击范围节点 |

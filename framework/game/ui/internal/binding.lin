@@ -63,7 +63,7 @@ fun AttachView(id: I32, path: String, mount: String) -> Bool {
             return false
         }
     }
-    // A HUD borrows UIMain for visibility. Paths in its inherited scene
+    // A HUD borrows UIHUD for visibility. Paths in its inherited scene
     // are relative to the CanvasLayer and may also reach popup/feedback.
     let origin = if plan.layer == UI_MAIN { UIRoot() } else { root }
     if !BindFields(id,origin) || (plan.layer != UI_MAIN && !RegisterUI(ViewName(id),root)) {

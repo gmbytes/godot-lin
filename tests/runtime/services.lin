@@ -42,7 +42,7 @@ fun TestMountTree(t: ^Suite) {
     if !services.HasUIMount() { return }
     let host = services.Host()
     let root = host.GetNode("../UIRoot")
-    let main = root.GetNode("UIMain")
+    let main = root.GetNode("UIHUD")
     let safe = main.GetNode("SafeArea")
     let modal = root.GetNode("UIModal")
     Probe(t,services.BindUIRoots() && services.UIRoot().id == root.id && services.SceneRoot().id == host.GetNode("../SceneRoot").id,"bind viewport twice")
@@ -59,8 +59,8 @@ fun TestMountTree(t: ^Suite) {
     _ = projected.Call("set_focus_behavior_recursive",godot.Int(1))
     Probe(t,services.BindUIRoots() && !services.MountFailure().Valid(),"display-only layers restored")
     Probe(t,host.GetNode("../SceneRoot").IsValid() && (root.GetChildCount() ?? 0) == 6,"H01 roots")
-    Probe(t,(main.GetChildCount() ?? 0) == 3 && (safe.GetChildCount() ?? 0) == 9,"H01 UIMain")
-    let layers = ["UIMain","UIPanel","UIPopup","UIModal","UIFeedback","UIExclusive"]
+    Probe(t,(main.GetChildCount() ?? 0) == 3 && (safe.GetChildCount() ?? 0) == 9,"H01 UIHUD")
+    let layers = ["UIHUD","UIPanel","UIPopup","UIModal","UIFeedback","UIExclusive"]
     for i in 0..6 {
         let n = root.GetChild(i)
         Probe(t,root.GetNode(layers[i]).id == n.id && godot.Obj(n.id).Call("get_mouse_filter").Integer() == 2,"H01 rank "+layers[i])

@@ -120,7 +120,9 @@ pub fun ItemDetailOnBackPressed() { _ = ui.Back() }
 | `focus` | 首次显示时尝试聚焦的控件，例如 `"Back"` |
 | `content` | 在安全区里按场景尺寸居中的内容节点。使用有明确尺寸的 Control，避免其位置再由父容器控制 |
 | `watch` | 用 `ui.WATCH_INVENTORY \| ui.WATCH_COINS` 订阅。规则或配置成功切换会通知 `WATCH_RULES`、`WATCH_CONFIG` |
-| `mount` | 复用已在 UI 根下放置的页面，例如战报使用 `"UIModal/Report"`。常驻 HUD 自动使用 `UIMain` |
+| `mount` | 复用已在 UI 根下放置的页面，例如战报使用 `"UIModal/Report"`。常驻 HUD 自动使用 `UIHUD` |
+
+常驻页在布局回调中可用 `services.FitEdgeRows(services.Screen(), rows)` 预估顶栏和底栏，再调用 `services.ArrangeEdgeRows(rows)` 应用。参数 `services.EdgeRows` 的 `header`、`dock`、`side`、`margin` 使用场景测得的设计尺寸，受中央最小尺寸约束。`joinTopRight`、`joinBottomLeft`、`joinBottomRight` 可将空角槽并入本行中槽。角槽节点保留，宽度归零且不响应输入。重新测量窗口后按需再次应用。默认九槽和竖屏分行保持原样。
 
 页面最多接收一个 `I64` 业务 ID。生成器从生命周期的参数推断请求签名。有多个生命周期接收 ID 时，参数名要相同。控制器可以额外接收首位的 `^Game`。信号参数与页面参数独立，按钮操作可以用 `ui.Page(ui.ITEM_DETAIL).arg` 读取本次打开的 ID。初次创建和最终销毁回调不接收业务 ID。
 

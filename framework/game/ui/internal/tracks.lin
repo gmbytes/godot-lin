@@ -63,6 +63,9 @@ pub struct SlotGrid {
     pub centerOnly: Bool = false
     pub collapsed: Bool = false
     pub stacked: Bool = false
+    joinTopRight: Bool = false
+    joinBottomLeft: Bool = false
+    joinBottomRight: Bool = false
     pub gap: F64 = 0.0
     x: Array[F64,3] = Array.Zero()
     y: Array[F64,3] = Array.Zero()
@@ -124,10 +127,67 @@ def SlotGrid {
             if slot == BOTTOM_LEFT { return BoxAt(x,y,first,row) }
             return BoxAt(x+first+self.gap,y,width-first-self.gap,row)
         }
+        if (slot == TOP_RIGHT && self.joinTopRight) ||
+            (slot == BOTTOM_LEFT && self.joinBottomLeft) ||
+            (slot == BOTTOM_RIGHT && self.joinBottomRight) { return Bounds{} }
+        if slot == TOP && self.joinTopRight {
+            return BoxAt(self.x[1],self.y[0],self.x[2]+self.widths[2]-self.x[1],self.heights[0])
+        }
+        if slot == BOTTOM && (self.joinBottomLeft || self.joinBottomRight) {
+            let start = if self.joinBottomLeft { self.x[0] } else { self.x[1] }
+            let end = if self.joinBottomRight { self.x[2]+self.widths[2] } else { self.x[1]+self.widths[1] }
+            return BoxAt(start,self.y[2],end-start,self.heights[2])
+        }
         let col = slot%3
         let row = slot/3
         BoxAt(self.x[col],self.y[row],self.widths[col],self.heights[row])
     }
+}
+
+// Optional row spans and preferred sizes, in the same design units as Screen().
+// A joined corner keeps its mount ID, but has no area and receives no input.
+pub struct EdgeRows {
+    pub joinTopRight: Bool = false
+    pub joinBottomLeft: Bool = false
+    pub joinBottomRight: Bool = false
+    pub header: F64 = 0.0
+    pub dock: F64 = 0.0
+    pub side: F64 = 0.0
+    pub margin: F64 = 0.0
+}
+
+pub fun FitEdgeRows(base:LayoutSnapshot,rows:EdgeRows) -> LayoutSnapshot {
+    if !base.ready || base.grid.stacked || base.grid.centerOnly || base.touch <= 0.0 || base.mode != DOCK_GRID { return base }
+    let dp = base.touch/44.0
+    let w = base.safe.w/dp+0.0000001
+    let h = base.safe.h/dp+0.0000001
+    // Rebuild from the device metrics so repeated application can also shrink.
+    var grid = SolveSlots(w,h)
+    if grid.centerOnly || grid.preset == 0 { return base }
+    let t = SelectTracks(w,h)
+    let extra = Larger(0.0,(grid.widths[1]-t.minWidth)*0.5)
+    let margin = grid.x[0]+Smaller(extra,Larger(0.0,rows.margin/dp-grid.x[0]))
+    let side = Larger(grid.widths[0],Smaller(rows.side/dp,(w-t.minWidth)*0.5-margin-grid.gap))
+    let room = Larger(0.0,grid.heights[1]-t.minHeight)
+    let top = Larger(0.0,rows.header/dp-grid.heights[0])
+    let bottom = Larger(0.0,rows.dock/dp-grid.heights[2])
+    let factor = if top+bottom > room { room/(top+bottom) } else { 1.0 }
+    let header = grid.heights[0]+top*factor
+    let dock = grid.heights[2]+bottom*factor
+    let inset = grid.y[0]
+    grid.x = [margin,margin+side+grid.gap,w-margin-side]
+    grid.widths = [side,w-2.0*(margin+side+grid.gap),side]
+    grid.y = [inset,inset+header+grid.gap,h-inset-dock]
+    grid.heights = [header,h-2.0*(inset+grid.gap)-header-dock,dock]
+    grid.joinTopRight = rows.joinTopRight
+    grid.joinBottomLeft = rows.joinBottomLeft
+    grid.joinBottomRight = rows.joinBottomRight
+    var a = base
+    a.grid = grid
+    a.header = SlotRow(a,TOP)
+    a.dock = SlotRow(a,BOTTOM)
+    a.field = if grid.collapsed { SlotRow(a,CENTER) } else { SlotRect(a,CENTER) }
+    a
 }
 
 // Optional portrait flow for a scene that needs the full width. The side
@@ -183,8 +243,10 @@ pub fun SlotRow(a:LayoutSnapshot,slot:I64) -> Bounds {
     if slot < 0 || slot > BOTTOM_RIGHT { return Bounds{} }
     let left = slot/3*3
     if a.grid.centerOnly { return if left == LEFT { SlotRect(a,CENTER) } else { Bounds{} } }
-    let start = SlotRect(a,left)
-    let end = SlotRect(a,left+2)
+    var start = SlotRect(a,left)
+    var end = SlotRect(a,left+2)
+    if start.w <= 0.0 { start = SlotRect(a,left+1) }
+    if end.w <= 0.0 { end = SlotRect(a,left+1) }
     let y = if a.grid.stacked && left == BOTTOM_LEFT { SlotRect(a,BOTTOM).y } else { start.y }
     BoxAt(start.x,y,end.x+end.w-start.x,end.y+end.h-y)
 }

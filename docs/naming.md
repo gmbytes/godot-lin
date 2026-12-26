@@ -14,7 +14,7 @@
 
 背包模块统一使用 `bag`。玩法、界面控制器和场景目录均沿用这个名称。Lin 类型和 Godot 节点名按 PascalCase 写作 `Bag`。
 
-世界根统一为 `SceneRoot`，屏幕根统一为 `UIRoot`。屏幕层使用 `UI` 前缀加用途名，保持从后向前的兄弟顺序。常驻主界面 `UIMain`、普通面板 `UIPanel`、高级浮层 `UIPopup`、模态弹窗 `UIModal`、透传提示 `UIFeedback`、独占界面 `UIExclusive`。业务代码通过[命名常量和挂载入口](framework.md#挂载位置)选择层，按项目定义控件名。
+世界根统一为 `SceneRoot`，屏幕根统一为 `UIRoot`。屏幕层使用 `UI` 前缀加用途名，保持从后向前的兄弟顺序。常驻主界面 `UIHUD`、普通面板 `UIPanel`、高级浮层 `UIPopup`、模态弹窗 `UIModal`、透传提示 `UIFeedback`、独占界面 `UIExclusive`。业务代码通过[命名常量和挂载入口](framework.md#挂载位置)选择层，按项目定义控件名。
 
 ## 标准项目结构
 

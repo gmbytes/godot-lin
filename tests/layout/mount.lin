@@ -46,6 +46,19 @@ fun CheckMount(m:services.ScreenMetrics,portrait:Bool) -> I64 {
         if !Contains(area,r) || r.w+2.0*edge < a.touch || r.h+2.0*edge < a.touch { return -105-i }
         for j in 0..i { if Overlap(r,services.SlotRect(a,j)) { return -115-i } }
     }
+    let joined = services.FitEdgeRows(a,services.EdgeRows{joinTopRight:true;joinBottomLeft:true;
+        header:160.0;dock:120.0;side:200.0;margin:72.0})
+    let main = services.SlotRect(joined,services.BOTTOM)
+    let right = services.SlotRect(joined,services.BOTTOM_RIGHT)
+    let top = services.SlotRect(joined,services.TOP)
+    if services.SlotRect(joined,services.TOP_RIGHT).w != 0.0 || services.SlotRect(joined,services.BOTTOM_LEFT).w != 0.0 ||
+        joined.dock.x != main.x || Abs(joined.dock.w-(right.x+right.w-main.x)) > 0.001 ||
+        Abs(joined.header.x+joined.header.w-top.x-top.w) > 0.001 || !Contains(area,main) ||
+        Overlap(main,right) || Overlap(top,joined.field) || Overlap(main,joined.field) { return -243 }
+    let full = services.FitEdgeRows(joined,services.EdgeRows{joinBottomLeft:true;joinBottomRight:true})
+    if Abs(services.SlotRect(full,services.BOTTOM).w-full.dock.w) > 0.001 { return -244 }
+    if Abs(full.dock.w-a.dock.w) > 0.001 { return -245 }
+    if services.SlotRect(full,services.TOP_RIGHT).w <= 0.0 { return -246 }
     let fit = services.FitWorld(a.field,services.BoxAt(-360.0,125.0,1440.0,640.0))
     if fit.scale <= 0.0 || Abs(fit.LocalX(fit.X(200.0))-200.0) > 0.001 { return -125 }
     let hit = GameLayout(a,portrait)

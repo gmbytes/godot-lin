@@ -254,7 +254,7 @@
   },
   "layers": [
     {
-      "id": "UIMain",
+      "id": "UIHUD",
       "rank": 0,
       "label": "常驻主界面",
       "input": "childrenOnly",
